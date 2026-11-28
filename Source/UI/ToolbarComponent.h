@@ -185,6 +185,7 @@ private:
     Button undoButton;
     Button redoButton;
     ToggleButton parametersButton;
+    Button helpButton; // opens the online manual (kOnlineManualUrl)
     ToggleButton leftPanelButton; // sits in its own group between logo and transport
     bool leftPanelAvailable = false;
     ToggleButton trackViewButton;

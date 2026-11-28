@@ -320,6 +320,7 @@
   "polyphonic.delete": "삭제",
   "polyphonic.resume": "삭제 취소",
   "tooltip.restore_original": "원본 복원",
+  "tooltip.online_manual": "온라인 매뉴얼",
   "tooltip.select_tool": "기본 도구 (단축키: 1)",
   "tooltip.split_tool": "노트 분리 도구 (단축키: 2)",
   "tooltip.timing_tool": "타이밍 도구 (단축키: 4)",

@@ -327,6 +327,7 @@
   "polyphonic.delete": "Delete",
   "polyphonic.resume": "Resume",
   "tooltip.restore_original": "Restore Original",
+  "tooltip.online_manual": "Online Manual",
   "tooltip.select_tool": "Main Tool (Shortcut: 1)",
   "tooltip.split_tool": "Note Separation Tool (Shortcut: 2)",
   "tooltip.timing_tool": "Timing Tool (Shortcut: 4)",

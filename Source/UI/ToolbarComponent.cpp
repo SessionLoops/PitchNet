@@ -5,6 +5,13 @@
 #include "../Utils/UI/TimecodeFont.h"
 #include "BinaryData.h"
 
+namespace
+{
+// The PitchNet Reference Manual, published from docs/manual by the
+// "Manual (GitHub Pages)" workflow.
+constexpr const char *kOnlineManualUrl = "https://sessionloops.github.io/PitchNet/";
+} // namespace
+
 ToolbarComponent::ToolbarComponent()
 {
     auto loadImage = [](const void *data, int size)
@@ -29,6 +36,7 @@ ToolbarComponent::ToolbarComponent()
 
     followButton.setImage(loadImage(BinaryData::scroll_png, BinaryData::scroll_pngSize));
     parametersButton.setImage(loadImage(BinaryData::side_png, BinaryData::side_pngSize));
+    helpButton.setImage(loadImage(BinaryData::help_png, BinaryData::help_pngSize));
     leftPanelButton.setImage(loadImage(BinaryData::tracks_png, BinaryData::tracks_pngSize));
     // region.png: clip icon (off) / track icon (on), each with a hover frame.
     trackViewButton.setImage(loadImage(BinaryData::region_png, BinaryData::region_pngSize));
@@ -51,6 +59,7 @@ ToolbarComponent::ToolbarComponent()
     addAndMakeVisible(undoButton);
     addAndMakeVisible(redoButton);
     addAndMakeVisible(parametersButton);
+    addAndMakeVisible(helpButton);
     addChildComponent(leftPanelButton); // shown only in ARA mode
     addChildComponent(trackViewButton); // shown only in ARA mode
 
@@ -69,6 +78,7 @@ ToolbarComponent::ToolbarComponent()
     undoButton.addListener(this);
     redoButton.addListener(this);
     parametersButton.addListener(this);
+    helpButton.addListener(this);
     leftPanelButton.addListener(this);
     trackViewButton.addListener(this);
 
@@ -256,7 +266,17 @@ void ToolbarComponent::resized()
     // follows the quantize button.
     rightSection.setRight(rightSection.getRight() + 5);
 
-    // Clip / Track toggle, next to the side-panel button (ARA only). Takes no
+    // Help button: opens the online manual, next to the side-panel button.
+    auto helpBtnArea = rightSection.removeFromRight(rightButtonSize + 2);
+    helpButton.setBounds(helpBtnArea.getRight() - rightButtonSize,
+                         capsuleY + (capsuleH - rightButtonSize) / 2,
+                         rightButtonSize, rightButtonSize);
+    // Half a point higher than its neighbours: its larger artwork sits low
+    // otherwise. Bounds are whole points, so the shift is a transform (one
+    // physical pixel on a Retina screen).
+    helpButton.setTransform(juce::AffineTransform::translation(0.0f, -0.5f));
+
+    // Clip / Track toggle, next to the help button (ARA only). Takes no
     // space when hidden, so the other modes' layout is unchanged.
     if (trackViewAvailable)
     {
@@ -464,6 +484,7 @@ void ToolbarComponent::refreshLocalisedText()
     stopButton.setTooltip(TR("toolbar.stop"));
     loopButton.setTooltip(TR("toolbar.loop"));
     parametersButton.setTooltip(TR("panel.parameters"));
+    helpButton.setTooltip(TR("tooltip.online_manual"));
     leftPanelButton.setTooltip(TR("panel.tracks"));
     refreshTrackViewTooltip();
 #if JUCE_MAC
@@ -558,6 +579,8 @@ void ToolbarComponent::buttonClicked(juce::Button *button)
         onUndo();
     else if (button == &redoButton && onRedo)
         onRedo();
+    else if (button == &helpButton)
+        juce::URL(kOnlineManualUrl).launchInDefaultBrowser();
     else if (button == &parametersButton)
     {
         parametersVisible = parametersButton.getToggleState();

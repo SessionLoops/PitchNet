@@ -322,6 +322,7 @@
   "polyphonic.delete": "Удалить",
   "polyphonic.resume": "Вернуть",
   "tooltip.restore_original": "Восстановить оригинал",
+  "tooltip.online_manual": "Онлайн-руководство",
   "tooltip.select_tool": "Основной инструмент (клавиша: 1)",
   "tooltip.split_tool": "Инструмент разделения нот (клавиша: 2)",
   "tooltip.timing_tool": "Инструмент тайминга (клавиша: 4)",

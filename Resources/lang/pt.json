@@ -322,6 +322,7 @@
   "polyphonic.delete": "Excluir",
   "polyphonic.resume": "Recuperar",
   "tooltip.restore_original": "Restaurar original",
+  "tooltip.online_manual": "Manual online",
   "tooltip.select_tool": "Ferramenta principal (atalho: 1)",
   "tooltip.split_tool": "Ferramenta de separação de notas (atalho: 2)",
   "tooltip.timing_tool": "Ferramenta de temporização (atalho: 4)",

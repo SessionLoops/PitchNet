@@ -325,6 +325,7 @@
   "polyphonic.delete": "刪除",
   "polyphonic.resume": "取消刪除",
   "tooltip.restore_original": "還原原始",
+  "tooltip.online_manual": "線上手冊",
   "tooltip.select_tool": "主工具（快速鍵：1）",
   "tooltip.split_tool": "音符分割工具（快速鍵：2）",
   "tooltip.timing_tool": "時值工具（快速鍵：4）",

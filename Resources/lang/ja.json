@@ -320,6 +320,7 @@
   "polyphonic.delete": "削除",
   "polyphonic.resume": "削除を取り消す",
   "tooltip.restore_original": "元に戻す",
+  "tooltip.online_manual": "オンラインマニュアル",
   "tooltip.select_tool": "メインツール（ショートカット: 1）",
   "tooltip.split_tool": "ノート分割ツール（ショートカット: 2）",
   "tooltip.timing_tool": "タイミングツール（ショートカット: 4）",
