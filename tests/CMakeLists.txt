@@ -28,6 +28,7 @@ set(PITCHNET_TEST_SOURCES
     OriginalWaveformRestoreTests.cpp
     PitchDrawingTests.cpp
     PitchCurveGapTests.cpp
+    PitchCurveEdgeTests.cpp
     PitchDriftTests.cpp
     PluginStateArchiveTests.cpp
     ProjectModificationRangeTests.cpp
@@ -52,6 +53,10 @@ foreach(test_source IN LISTS PITCHNET_TEST_SOURCES)
     # forcing a full rebuild of JUCE per test. Tests should use a check macro
     # that does not depend on NDEBUG instead; see TestAssert.h.
 endforeach()
+
+# Splitting and merging notes live in the piano roll, outside pitchnet_core.
+target_sources(PitchCurveEdgeTests PRIVATE
+    ../Source/UI/PianoRoll/NoteSplitter.cpp)
 
 # The capture state machine belongs to the plug-in rather than pitchnet_core.
 target_sources(NonAraLifecycleTests PRIVATE

@@ -6,6 +6,18 @@
 #include <vector>
 #include <functional>
 
+// Puts each saved note back over the project note with the same start frame.
+inline void restoreNotesByStartFrame(Project &project, const std::vector<Note> &saved)
+{
+    for (const auto &savedNote : saved)
+        for (auto &note : project.getNotes())
+            if (!note.isRest() && note.getStartFrame() == savedNote.getStartFrame())
+            {
+                note = savedNote;
+                break;
+            }
+}
+
 /**
  * Generic action for changing a single float property on a Note.
  * Uses a member function pointer to call the appropriate setter.
@@ -308,10 +320,15 @@ private:
 class NoteSplitAction : public UndoableAction
 {
 public:
+    // neighboursBefore/After: notes next to the split whose pitch curves
+    // followed the new base pitch so their sound did not change.
     NoteSplitAction(Project *proj, const Note &original, const Note &firstPart, const Note &secondPart,
-                    std::function<void()> onChanged = nullptr)
+                    std::function<void()> onChanged = nullptr,
+                    std::vector<Note> neighboursBefore = {},
+                    std::vector<Note> neighboursAfter = {})
         : project(proj), originalNote(original), firstNote(firstPart), secondNote(secondPart),
-          onChanged(onChanged) {}
+          onChanged(onChanged), neighboursBefore(std::move(neighboursBefore)),
+          neighboursAfter(std::move(neighboursAfter)) {}
 
     void undo() override
     {
@@ -326,6 +343,7 @@ public:
                 break;
             }
         }
+        restoreNotesByStartFrame(*project, neighboursBefore);
         if (onChanged)
             onChanged();
     }
@@ -343,6 +361,7 @@ public:
             }
         }
         project->addNote(secondNote);
+        restoreNotesByStartFrame(*project, neighboursAfter);
         if (onChanged)
             onChanged();
     }
@@ -356,6 +375,8 @@ private:
     Note firstNote;
     Note secondNote;
     std::function<void()> onChanged;
+    std::vector<Note> neighboursBefore;
+    std::vector<Note> neighboursAfter;
 };
 
 /**
@@ -365,9 +386,13 @@ class NoteMergeAction : public UndoableAction
 {
 public:
     NoteMergeAction(Project *proj, const Note &firstPart, const Note &secondPart,
-                    const Note &merged, std::function<void()> onChanged = nullptr)
+                    const Note &merged, std::function<void()> onChanged = nullptr,
+                    std::vector<Note> neighboursBefore = {},
+                    std::vector<Note> neighboursAfter = {})
         : project(proj), firstNote(firstPart), secondNote(secondPart),
-          mergedNote(merged), onChanged(onChanged) {}
+          mergedNote(merged), onChanged(onChanged),
+          neighboursBefore(std::move(neighboursBefore)),
+          neighboursAfter(std::move(neighboursAfter)) {}
 
     void undo() override
     {
@@ -382,6 +407,7 @@ public:
             }
         }
         project->addNote(secondNote);
+        restoreNotesByStartFrame(*project, neighboursBefore);
         if (onChanged)
             onChanged();
     }
@@ -399,6 +425,7 @@ public:
             }
         }
         project->removeNoteByStartFrame(secondNote.getStartFrame());
+        restoreNotesByStartFrame(*project, neighboursAfter);
         if (onChanged)
             onChanged();
     }
@@ -412,4 +439,6 @@ private:
     Note secondNote;
     Note mergedNote;
     std::function<void()> onChanged;
+    std::vector<Note> neighboursBefore;
+    std::vector<Note> neighboursAfter;
 };

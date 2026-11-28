@@ -86,4 +86,39 @@ std::vector<float> applyAllTransformations(const std::vector<float>& originalDel
                                            const AdjacentNoteContext& adjacentContext = {},
                                            float pitchDrift = 1.0f);
 
+/**
+ * One side of a note in blendEditEdges(): whether the edit has to meet a
+ * value at that boundary, and which.
+ */
+struct EditEdge
+{
+  bool constrained = false; // false: leave the edit as it is at this edge
+  float target = 0.0f;      // change (semitones) the edit must reach there
+};
+
+/**
+ * The pitch change a meeting edit should land on at a boundary between two
+ * notes whose own changes end at `a` and `b`. An unedited side holds still
+ * (the other side comes to meet it at 0); two edited sides meet halfway.
+ * Symmetric, so both notes work out the same value on their own.
+ */
+float editMeetingPoint(float a, float b);
+
+/**
+ * Bends the ends of a note's pitch change so it meets its surroundings
+ * instead of stopping dead at the note boundary (#38).
+ *
+ * `change` is the edit's pitch change on the note's frames (edited delta
+ * minus source delta). A slope, drift or offset otherwise ends in a single
+ * frame at the note edge, which the vocoder plays as a click. At each
+ * constrained edge the change is moved onto `target` at the edge frame and
+ * eased back to its own value over `halfWidth` frames with a raised cosine;
+ * frames further in are untouched, so vibrato and drift inside the note are
+ * kept. The width is clamped to half the note so both ends fit.
+ */
+void blendEditEdges(std::vector<float>& change,
+                    const EditEdge& left,
+                    const EditEdge& right,
+                    int halfWidth);
+
 } // namespace PitchToolOperations

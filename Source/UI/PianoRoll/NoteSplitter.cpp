@@ -2,6 +2,7 @@
 #include "../../Audio/NoteTiming.h"
 #include "../../Utils/NoteAmplitude.h"
 #include "../../Utils/Constants.h"
+#include "../../Utils/PitchCurveProcessor.h"
 #include <algorithm>
 #include <cmath>
 
@@ -32,30 +33,85 @@ float calculatePitchCenter(const AudioData& audioData, int startFrame,
                : fallback;
 }
 
-void rebasePitchDeviation(Note& note, float amount)
+// Moves a note's stored deviation curves by the change in base pitch between
+// `fromBase` and `toBase`, less what has already been applied to them
+// (`alreadyApplied`, per timeline frame), so the note composes to the same
+// pitch on the new base. The base is smoothed across every note boundary, so
+// the change is a curve, not a constant: a constant shift leaves a pitch step
+// at the boundary as big as the jump between the two pitch centres (#38).
+template <typename AlreadyApplied>
+void followBaseChange(Note& note,
+                      const std::vector<float>& fromBase,
+                      const std::vector<float>& toBase,
+                      AlreadyApplied alreadyApplied)
 {
-    if (std::abs(amount) < 0.0001f)
+    const int totalFrames = static_cast<int>(std::min(fromBase.size(), toBase.size()));
+    const int start = note.getStartFrame();
+    const int numFrames = note.getEndFrame() - start;
+    if (numFrames <= 0 || totalFrames <= 0)
         return;
 
-    if (note.hasOriginalDeltaPitch()) {
-        auto delta = note.getOriginalDeltaPitch();
-        for (auto& value : delta)
-            value += amount;
-        note.setOriginalDeltaPitch(std::move(delta));
-    }
+    const auto changeAt = [&](float frame) {
+        const float clamped = std::clamp(frame, 0.0f, static_cast<float>(totalFrames - 1));
+        const int lo = static_cast<int>(clamped);
+        const int hi = std::min(lo + 1, totalFrames - 1);
+        const float t = clamped - static_cast<float>(lo);
+        const float a = fromBase[static_cast<size_t>(lo)] - toBase[static_cast<size_t>(lo)];
+        const float b = fromBase[static_cast<size_t>(hi)] - toBase[static_cast<size_t>(hi)];
+        return a + (b - a) * t;
+    };
 
-    if (note.hasDeltaPitch()) {
-        auto delta = note.getDeltaPitch();
-        for (auto& value : delta)
-            value += amount;
-        note.setDeltaPitch(std::move(delta));
-    }
+    const auto follow = [&](std::vector<float> curve) {
+        const size_t length = curve.size();
+        for (size_t k = 0; k < length; ++k) {
+            // A curve kept at the recorded length of a stretched note spreads
+            // over the note's current frames.
+            const float frame = static_cast<int>(length) == numFrames
+                                    ? static_cast<float>(start + static_cast<int>(k))
+                                    : static_cast<float>(start)
+                                          + (static_cast<float>(k) + 0.5f) * numFrames
+                                                / static_cast<float>(length)
+                                          - 0.5f;
+            curve[k] += changeAt(frame)
+                      - alreadyApplied(static_cast<int>(std::lround(frame)));
+        }
+        return curve;
+    };
 
-    if (note.hasBakedDeltaPitch()) {
-        auto delta = note.getBakedDeltaPitch();
-        for (auto& value : delta)
-            value += amount;
-        note.setBakedDeltaPitch(std::move(delta));
+    if (note.hasOriginalDeltaPitch())
+        note.setOriginalDeltaPitch(follow(note.getOriginalDeltaPitch()));
+    if (note.hasDeltaPitch())
+        note.setDeltaPitch(follow(note.getDeltaPitch()));
+    if (note.hasBakedDeltaPitch())
+        note.setBakedDeltaPitch(follow(note.getBakedDeltaPitch()));
+}
+
+// The other notes whose composed pitch a base change would move (their frames
+// lie within the smoothing window of the edited note). Each is made to follow
+// the change, and its before/after state is returned for undo.
+void neighboursFollowBaseChange(std::vector<Note>& notes,
+                                const std::vector<const Note*>& skip,
+                                const std::vector<float>& fromBase,
+                                const std::vector<float>& toBase,
+                                std::vector<Note>& before,
+                                std::vector<Note>& after)
+{
+    const int totalFrames = static_cast<int>(std::min(fromBase.size(), toBase.size()));
+    for (auto& other : notes) {
+        if (other.isRest()
+            || std::find(skip.begin(), skip.end(), &other) != skip.end())
+            continue;
+        bool touched = false;
+        const int start = std::max(0, other.getStartFrame());
+        const int end = std::min(totalFrames, other.getEndFrame());
+        for (int i = start; i < end && !touched; ++i)
+            touched = std::abs(fromBase[static_cast<size_t>(i)]
+                               - toBase[static_cast<size_t>(i)]) > 1.0e-6f;
+        if (!touched)
+            continue;
+        before.push_back(other);
+        followBaseChange(other, fromBase, toBase, [](int) { return 0.0f; });
+        after.push_back(other);
     }
 }
 }
@@ -98,6 +154,9 @@ bool NoteSplitter::splitNoteAtFrame(Note* note, int splitFrame) {
 
     // Store original note data for undo
     Note originalNote = *note;
+    const int totalFrames = project->getAudioData().getNumFrames();
+    const auto baseBefore =
+        PitchCurveProcessor::basePitchForNotes(project->getNotes(), totalFrames);
 
     // Create the second note (right part)
     Note secondNote;
@@ -128,8 +187,22 @@ bool NoteSplitter::splitNoteAtFrame(Note* note, int splitFrame) {
     secondNote.setVolumeDb(note->getVolumeDb());
     secondNote.setSibilantBalance(note->getSibilantBalance());
     secondNote.setSelected(note->isSelected());
-    secondNote.setTiltLeft(note->getTiltLeft());
-    secondNote.setTiltRight(note->getTiltRight());
+    // A slope is a straight ramp across the whole note; each half keeps its
+    // own stretch of it, so the halves still meet at the split. Copying both
+    // slopes to both halves played two full ramps with a step between them.
+    {
+        const float tiltLeft = note->getTiltLeft();
+        const float tiltRight = note->getTiltRight();
+        const int frames = endFrame - startFrame; // >= 2: split keeps a frame each side
+        const auto rampAt = [&](int frame) {
+            return tiltLeft + (tiltRight - tiltLeft)
+                                  * static_cast<float>(frame - startFrame)
+                                  / static_cast<float>(frames - 1);
+        };
+        note->setTiltRight(rampAt(splitFrame - 1));
+        secondNote.setTiltLeft(rampAt(splitFrame));
+        secondNote.setTiltRight(tiltRight);
+    }
     secondNote.setVibrato(note->getVibrato());
     secondNote.setPitchDrift(note->getPitchDrift());
     secondNote.setFormantShift(note->getFormantShift());
@@ -219,16 +292,15 @@ bool NoteSplitter::splitNoteAtFrame(Note* note, int splitFrame) {
         secondNote.setF0Values(std::move(rightF0));
     }
 
-    // Recalculate each half's center from its own voiced pitch frames. Rebase
-    // its deviation curve by the opposite amount so splitting is pitch-neutral.
+    // Recalculate each half's center from its own voiced pitch frames. The
+    // deviation curves follow the new base below, so splitting is
+    // pitch-neutral.
     const auto& audioData = project->getAudioData();
     const float leftPitchCenter = calculatePitchCenter(
         audioData, startFrame, splitFrame, previousPitchCenter);
     const float rightPitchCenter = calculatePitchCenter(
         audioData, splitFrame, endFrame, previousPitchCenter);
 
-    rebasePitchDeviation(*note, previousPitchCenter - leftPitchCenter);
-    rebasePitchDeviation(secondNote, previousPitchCenter - rightPitchCenter);
     note->setMidiNote(leftPitchCenter);
     note->setOriginalMidiNote(leftPitchCenter);
     note->setPitchOffset(0.0f);
@@ -242,6 +314,22 @@ bool NoteSplitter::splitNoteAtFrame(Note* note, int splitFrame) {
 
     NoteAmplitude::update(*note, audioData);
     NoteAmplitude::update(secondNote, audioData);
+
+    // Keep the composed pitch where it was: the halves' curves, and those of
+    // any note close enough to feel the new base, follow the base change.
+    std::vector<Note> neighboursBefore;
+    std::vector<Note> neighboursAfter;
+    {
+        auto notesAfter = project->getNotes();
+        notesAfter.push_back(secondNote);
+        const auto baseAfter =
+            PitchCurveProcessor::basePitchForNotes(notesAfter, totalFrames);
+        const auto none = [](int) { return 0.0f; };
+        followBaseChange(*note, baseBefore, baseAfter, none);
+        followBaseChange(secondNote, baseBefore, baseAfter, none);
+        neighboursFollowBaseChange(project->getNotes(), {note}, baseBefore,
+                                   baseAfter, neighboursBefore, neighboursAfter);
+    }
 
     // Splitting is a structural edit, so both segments inherit the source
     // note's processing state rather than treating the new tail as clean.
@@ -265,7 +353,8 @@ bool NoteSplitter::splitNoteAtFrame(Note* note, int splitFrame) {
     // UI refresh is handled by UndoManager's onUndoRedo callback
     if (undoManager) {
         auto action = std::make_unique<NoteSplitAction>(
-            project, originalNote, firstNote, secondNote, nullptr);
+            project, originalNote, firstNote, secondNote, nullptr,
+            std::move(neighboursBefore), std::move(neighboursAfter));
         undoManager->addAction(std::move(action));
     }
 
@@ -359,8 +448,14 @@ bool NoteSplitter::mergeNotes(Note *first, Note *second)
 
     const Note firstNote = *first;
     const Note secondNote = *second;
+    const int totalFrames = project->getAudioData().getNumFrames();
+    const auto baseBefore =
+        PitchCurveProcessor::basePitchForNotes(project->getNotes(), totalFrames);
     Note mergedNote = firstNote;
     mergedNote.setEndFrame(secondNote.getEndFrame());
+    // One ramp from the first half's left slope to the second half's right
+    // slope: the inverse of splitting a sloped note.
+    mergedNote.setTiltRight(secondNote.getTiltRight());
     mergedNote.setSrcEndFrame(secondNote.getSrcEndFrame());
 
     NoteAmplitude::update(mergedNote, project->getAudioData());
@@ -422,12 +517,36 @@ bool NoteSplitter::mergeNotes(Note *first, Note *second)
     else
         mergedNote.setSynthDirty(false);
 
+    // The constant re-centring above assumes a flat base under each half;
+    // the base is smoothed across the boundaries, so add what it leaves out
+    // (frame by frame) and have touching notes follow the base change too.
+    std::vector<Note> neighboursBefore;
+    std::vector<Note> neighboursAfter;
+    {
+        std::vector<Note> notesAfter;
+        for (const auto& n : project->getNotes()) {
+            if (&n == second)
+                continue;
+            notesAfter.push_back(&n == first ? mergedNote : n);
+        }
+        const auto baseAfter =
+            PitchCurveProcessor::basePitchForNotes(notesAfter, totalFrames);
+        const int boundary = secondNote.getStartFrame();
+        const float firstShift = firstNote.getAdjustedMidiNote() - mergedPitchCenter;
+        const float secondShift = secondNote.getAdjustedMidiNote() - mergedPitchCenter;
+        followBaseChange(mergedNote, baseBefore, baseAfter,
+                         [&](int frame) { return frame < boundary ? firstShift : secondShift; });
+        neighboursFollowBaseChange(project->getNotes(), {first, second}, baseBefore,
+                                   baseAfter, neighboursBefore, neighboursAfter);
+    }
+
     *first = mergedNote;
     project->removeNoteByStartFrame(secondNote.getStartFrame());
 
     if (undoManager)
         undoManager->addAction(std::make_unique<NoteMergeAction>(
-            project, firstNote, secondNote, mergedNote, nullptr));
+            project, firstNote, secondNote, mergedNote, nullptr,
+            std::move(neighboursBefore), std::move(neighboursAfter)));
 
     if (onNoteSplit)
         onNoteSplit();

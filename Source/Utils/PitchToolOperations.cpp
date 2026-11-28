@@ -195,4 +195,39 @@ std::vector<float> applyAllTransformations(const std::vector<float>& originalDel
   return result;
 }
 
+float editMeetingPoint(float a, float b) {
+  constexpr float kUnedited = 1.0e-4f;
+  if (std::abs(a) < kUnedited || std::abs(b) < kUnedited)
+    return 0.0f;
+  return 0.5f * (a + b);
+}
+
+void blendEditEdges(std::vector<float>& change,
+                    const EditEdge& left,
+                    const EditEdge& right,
+                    int halfWidth) {
+  const int n = static_cast<int>(change.size());
+  if (n == 0 || halfWidth <= 0)
+    return;
+
+  const int width = std::max(1, std::min(halfWidth, n / 2));
+  constexpr float kPi = 3.14159265358979f;
+  // Weight 1 at the edge frame, easing to 0 `width` frames in.
+  const auto weight = [width, kPi](int distance) {
+    return 0.5f + 0.5f * std::cos(kPi * static_cast<float>(distance) /
+                                  static_cast<float>(width));
+  };
+
+  if (left.constrained) {
+    const float offset = left.target - change.front();
+    for (int k = 0; k < width && k < n; ++k)
+      change[static_cast<size_t>(k)] += offset * weight(k);
+  }
+  if (right.constrained) {
+    const float offset = right.target - change.back();
+    for (int k = 0; k < width && k < n; ++k)
+      change[static_cast<size_t>(n - 1 - k)] += offset * weight(k);
+  }
+}
+
 } // namespace PitchToolOperations

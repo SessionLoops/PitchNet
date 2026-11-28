@@ -6,6 +6,12 @@
 namespace PitchCurveProcessor
 {
     /**
+     * The base pitch curve (smoothed note steps, slopes compensated) that the
+     * composition uses for these notes. Frames with no note get 0.
+     */
+    std::vector<float> basePitchForNotes(const std::vector<Note>& notes, int totalFrames);
+
+    /**
      * Linearly interpolate pitch through unvoiced regions using the uv mask.
      * Returns a dense pitch (Hz) array with the same length as the input.
      */
