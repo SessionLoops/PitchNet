@@ -182,174 +182,10 @@ jobs:
   # Windows CUDA build is disabled for now: CMakeLists.txt requests an ONNX
   # Runtime gpu_cuda13 package that does not exist for ONNXRUNTIME_VERSION.
 
-  # ===========================================
-  # macOS Build (Apple Silicon)
-  # ===========================================
-  build-macos:
-    runs-on: macos-15
-    name: macOS (ARM64)
-
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v5
-        with:
-          submodules: recursive
-
-      - name: Download Models
-        run: |
-          mkdir -p Resources/models
-          curl -L -o Resources/models/rmvpe.onnx "https://github.com/mdkrain/HachiTune/releases/download/Resources%2Fmodels/rmvpe.onnx"
-
-          # The Core ML vocoder is not in the repo; it is published on the
-          # "models" release of this repository (mixed-precision export).
-          curl -fL -o pc_nsf_hifigan.mlmodelc.zip "https://github.com/${{ github.repository }}/releases/download/models/pc_nsf_hifigan.mlmodelc.zip"
-          echo "e511eca773fd4fc484da1ee5a5ff2bf745156587194e0dceb90f4b5c6227e341  pc_nsf_hifigan.mlmodelc.zip" | shasum -a 256 -c -
-          unzip -q pc_nsf_hifigan.mlmodelc.zip -d Resources/models/
-          rm pc_nsf_hifigan.mlmodelc.zip
-
-      - name: Configure CMake
-        run: |
-          cmake -B build -G Ninja \
-            -DCMAKE_BUILD_TYPE=${{ env.BUILD_TYPE }} \
-            -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0 \
-            -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64" \
-            -DENABLE_NOTE_STRETCH=OFF
-
-      - name: Build
-        run: cmake --build build --config ${{ env.BUILD_TYPE }} --parallel
-
-      - name: Prepare Package
-        run: |
-          mkdir -p package
-
-          # Copy standalone app
-          cp -R "build/PitchNet_artefacts/${{ env.BUILD_TYPE }}/PitchNet.app" package/
-
-          # Copy VST3 plugin
-          if [ -d "build/PitchNetPlugin_artefacts/${{ env.BUILD_TYPE }}/VST3" ]; then
-            cp -R "build/PitchNetPlugin_artefacts/${{ env.BUILD_TYPE }}/VST3/PitchNet.vst3" package/
-          fi
-
-          # Copy AU plugin
-          if [ -d "build/PitchNetPlugin_artefacts/${{ env.BUILD_TYPE }}/AU" ]; then
-            cp -R "build/PitchNetPlugin_artefacts/${{ env.BUILD_TYPE }}/AU/PitchNet.component" package/
-          fi
-
-          # Create no-models package (keep models dirs, remove files)
-          rm -rf package-nomodels
-          cp -R package package-nomodels
-          find package-nomodels -type d -name models -exec sh -c 'rm -rf "$1"/*' _ {} \;
-          mkdir -p package-nomodels/PitchNet.app/Contents/Resources/models
-          if [ -d "package-nomodels/PitchNet.vst3" ]; then
-            mkdir -p package-nomodels/PitchNet.vst3/Contents/Resources/models
-          fi
-          if [ -d "package-nomodels/PitchNet.component" ]; then
-            mkdir -p package-nomodels/PitchNet.component/Contents/Resources/models
-          fi
-
-      - name: Ad-hoc Code Sign
-        run: |
-          codesign --force --deep -s - package/PitchNet.app || true
-          codesign --force --deep -s - package/PitchNet.vst3 || true
-          codesign --force --deep -s - package/PitchNet.component || true
-          codesign --force --deep -s - package-nomodels/PitchNet.app || true
-          codesign --force --deep -s - package-nomodels/PitchNet.vst3 || true
-          codesign --force --deep -s - package-nomodels/PitchNet.component || true
-
-      - name: Create DMG
-        run: |
-          for volume in "PitchNet" "PitchNet-NoModels"; do
-            if [ -d "/Volumes/$volume" ]; then
-              hdiutil detach "/Volumes/$volume" || hdiutil detach -force "/Volumes/$volume"
-            fi
-          done
-
-          rm -f PitchNet-macOS.dmg PitchNet-macOS-NoModels.dmg
-
-          hdiutil create -volname "PitchNet" \
-            -srcfolder package \
-            -ov -format UDZO \
-            PitchNet-macOS.dmg
-          hdiutil create -volname "PitchNet-NoModels" \
-            -srcfolder package-nomodels \
-            -ov -format UDZO \
-            PitchNet-macOS-NoModels.dmg
-
-      - name: Create App ZIP
-        run: |
-          cd package
-          zip -r ../PitchNet-macOS-App.zip PitchNet.app
-          cd ../package-nomodels
-          zip -r ../PitchNet-macOS-App-NoModels.zip PitchNet.app
-
-      - name: Create Plugin ZIPs
-        run: |
-          # VST3 with models
-          if [ -d "package/PitchNet.vst3" ]; then
-            cd package && zip -r ../PitchNet-macOS-VST3.zip PitchNet.vst3 && cd ..
-          fi
-          # AU with models
-          if [ -d "package/PitchNet.component" ]; then
-            cd package && zip -r ../PitchNet-macOS-AU.zip PitchNet.component && cd ..
-          fi
-
-      - name: Upload Artifact (DMG)
-        uses: actions/upload-artifact@v4
-        with:
-          name: PitchNet-macOS
-          path: PitchNet-macOS.dmg
-          retention-days: 30
-
-      - name: Upload Artifact (DMG, No Models)
-        uses: actions/upload-artifact@v4
-        with:
-          name: PitchNet-macOS-NoModels
-          path: PitchNet-macOS-NoModels.dmg
-          retention-days: 30
-
-      - name: Upload Artifact (App ZIP)
-        uses: actions/upload-artifact@v4
-        with:
-          name: PitchNet-macOS-App
-          path: PitchNet-macOS-App.zip
-          retention-days: 30
-
-      - name: Upload Artifact (App ZIP, No Models)
-        uses: actions/upload-artifact@v4
-        with:
-          name: PitchNet-macOS-App-NoModels
-          path: PitchNet-macOS-App-NoModels.zip
-          retention-days: 30
-
-      - name: Upload Artifact (Unpacked)
-        uses: actions/upload-artifact@v4
-        with:
-          name: PitchNet-macOS-Unpacked
-          path: package/
-          retention-days: 30
-
-      - name: Upload Artifact (Unpacked, No Models)
-        uses: actions/upload-artifact@v4
-        with:
-          name: PitchNet-macOS-Unpacked-NoModels
-          path: package-nomodels/
-          retention-days: 30
-
-      - name: Upload Artifact (VST3)
-        uses: actions/upload-artifact@v4
-        with:
-          name: PitchNet-macOS-VST3
-          path: PitchNet-macOS-VST3.zip
-          retention-days: 30
-          if-no-files-found: ignore
-
-      - name: Upload Artifact (AU)
-        uses: actions/upload-artifact@v4
-        with:
-          name: PitchNet-macOS-AU
-          path: PitchNet-macOS-AU.zip
-          retention-days: 30
-          if-no-files-found: ignore
+  # macOS build removed: GitHub's hosted macOS arm64 runners repeatedly
+  # failed to pick up the job ("not acquired by Runner"), which kept the
+  # release job from running. Restore the build-macos job from git history
+  # to bring it back.
 
   # ===========================================
   # Linux Build
@@ -555,7 +391,6 @@ jobs:
     needs:
       - build-windows-cpu
       - build-windows-directml
-      - build-macos
       - build-linux
       - build-linux-gpu
     runs-on: ubuntu-latest
@@ -588,33 +423,6 @@ jobs:
             cd PitchNet-Windows-DirectML-NoModels && zip -r ../PitchNet-Windows-DirectML-NoModels.zip . && cd ..
           fi
 
-          # macOS DMG is already ready
-          if [ -d "PitchNet-macOS" ]; then
-            mv PitchNet-macOS/*.dmg ./PitchNet-macOS.dmg || true
-          fi
-
-          if [ -d "PitchNet-macOS-NoModels" ]; then
-            mv PitchNet-macOS-NoModels/*.dmg ./PitchNet-macOS-NoModels.dmg || true
-          fi
-
-          # macOS App ZIP is already ready
-          if [ -d "PitchNet-macOS-App" ]; then
-            mv PitchNet-macOS-App/*.zip ./PitchNet-macOS-App.zip || true
-          fi
-
-          if [ -d "PitchNet-macOS-App-NoModels" ]; then
-            mv PitchNet-macOS-App-NoModels/*.zip ./PitchNet-macOS-App-NoModels.zip || true
-          fi
-
-          # macOS plugin ZIPs
-          if [ -d "PitchNet-macOS-VST3" ]; then
-            mv PitchNet-macOS-VST3/*.zip ./PitchNet-macOS-VST3.zip || true
-          fi
-
-          if [ -d "PitchNet-macOS-AU" ]; then
-            mv PitchNet-macOS-AU/*.zip ./PitchNet-macOS-AU.zip || true
-          fi
-
           # Linux tarballs are already ready
           if [ -d "PitchNet-Linux" ]; then
             mv PitchNet-Linux/*.tar.gz ./PitchNet-Linux.tar.gz || true
@@ -642,12 +450,6 @@ jobs:
             artifacts/PitchNet-Windows-CPU-NoModels.zip
             artifacts/PitchNet-Windows-DirectML.zip
             artifacts/PitchNet-Windows-DirectML-NoModels.zip
-            artifacts/PitchNet-macOS.dmg
-            artifacts/PitchNet-macOS-NoModels.dmg
-            artifacts/PitchNet-macOS-App.zip
-            artifacts/PitchNet-macOS-App-NoModels.zip
-            artifacts/PitchNet-macOS-VST3.zip
-            artifacts/PitchNet-macOS-AU.zip
             artifacts/PitchNet-Linux.tar.gz
             artifacts/PitchNet-Linux-NoModels.tar.gz
             artifacts/PitchNet-Linux-GPU.tar.gz
