@@ -562,7 +562,7 @@ page("analysis", "How Analysis Works", """
 <ol>
 <li><b>Input type.</b> A classifier decides whether the recording is a solo voice or several instruments (polyphonic).
 You can override it with <b>Input</b> in <a href="parameters.html#analysis">Parameters &rsaquo; Rendering</a>: <i>Automatic</i>, <i>Vocal</i> or <i>Polyphonic</i>.</li>
-<li><b>Pitch detection.</b> A neural pitch detector (SwiftF0 by default; FCPE and RMVPE are also included) estimates the pitch (F0) of every 512-sample frame.</li>
+<li><b>Pitch detection.</b> A neural pitch detector, SwiftF0, estimates the pitch (F0) of every 512-sample frame.</li>
 <li><b>Voicing and breath/sibilance labels.</b> Each frame is marked voiced or unvoiced, and unvoiced frames are labelled breath or sibilance.</li>
 <li><b>Note segmentation.</b> The GAME model splits the pitch into notes; PitchNet then moves note edges so that consonants join the note they lead into.</li>
 <li><b>Mel spectrogram.</b> Prepared for the neural vocoder, so that edits can be previewed instantly.</li>
@@ -1005,9 +1005,12 @@ cmake --build build --config Release</code></pre>
 <p>CUDA and DirectML cannot be enabled together. ARA is enabled when the <code>third_party/ARA_SDK</code> submodule is present.</p>
 
 <h2>Models</h2>
-<p>The build expects these files in <code>Resources/models</code>: <code>pc_nsf_hifigan.onnx</code>, <code>rmvpe.onnx</code>,
-<code>fcpe.onnx</code> (optional), the <code>GAME/</code> folder, <code>cent_table.bin</code> and <code>mel_filterbank.bin</code>.
+<p>The build expects these files in <code>Resources/models</code> and stops if one is missing:
+<code>swift_f0.onnx</code>, <code>pc_nsf_hifigan.onnx</code> (on macOS <code>pc_nsf_hifigan.mlmodelc</code>, the CoreML build, from the repository's
+<code>models</code> release), the <code>GAME/</code> folder (downloaded by CMake when missing), <code>cent_table.bin</code> and <code>mel_filterbank.bin</code>.
 The optional <code>basic_pitch_nmp.onnx</code> and <code>yamnet.onnx</code> are downloaded by CMake when missing.</p>
+<p><code>fcpe.onnx</code> and <code>rmvpe.onnx</code> are not in the repository and not needed: FCPE and RMVPE are alternative pitch detectors
+that only debug builds can select. Release builds always use SwiftF0.</p>
 """)
 
 # ---------------------------------------------------------------- Credits
