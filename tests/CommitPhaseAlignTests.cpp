@@ -192,6 +192,28 @@ int main()
         CHECK(afterR > -1.5f);
     }
 
+    // Classic mode commits through to the end of the voiced run, so its right
+    // edge lands in the decaying tail: still faintly periodic, but 40 dB down.
+    // It must not drag the in-phase left edge out of place.
+    {
+        const auto existing = voice(samples, 220.0, 0.0);
+        auto rendered = voice(samples, 220.0, 0.5 / 220.0);   // out of phase everywhere...
+        auto quietExisting = existing;
+        for (int n = right - 4 * kFadeHalf; n < samples; ++n)  // ...but the right edge is a quiet tail
+        {
+            quietExisting[static_cast<size_t>(n)] *= 0.01f;
+            rendered[static_cast<size_t>(n)] *= 0.01f;
+        }
+        // The left edge is in phase in the render below; only the quiet tail is not.
+        std::vector<float> render2 = quietExisting;
+        for (int n = right - 4 * kFadeHalf; n < samples; ++n)
+            render2[static_cast<size_t>(n)] = rendered[static_cast<size_t>(n)];
+        const auto a = commitphase::findAlignment(quietExisting.data(), render2.data(),
+                                                  samples, left, right, kFadeHalf);
+        std::printf("quiet right edge: delay %.1f / %.1f\n", a.left, a.right);
+        CHECK(a.isIdentity());
+    }
+
     // Already aligned: nothing moves.
     {
         const auto existing = voice(samples, 220.0, 0.0);

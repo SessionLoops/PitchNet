@@ -37,6 +37,20 @@ constexpr double kMinAlignedCorrelation = 0.5;
 constexpr double kEquallyGood = 0.02;
 // The body stretch shifts the note's pitch by at most this much.
 constexpr double kMaxStretchCents = 3.0;
+// An edge this much quieter than the other (a decaying tail, a near-silent
+// gap) cannot cancel audibly, so it does not constrain the alignment: -30 dB.
+constexpr double kQuietEdgeRatio = 0.0316;
+
+// RMS of `existing` over the fade window at `centre`.
+inline double edgeLevel(const float *existing, int sampleCount, int centre,
+                        int fadeHalf) {
+  double sum = 0.0;
+  int count = 0;
+  for (int s = std::max(0, centre - fadeHalf);
+       s < std::min(sampleCount, centre + fadeHalf); ++s, ++count)
+    sum += static_cast<double>(existing[s]) * existing[s];
+  return count > 0 ? std::sqrt(sum / count) : 0.0;
+}
 
 // Normalised correlation over [centre - fadeHalf, centre + fadeHalf) between
 // existing[s] and rendered[s - lag]; samples outside the buffers count as 0.
@@ -110,6 +124,15 @@ inline Alignment findAlignment(const float *existing, const float *rendered,
   if (existing == nullptr || rendered == nullptr || fadeHalf <= 0 ||
       sampleCount <= 0)
     return a;
+  // A much quieter edge has nothing audible to cancel: leave it unconstrained.
+  if (leftEdge >= 0 && rightEdge >= 0) {
+    const double levelL = edgeLevel(existing, sampleCount, leftEdge, fadeHalf);
+    const double levelR = edgeLevel(existing, sampleCount, rightEdge, fadeHalf);
+    if (levelR < kQuietEdgeRatio * levelL)
+      rightEdge = -1;
+    else if (levelL < kQuietEdgeRatio * levelR)
+      leftEdge = -1;
+  }
   int lagL = 0, lagR = 0;
   const bool hasL = leftEdge >= 0 &&
                     detail::edgeLag(existing, rendered, sampleCount, leftEdge,

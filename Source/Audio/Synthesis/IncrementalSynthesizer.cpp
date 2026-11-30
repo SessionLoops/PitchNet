@@ -270,9 +270,28 @@ void applyPreservedTimingToF0(const Project &project, int rangeStart,
   }
 }
 
+// First frame at or after `frame` that is unvoiced (or the end of the take).
+int voicedRunEnd(const Project &project, int frame) {
+  const auto &voiced = project.getAudioData().voicedMask;
+  const int count = static_cast<int>(voiced.size());
+  frame = std::clamp(frame, 0, count);
+  while (frame < count && voiced[static_cast<size_t>(frame)])
+    ++frame;
+  return frame;
+}
+
+// Classic (PSOLA) mode keeps its output in phase with the recording up to an
+// edited note, then carries that note's phase drift (its pitch shift) onward
+// until the next voiced onset re-anchors it. Ending the commit at the note's
+// right edge crossfaded the drifted render against the recording in the middle
+// of a vowel, where they cancel (#38). So a PSOLA commit runs on to the end of
+// the voiced run, where there is nothing to cancel - as Melodyne does. The
+// unedited notes it covers come out of PSOLA at their own pitch, which is the
+// recording delayed by the drift (a few ms) and otherwise ~38 dB below it.
 std::vector<CommitFrameRange>
 collectCommitFrameRanges(const Project &project, bool hasDirtyNoteAnchors,
-                         int f0DirtyStart, int f0DirtyEnd) {
+                         int f0DirtyStart, int f0DirtyEnd,
+                         bool extendToVoicedRunEnd) {
   std::vector<CommitFrameRange> ranges;
   bool needsF0RangeCommit = !hasDirtyNoteAnchors;
 
@@ -298,6 +317,9 @@ collectCommitFrameRanges(const Project &project, bool hasDirtyNoteAnchors,
           end = std::max({end, span.sourceEnd, span.destinationEnd});
         }
       }
+
+      if (extendToVoicedRunEnd)
+        end = std::max(end, voicedRunEnd(project, end));
 
       if (end > start)
         ranges.push_back({start, end});
@@ -826,7 +848,7 @@ void IncrementalSynthesizer::synthesizeRegion(ProgressCallback onProgress,
   const bool hasDirtyNoteAnchors = project->hasDirtyNotes();
   const auto [f0DirtyStart, f0DirtyEnd] = project->getF0DirtyRange();
   auto commitFrameRanges = collectCommitFrameRanges(
-      *project, hasDirtyNoteAnchors, f0DirtyStart, f0DirtyEnd);
+      *project, hasDirtyNoteAnchors, f0DirtyStart, f0DirtyEnd, usePsola);
   if (commitFrameRanges.empty()) {
     if (onComplete)
       onComplete(false);
@@ -1437,7 +1459,7 @@ void IncrementalSynthesizer::synthesizeRegion(ProgressCallback onProgress,
       [this, capturedCancelFlag, capturedProject, capturedStartFrame,
        capturedEndFrame, hopSize, currentJobId, onComplete, elapsedText,
        formantShifts, formantF0, formantSampleRate, hasGlobalFormant,
-       hasDirtyNoteAnchors, f0DirtyStart, f0DirtyEnd,
+       hasDirtyNoteAnchors, f0DirtyStart, f0DirtyEnd, usePsola,
        capturedNoteCount, commitFrameRanges = std::move(commitFrameRanges),
        blendMask = std::move(blendMask),
        originalSegment = std::move(originalSegment),
@@ -1468,7 +1490,7 @@ void IncrementalSynthesizer::synthesizeRegion(ProgressCallback onProgress,
                      f0DirtyStart, f0DirtyEnd, capturedNoteCount,
                      commitFrameRanges, blendMask, originalSegment,
                      audioMovePatches, formantShifts, formantF0, formantSampleRate, hasGlobalFormant,
-                     synthesizedAudio = std::move(synthesizedAudio)]() mutable {
+                     usePsola, synthesizedAudio = std::move(synthesizedAudio)]() mutable {
           if (currentJobId != jobId.load())
             return;
           if (capturedCancelFlag->load()) {
@@ -1551,7 +1573,7 @@ void IncrementalSynthesizer::synthesizeRegion(ProgressCallback onProgress,
               [this, capturedCancelFlag, capturedProject, capturedStartFrame,
                capturedEndFrame, hopSize, currentJobId, onComplete, elapsedText,
                hasDirtyNoteAnchors, f0DirtyStart, f0DirtyEnd, capturedNoteCount,
-               expectedSamples, hasGlobalFormant,
+               expectedSamples, hasGlobalFormant, usePsola,
                commitFrameRanges = std::move(commitFrameRanges),
                blendMask = std::move(blendMask),
                originalSegment = std::move(originalSegment),
@@ -1651,8 +1673,25 @@ void IncrementalSynthesizer::synthesizeRegion(ProgressCallback onProgress,
                 if (note.isRest() || !note.isDirty() ||
                     !note.isNeutralForOriginalWaveform())
                   continue;
-                neutralFrameRanges.emplace_back(note.getStartFrame(),
-                                                note.getEndFrame());
+                int end = note.getEndFrame();
+                if (usePsola) {
+                  // An earlier classic-mode edit committed through the rest
+                  // of the voiced run (collectCommitFrameRanges), so restore
+                  // that too, up to the first note that still carries an
+                  // edit of its own.
+                  int limit = voicedRunEnd(*capturedProject, end);
+                  for (const auto &other : capturedProject->getNotes()) {
+                    if (other.isRest() || &other == &note ||
+                        other.getStartFrame() < end)
+                      continue;
+                    const bool edited = !other.isNeutralForOriginalWaveform() ||
+                                        (other.hasRenderedEdit() && !other.isDirty());
+                    if (edited)
+                      limit = std::min(limit, other.getStartFrame());
+                  }
+                  end = std::max(end, limit);
+                }
+                neutralFrameRanges.emplace_back(note.getStartFrame(), end);
               }
               std::sort(neutralFrameRanges.begin(), neutralFrameRanges.end());
 
