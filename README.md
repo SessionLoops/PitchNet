@@ -79,7 +79,7 @@ The user manual is at **[sessionloops.github.io/PitchNet](https://sessionloops.g
 
 The build expects these files in `Resources/models` and fails if any are missing:
 
-- `swift_f0.onnx` and `fcpe.onnx` (pitch detection)
+- `swift_f0.onnx` (pitch detection)
 - `pc_nsf_hifigan.onnx` (vocoder; on macOS `pc_nsf_hifigan.mlmodelc`, the CoreML build, from this repository's `models` release)
 - `GAME/` (note segmentation: `encoder.onnx`, `estimator.onnx`, `segmenter.onnx`, `dur2bd.onnx`, `bd2dur.onnx`, `config.json`); downloaded by CMake from the [GAME releases](https://github.com/openvpi/GAME/releases) when missing
 - `cent_table.bin`

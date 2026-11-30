@@ -918,8 +918,9 @@ target_compile_definitions(PitchNetPlugin PRIVATE
 
 # Check required models
 set(MODELS_DIR "${CMAKE_CURRENT_SOURCE_DIR}/Resources/models")
+# fcpe.onnx is not required: FCPE is a debug-only detector and the model is not
+# in git. Debug builds that select FCPE report the missing model at analysis.
 set(REQUIRED_MODELS
-    fcpe.onnx
     swift_f0.onnx
     cent_table.bin
     mel_filterbank.bin
