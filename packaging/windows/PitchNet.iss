@@ -59,8 +59,20 @@ Source: "build\PitchNetPlugin_artefacts\Release\VST3\PitchNet.vst3\*"; Excludes:
 Source: "build\PitchNetPlugin_artefacts\Release\VST3\PitchNet.vst3\Contents\x86_64-win\PitchNet.vst3"; DestDir: "{code:getPreVST64Path}\Contents\x86_64-win"; Components: vst3; Flags: ignoreversion signonce
 ; AAX is signed by PACE wraptool before packaging; do not re-sign it here.
 Source: "build\PitchNetPlugin_artefacts\Release\AAX\PitchNet.aaxplugin\*"; DestDir: "{code:getPreAAXPath}"; Components: aax; Flags: ignoreversion recursesubdirs createallsubdirs
-; FCPE and its tables are debug-only; release builds use SwiftF0 (swift_f0.onnx).
-Source: "Resources\models\*"; Excludes: "fcpe.onnx,mel_filterbank.bin,cent_table.bin"; DestDir: "{commonappdata}\{#MyAppPublisher}\{#MyAppName}\models"; Components: main; Flags: ignoreversion recursesubdirs createallsubdirs
+; The models a release build loads, listed by name so nothing else in
+; Resources\models is packaged; a missing file stops the compile. Not shipped:
+; FCPE and its tables and RMVPE (debug-only detectors; release builds use
+; SwiftF0) and pc_nsf_hifigan.mlmodelc (the macOS CoreML vocoder).
+Source: "Resources\models\swift_f0.onnx"; DestDir: "{commonappdata}\{#MyAppPublisher}\{#MyAppName}\models"; Components: main; Flags: ignoreversion
+Source: "Resources\models\pc_nsf_hifigan.onnx"; DestDir: "{commonappdata}\{#MyAppPublisher}\{#MyAppName}\models"; Components: main; Flags: ignoreversion
+Source: "Resources\models\basic_pitch_nmp.onnx"; DestDir: "{commonappdata}\{#MyAppPublisher}\{#MyAppName}\models"; Components: main; Flags: ignoreversion
+Source: "Resources\models\yamnet.onnx"; DestDir: "{commonappdata}\{#MyAppPublisher}\{#MyAppName}\models"; Components: main; Flags: ignoreversion
+Source: "Resources\models\GAME\encoder.onnx"; DestDir: "{commonappdata}\{#MyAppPublisher}\{#MyAppName}\models\GAME"; Components: main; Flags: ignoreversion
+Source: "Resources\models\GAME\segmenter.onnx"; DestDir: "{commonappdata}\{#MyAppPublisher}\{#MyAppName}\models\GAME"; Components: main; Flags: ignoreversion
+Source: "Resources\models\GAME\estimator.onnx"; DestDir: "{commonappdata}\{#MyAppPublisher}\{#MyAppName}\models\GAME"; Components: main; Flags: ignoreversion
+Source: "Resources\models\GAME\bd2dur.onnx"; DestDir: "{commonappdata}\{#MyAppPublisher}\{#MyAppName}\models\GAME"; Components: main; Flags: ignoreversion
+Source: "Resources\models\GAME\dur2bd.onnx"; DestDir: "{commonappdata}\{#MyAppPublisher}\{#MyAppName}\models\GAME"; Components: main; Flags: ignoreversion
+Source: "Resources\models\GAME\config.json"; DestDir: "{commonappdata}\{#MyAppPublisher}\{#MyAppName}\models\GAME"; Components: main; Flags: ignoreversion
 Source: "Resources\fonts\Montserrat-Medium.ttf"; DestDir: "{commonfonts}"; FontInstall: "Montserrat-Medium"; Components: main; Flags: onlyifdoesntexist uninsneveruninstall
 Source: "Resources\fonts\Montserrat-Regular.ttf"; DestDir: "{commonfonts}"; FontInstall: "Montserrat-Regular"; Components: main; Flags: onlyifdoesntexist uninsneveruninstall
 ; NOTE: Don't use "Flags: ignoreversion" on any shared system files.
