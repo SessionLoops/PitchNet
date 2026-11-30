@@ -147,6 +147,51 @@ int main()
         CHECK(std::min(afterL, afterR) > std::min(beforeL, beforeR));
     }
 
+    // Classic mode's case: PSOLA starts in phase with the recording, so the
+    // left edge is already lined up; inside the edited note its cycles are
+    // spaced differently (that is the pitch shift), so it arrives at the right
+    // edge out of phase. The left edge must stay put while the right one is
+    // fixed - shifting the whole render would break the edge that was fine.
+    {
+        std::vector<float> existing = voice(samples, 220.0, 0.0);
+        std::vector<float> rendered(samples);
+        double phase = 0.0;
+        const double startPhase = 0.0;
+        for (int n = 0; n < samples; ++n)
+        {
+            const double hz = (n >= left && n < right) ? 220.0 * std::pow(2.0, 18.0 / 1200.0) : 220.0;
+            phase += 2.0 * kPi * hz / kRate;
+            double v = 0.0;
+            for (int h = 1; h <= 5; ++h)
+                v += std::sin(h * (phase + startPhase) + 0.7 * h) / h;
+            rendered[static_cast<size_t>(n)] = static_cast<float>(0.3 * v);
+        }
+        // Make the left edge exactly in phase: the reference uses the same
+        // accumulated phase up to `left`.
+        double refPhase = 0.0;
+        for (int n = 0; n < samples; ++n)
+        {
+            refPhase += 2.0 * kPi * 220.0 / kRate;
+            double v = 0.0;
+            for (int h = 1; h <= 5; ++h)
+                v += std::sin(h * refPhase + 0.7 * h) / h;
+            existing[static_cast<size_t>(n)] = static_cast<float>(0.3 * v);
+        }
+        commitphase::Alignment a;
+        const auto fixedRender = aligned(existing, rendered, left, right, &a);
+        const float beforeL = worstDipAtEdge(existing, rendered, left);
+        const float afterL = worstDipAtEdge(existing, fixedRender, left);
+        const float beforeR = worstDipAtRightEdge(existing, rendered, right);
+        const float afterR = worstDipAtRightEdge(existing, fixedRender, right);
+        std::printf("left edge in phase: dips %.2f / %.1f dB -> %.2f / %.2f dB (delay %.1f / %.1f)\n",
+                    beforeL, beforeR, afterL, afterR, a.left, a.right);
+        CHECK(std::abs(a.left) < 1.0);   // the edge that was fine is left alone
+        CHECK(afterL > -0.5f);
+        CHECK(beforeR < -0.8f);   // out of phase at the right edge
+        CHECK(afterR > beforeR + 0.5f);
+        CHECK(afterR > -1.5f);
+    }
+
     // Already aligned: nothing moves.
     {
         const auto existing = voice(samples, 220.0, 0.0);

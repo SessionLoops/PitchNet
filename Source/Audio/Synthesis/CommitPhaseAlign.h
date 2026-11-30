@@ -26,11 +26,11 @@ namespace commitphase {
 
 // Furthest an edge is shifted: half a period of a 74 Hz voice, ~6.8 ms.
 constexpr int kMaxLagSamples = 300;
-// An edge is aligned only if that clearly improves the match...
+// An edge already within this of its best match is left where it is...
 constexpr double kMinImprovement = 0.05;
-// ...and the aligned edge genuinely matches (periodic audio). Unrelated noise
-// shows some chance correlation at one of ~600 lags but has no cycles to line
-// up, so it is left alone.
+// ...and only edges that genuinely match at some lag (periodic audio) are
+// aligned at all. Unrelated noise shows some chance correlation at one of
+// ~600 lags but has no cycles to line up, so it is left alone.
 constexpr double kMinAlignedCorrelation = 0.5;
 // Lags within this of an edge's best correlation count as equally good (one
 // per pitch period); the one nearest the other edge's lag is used.
@@ -68,7 +68,9 @@ struct Alignment {
 };
 
 namespace detail {
-// The lag to use at one edge, or false if the edge has nothing to line up.
+// The lag to use at one edge, nearest `prefer`. Returns false only if the edge
+// has no periodic audio to line up (noise, silence); an edge that is already
+// in phase returns true with the lag it already has, so it is kept in place.
 inline bool edgeLag(const float *existing, const float *rendered,
                     int sampleCount, int edge, int fadeHalf, int maxLag,
                     double prefer, int &lag) {
@@ -79,16 +81,21 @@ inline bool edgeLag(const float *existing, const float *rendered,
         edgeCorrelation(existing, rendered, sampleCount, edge, fadeHalf, l);
     best = std::max(best, score[static_cast<size_t>(l + maxLag)]);
   }
-  if (best < kMinAlignedCorrelation ||
-      best - score[static_cast<size_t>(maxLag)] <= kMinImprovement)
+  if (best < kMinAlignedCorrelation)
     return false;
+  // Lags as good as the best (one per pitch period), and no lag at all when
+  // the edge is already within kMinImprovement of the best match.
+  const double unshifted = score[static_cast<size_t>(maxLag)];
   double distance = 1.0e300;
-  for (int l = -maxLag; l <= maxLag; ++l)
-    if (score[static_cast<size_t>(l + maxLag)] >= best - kEquallyGood &&
-        std::abs(l - prefer) < distance) {
+  for (int l = -maxLag; l <= maxLag; ++l) {
+    const bool acceptable =
+        score[static_cast<size_t>(l + maxLag)] >= best - kEquallyGood ||
+        (l == 0 && unshifted >= best - kMinImprovement);
+    if (acceptable && std::abs(l - prefer) < distance) {
       distance = std::abs(l - prefer);
       lag = l;
     }
+  }
   return true;
 }
 } // namespace detail
@@ -112,7 +119,7 @@ inline Alignment findAlignment(const float *existing, const float *rendered,
                                     fadeHalf, maxLag, hasL ? lagL : 0.0, lagR);
   if (!hasL && !hasR)
     return a;
-  if (!hasL || !hasR) { // one edge to line up: shift the whole render
+  if (!hasL || !hasR) { // the other edge has no pitch: shift the whole render
     a.left = a.right = hasL ? lagL : lagR;
     return a;
   }
