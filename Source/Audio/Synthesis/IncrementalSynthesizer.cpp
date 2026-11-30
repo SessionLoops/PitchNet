@@ -1834,9 +1834,24 @@ void IncrementalSynthesizer::synthesizeRegion(ProgressCallback onProgress,
               // Line the render's cycles up with the audio it fades into
               // before choosing where to fade (#38): otherwise the fade blends
               // two out-of-phase copies of the vowel and they cancel.
+              //
+              // Only joins inside voiced audio need it. A join on a consonant
+              // or a gap has no cycles to cancel, but its fade window can still
+              // catch the end of a neighbouring vowel and look periodic; letting
+              // it constrain the alignment spent the stretch budget on it and
+              // left the real vowel join out of phase (a split at the start of
+              // a word: -4.3 dB instead of -0.7 dB).
+              const auto &voicedMask = audioData.voicedMask;
+              const auto voicedJoin = [&](int frame) {
+                const int count = static_cast<int>(voicedMask.size());
+                return frame > 0 && frame < count &&
+                       voicedMask[static_cast<size_t>(frame - 1)] &&
+                       voicedMask[static_cast<size_t>(frame)];
+              };
               const auto alignment = commitphase::findAlignment(
                   existingSamples, targetSegment.data(), samplesToWrite,
-                  fadeLeft ? bodyStart : -1, fadeRight ? bodyEnd : -1,
+                  fadeLeft && voicedJoin(range.start) ? bodyStart : -1,
+                  fadeRight && voicedJoin(range.end) ? bodyEnd : -1,
                   fadeHalf);
               std::vector<float> rangeRender = targetSegment;
               if (!alignment.isIdentity())
