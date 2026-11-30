@@ -1,9 +1,9 @@
 <div align="center">
   <h1>PitchNet</h1>
-  <p>A lightweight pitch editor built with JUCE, featuring neural pitch detection and vocoder resynthesis for real-time preview.</p>
+  <p>A free, open-source pitch editor for vocals and polyphonic audio, with neural pitch detection and real-time resynthesis.</p>
 </div>
 
-![PitchNet editor screenshot](docs/images/pitchnet-editor.png)
+![PitchNet editor screenshot](docs/manual/images/main-window.jpg)
 
 ## Origin, attribution, and license
 
@@ -13,15 +13,20 @@ PitchNet is distributed under the [GNU Affero General Public License, version 3]
 
 ## Overview
 
-PitchNet is a standalone app and audio plugin for editing vocal pitch in a piano roll. It analyzes audio using neural pitch detectors (RMVPE / FCPE), segments notes with the GAME model, and resynthesizes edits in real time through a neural vocoder (PC-NSF-HiFiGAN). Edits are previewed instantly with minimal latency and exported as audio or MIDI. The plugin supports both ARA hosts and a non-ARA capture workflow.
+PitchNet is a standalone app and audio plugin for editing pitch in a piano roll. For vocals it detects pitch with a neural pitch detector (SwiftF0 by default), segments notes with the GAME model, and resynthesizes edits through a neural vocoder (PC-NSF-HiFiGAN) or a classic PSOLA engine. For polyphonic recordings (chords, strums, ensembles) it separates the audio into individual notes that can be edited one at a time. Edits are previewed instantly and exported as audio or MIDI. The plugin supports ARA hosts and a capture workflow for hosts without ARA.
+
+The user manual is at **[sessionloops.github.io/PitchNet](https://sessionloops.github.io/PitchNet/)** (source in [`docs/manual`](docs/manual)); the **?** button in the app's toolbar opens it.
 
 ## Features
 
-- Piano roll editing with select, split, pitch drawing, and timing modes
-- Neural pitch detection (FCPE default, RMVPE optional)
-- GAME-based note segmentation with D3PM diffusion model
-- Pitch curve editing with per-note delta, scale, offset, tilt, and variance controls
-- Real-time incremental vocoder resynthesis (PC-NSF-HiFiGAN)
+### Vocals
+
+- Piano roll editing with Main, Note Separation, Pitch Drawing and Timing tools
+- Neural pitch detection (SwiftF0 default; FCPE and RMVPE also supported)
+- GAME-based note segmentation
+- Per-note handles: fine pitch, pitch drift, pitch modulation (vibrato), left/right slope, amplitude, formant shift and Sibilant Balance
+- Correct Pitch macro (pitch center and drift), scales, Fourier pitch filter, and per-note Restore Original
+- Two render engines: AI Resynthesis (PC-NSF-HiFiGAN, incremental) and Classic (time-domain PSOLA, CPU-only)
 - Breath and sibilance detection: consonants join the note they lead into,
   breaths stay out of notes, breaths and sibilants keep the original
   recording when notes are retuned, and both are hatched in the piano roll
@@ -32,16 +37,29 @@ PitchNet is a standalone app and audio plugin for editing vocal pitch in a piano
   level ([details](docs/breath-sibilance-detection.md#breath-notes))
 - Sibilant Balance per note, like Melodyne's: turn down a note's sibilants or
   the rest of it ([details](docs/breath-sibilance-detection.md#sibilant-balance))
-- High-quality, band-limited audio sample-rate conversion with
+
+### Polyphonic audio
+
+- Multiple-F0 analysis with a learned note filter and a harmonic sound model, so single notes inside a mix can be re-pitched, re-timed, re-leveled or muted while unedited audio comes back untouched ([details](docs/polyphonic-editing.md))
+- Harmonic and Guided detectors, and Note Assignment Mode for adding missed notes from the candidates
+- Automatic tempo and downbeat detection; Cut, Copy and Paste of notes
+- Automatic input-type detection (voice or polyphonic), with a manual override
+
+### Everywhere
+
+- Chord Track: detected chords above the notes; type a chord to re-voice them
+- MIDI: export, drag notes into a DAW, and a MIDI reference melody to tune against
+- High-quality, band-limited sample-rate conversion with
   [r8brain-free-src](https://github.com/avaneev/r8brain-free-src)
-- Undo/redo for all editing operations
-- Export audio (WAV) and MIDI
-- Standalone app plus VST3/AU plugins (AAX optional, ARA supported)
-- GPU acceleration via CUDA or DirectML on Windows; CoreML on macOS
+- Undo/redo for all editing operations; projects saved as `.pitchnet`
+- Opens WAV, MP3, FLAC, AIFF, OGG and M4A; exports WAV, FLAC, AIFF and OGG, plus MIDI
+- Standalone app plus VST3/AU plugins (AAX when the AAX SDK is available), with ARA
+- GPU inference via CoreML on macOS and DirectML on Windows; CUDA on Linux
 - Multi-language UI (English, Spanish, Japanese, Korean, Portuguese, Russian, Chinese Simplified, Chinese Traditional)
 
 ## Download
-To [Download PitchNet](https://sessionloops.com/pitchnet#downloads)
+
+[Download PitchNet](https://sessionloops.com/pitchnet#downloads) for Windows, macOS and Linux.
 
 ## Requirements
 
@@ -54,17 +72,16 @@ To [Download PitchNet](https://sessionloops.com/pitchnet#downloads)
 | Platform | Requirements |
 | --- | --- |
 | Windows | Visual Studio 2019+ with C++ workload, Windows SDK |
-| macOS | Xcode + command line tools |
+| macOS | Xcode + command line tools; macOS 13 or later |
 | Linux | GCC/Clang, ALSA development libraries |
 
 ## Models and Assets
 
-The build expects required model files in `Resources/models` and will fail if any are missing:
+The build expects these files in `Resources/models` and fails if any are missing:
 
-- `pc_nsf_hifigan.onnx` (vocoder)
-- `rmvpe.onnx` (pitch detection)
-- `fcpe.onnx` (pitch detection, optional)
-- `GAME/` (note segmentation: `encoder.onnx`, `estimator.onnx`, `segmenter.onnx`, `dur2bd.onnx`, `bd2dur.onnx`, `config.json`)
+- `swift_f0.onnx` and `fcpe.onnx` (pitch detection)
+- `pc_nsf_hifigan.onnx` (vocoder; on macOS `pc_nsf_hifigan.mlmodelc`, the CoreML build, from this repository's `models` release)
+- `GAME/` (note segmentation: `encoder.onnx`, `estimator.onnx`, `segmenter.onnx`, `dur2bd.onnx`, `bd2dur.onnx`, `config.json`); downloaded by CMake from the [GAME releases](https://github.com/openvpi/GAME/releases) when missing
 - `cent_table.bin`
 - `mel_filterbank.bin`
 
@@ -75,7 +92,9 @@ them):
 - `basic_pitch_nmp.onnx` (polyphonic note evidence)
 - `yamnet.onnx` (input-type classifier: is the input a voice?)
 
-Other runtime assets live in `Resources/lang` and `Resources/fonts`.
+`rmvpe.onnx` (the RMVPE pitch detector) is used when present but is not required.
+
+Other runtime assets live in `Resources/lang`, `Resources/fonts` and `Resources/images`.
 
 ## Build
 
@@ -99,35 +118,36 @@ cmake --build build --config Release
 
 ### Optional flags
 
-- `-DUSE_CUDA=ON` Enable CUDA execution provider (Windows)
-- `-DUSE_DIRECTML=ON` Enable DirectML execution provider (Windows)
-- `-DUSE_ASIO=ON` Enable ASIO support (Windows)
-- `-DUSE_BUNDLED_CUDA_RUNTIME=ON` Bundle CUDA redistributables (Windows)
-- `-DUSE_BUNDLED_DIRECTML_RUNTIME=ON` Bundle DirectML runtime (Windows)
-- `-DONNXRUNTIME_VERSION=1.19.2` Override ONNX Runtime version
+- `-DUSE_DIRECTML=ON` DirectML execution provider (Windows; on by default there)
+- `-DUSE_CUDA=ON` CUDA execution provider (Linux; uses ONNX Runtime 1.31.0 for CUDA 13)
+- `-DUSE_ASIO=ON` ASIO support (Windows)
+- `-DUSE_BUNDLED_DIRECTML_RUNTIME=ON` Bundle the DirectML runtime (Windows)
+- `-DPITCHNET_BUILD_TESTS=ON` Build the unit tests in `tests/` and register them with CTest
 
 Notes:
-- CUDA and DirectML cannot be enabled at the same time.
-- ONNX Runtime is downloaded during CMake configure.
+- CUDA and DirectML cannot be enabled at the same time. CUDA is not supported on Windows.
+- ONNX Runtime (1.19.2 unless CUDA is enabled) is downloaded from NuGet during CMake configure.
 
 ## Plugin Formats
 
 - VST3 and AU are built by default.
-- AAX is built only when `AAX_SDK_PATH` is set and valid.
+- AAX is built when the AAX SDK is found: `-DAAX_SDK_PATH`, the `AAX_SDK_PATH` environment variable, or `third_party/AAX_SDK`.
 - ARA is enabled when the `third_party/ARA_SDK` submodule is present.
 
 ## Usage
 
-1. Open an audio file (WAV/MP3/FLAC/OGG).
-2. Analyze to detect pitch and segment notes.
-3. Edit notes in the piano roll — adjust pitch, timing, and expression.
-4. Preview changes in real time via the neural vocoder.
-5. Export the edited audio or MIDI.
+1. Open an audio file or a `.pitchnet` project.
+2. PitchNet analyzes it automatically: pitch, notes, and whether it is a voice or polyphonic.
+3. Edit notes in the piano roll: pitch, timing, level and tone.
+4. Hear the result straight away; edits are rendered in the background.
+5. Export the edited audio or MIDI, or save the project.
+
+See the [manual](https://sessionloops.github.io/PitchNet/) for every tool, shortcut and setting.
 
 ### Plugin modes
 
-- **ARA mode**: Direct audio access in supported hosts (e.g., Studio One, Cubase, Logic).
-- **Non-ARA mode**: Auto-capture and process in hosts without ARA.
+- **ARA mode**: direct audio access in supported hosts (e.g., Studio One, Cubase, Logic Pro).
+- **Capture mode**: in hosts without ARA, PitchNet records the track as it plays, then analyzes it.
 
 ## Project Structure
 
@@ -135,16 +155,22 @@ Notes:
 PitchNet/
   Source/
     Audio/        # Audio engine, pitch detection, synthesis, vocoder
+      Polyphonic/ # Polyphonic analysis and rendering engine
+      Analysis/   # Input-type classification
     Models/       # Project, note, and audio data models
-    UI/           # Piano roll, toolbar, and UI components
+    UI/           # Piano roll, toolbar, panels, and dialogs
     Utils/        # Resampling, localization, mel spectrogram utilities
     Undo/         # Undo/redo action system
     Plugin/       # VST3/AU/AAX/ARA plugin integration
   Resources/
-    models/       # ONNX models and data files
-    lang/         # Localization JSON (en, ja, zh, zh-TW)
+    models/       # ONNX/CoreML models and data files
+    lang/         # Localization JSON (8 languages)
     fonts/        # UI fonts
-    svg/          # Toolbar icons
+    images/       # Toolbar and UI icons
+  docs/
+    manual/       # User manual (published to GitHub Pages)
+  tests/          # Unit tests
+  tools/          # Research, evaluation and export scripts
   third_party/
     JUCE/             # JUCE framework (submodule)
     ARA_SDK/          # ARA SDK (submodule, optional)
@@ -154,15 +180,32 @@ PitchNet/
 
 ## Acknowledgements
 
-This project uses the following models from the open-source community:
+PitchNet builds on [HachiTune](https://github.com/KCKT0112/HachiTune) by the HachiTune contributors.
 
-- [GAME](https://github.com/openvpi/GAME) — Note segmentation model by [OpenVPI](https://github.com/openvpi)
-- [PC-NSF-HiFiGAN](https://github.com/openvpi/vocoders) — Neural vocoder by [OpenVPI](https://github.com/openvpi)
-- [RMVPE](https://github.com/yxlllc/RMVPE) — Robust pitch estimation model by [yxlllc](https://github.com/yxlllc)
+### Models
 
-Audio sample-rate conversion uses
-[r8brain-free-src](https://github.com/avaneev/r8brain-free-src) by Aleksey
-Vaneev under the MIT License.
+- [SwiftF0](https://github.com/lars76/swift-f0) — default pitch detector, by Lars Nieradzik (MIT)
+- [FCPE](https://github.com/CNChTu/FCPE) — pitch detector, by CN_ChiTu (MIT)
+- [RMVPE](https://github.com/yxlllc/RMVPE) — optional pitch detector, by [yxlllc](https://github.com/yxlllc)
+- [GAME](https://github.com/openvpi/GAME) — note segmentation, by [OpenVPI](https://github.com/openvpi) (MIT)
+- [PC-NSF-HiFiGAN](https://github.com/openvpi/vocoders) — neural vocoder, by [OpenVPI](https://github.com/openvpi) (AGPLv3)
+- [Basic Pitch](https://github.com/spotify/basic-pitch) — note evidence for polyphonic analysis, by Spotify (Apache-2.0)
+- [YAMNet](https://github.com/tensorflow/models/tree/master/research/audioset/yamnet) — audio event model used to tell voice from instruments, by Google (Apache-2.0)
+
+### Libraries and SDKs
+
+- [JUCE](https://juce.com) — application and plugin framework (AGPLv3)
+- [ONNX Runtime](https://onnxruntime.ai) — model inference, by Microsoft (MIT)
+- [ARA SDK](https://github.com/Celemony/ARA_SDK) — Audio Random Access, by Celemony (Apache-2.0)
+- [r8brain-free-src](https://github.com/avaneev/r8brain-free-src) — sample-rate conversion, by Aleksey Vaneev (MIT)
+- [AAX SDK](https://developer.avid.com/aax) — AAX plugin format, by Avid
+
+### Data and research
+
+- The polyphonic note filter was trained on features of recordings from Salamander Grand Piano V3 by Alexander Holm (CC BY 3.0) and VSCO 2 Community Edition by Versilian Studios and Ivy Audio (CC0 1.0). No audio from these libraries is distributed.
+- The polyphonic engine follows published methods: multiple-F0 estimation by harmonic summation with iterative estimation and cancellation (Klapuri 2003, 2006), pitch-informed harmonic NMF (Ewert & Müller 2012), and phase-vocoder shifting of partials (Laroche & Dolson 1999). See [docs/polyphonic-editing.md](docs/polyphonic-editing.md).
+
+The full notices and license texts are in [`THIRD_PARTY_NOTICES.txt`](THIRD_PARTY_NOTICES.txt).
 
 ## License
 
