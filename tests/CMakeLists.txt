@@ -20,6 +20,7 @@ set(PITCHNET_TEST_SOURCES
     AraChordTrackTests.cpp
     AraTempoMapTests.cpp
     BreathSibilanceTests.cpp
+    CommitPhaseAlignTests.cpp
     FormantShiftTests.cpp
     HostSyncTempoTests.cpp
     MidiReferenceTests.cpp

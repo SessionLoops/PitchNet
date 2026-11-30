@@ -1,4 +1,5 @@
 #include "IncrementalSynthesizer.h"
+#include "CommitPhaseAlign.h"
 #include "BreathSibilanceProtection.h"
 #include "FormantShifter.h"
 #include "../BreathSibilanceAnalysis.h"
@@ -1762,6 +1763,10 @@ void IncrementalSynthesizer::synthesizeRegion(ProgressCallback onProgress,
                                           0.0f);
             const float *existingSamples =
                 audioData.waveform.getReadPointer(0, startSample);
+            // Each commit range writes the render delayed by its own
+            // phase-alignment lag (CommitPhaseAlign.h); outside the ranges
+            // this is the render as is.
+            std::vector<float> alignedSegment = targetSegment;
             auto smoothstep = [](float t) {
               t = std::clamp(t, 0.0f, 1.0f);
               return t * t * (3.0f - 2.0f * t);
@@ -1786,14 +1791,29 @@ void IncrementalSynthesizer::synthesizeRegion(ProgressCallback onProgress,
                   std::max(0, bodySamples / 2 - fadeHalf);
               const int searchRadius =
                   std::min(kSpliceSearchRadiusSamples, nonOverlappingSearchRadius);
+
+              // Line the render's cycles up with the audio it fades into
+              // before choosing where to fade (#38): otherwise the fade blends
+              // two out-of-phase copies of the vowel and they cancel.
+              const auto alignment = commitphase::findAlignment(
+                  existingSamples, targetSegment.data(), samplesToWrite,
+                  fadeLeft ? bodyStart : -1, fadeRight ? bodyEnd : -1,
+                  fadeHalf);
+              std::vector<float> rangeRender = targetSegment;
+              if (!alignment.isIdentity())
+                commitphase::writeAligned(
+                    targetSegment, alignment, bodyStart, bodyEnd,
+                    bodyStart - fadeHalf - searchRadius,
+                    bodyEnd + fadeHalf + searchRadius, rangeRender);
+
               const int leftCenter = fadeLeft
                                          ? findBestCommitSpliceCenter(
-                                               existingSamples, targetSegment,
+                                               existingSamples, rangeRender,
                                                bodyStart, searchRadius, fadeHalf)
                                          : bodyStart;
               const int rightCenter = fadeRight
                                           ? findBestCommitSpliceCenter(
-                                                existingSamples, targetSegment,
+                                                existingSamples, rangeRender,
                                                 bodyEnd, searchRadius, fadeHalf)
                                           : bodyEnd;
               const int leftFadeStart = leftCenter - fadeHalf;
@@ -1820,6 +1840,9 @@ void IncrementalSynthesizer::synthesizeRegion(ProgressCallback onProgress,
 
                 const float blend = std::min(leftBlend, rightBlend);
                 auto &mask = commitMask[static_cast<size_t>(sample)];
+                if (blend > mask)
+                  alignedSegment[static_cast<size_t>(sample)] =
+                      rangeRender[static_cast<size_t>(sample)];
                 mask = std::max(mask, blend);
               }
             }
@@ -1833,7 +1856,7 @@ void IncrementalSynthesizer::synthesizeRegion(ProgressCallback onProgress,
                 if (blend <= 0.0f)
                   continue;
                 const float current = destination[sample];
-                const float rendered = targetSegment[static_cast<size_t>(sample)];
+                const float rendered = alignedSegment[static_cast<size_t>(sample)];
                 destination[sample] = current + blend * (rendered - current);
               }
             }
