@@ -285,6 +285,21 @@ jobs:
           path: PitchNet-Linux-NoModels.tar.gz
           retention-days: 30
 
+      - name: Build Installer
+        run: |
+          sudo apt-get install -y patchelf makeself
+          # CI downloads rmvpe.onnx for the tarballs above; the installer ships
+          # the same models as a local build, which does not include it.
+          rm -f Resources/models/rmvpe.onnx
+          packaging/linux/build_installer.sh build
+
+      - name: Upload Installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: PitchNet-Linux-Installer
+          path: dist/PitchNet-Linux-x86_64.run
+          retention-days: 30
+
   # ===========================================
   # Linux GPU Build
   # ===========================================
@@ -384,78 +399,35 @@ jobs:
           retention-days: 30
 
   # ===========================================
-  # Create Release
+  # Attach the Linux installer to the release
   # ===========================================
+  # The Windows and macOS installers are signed locally and uploaded by hand.
+  # Publishing a release in GitHub creates its tag, which runs this workflow;
+  # this job then adds PitchNet-Linux-x86_64.run to that release (replacing a
+  # file of the same name). If the tag was pushed without a release, it
+  # creates a draft release for it.
   release:
-    name: Create Release
-    needs:
-      - build-windows-cpu
-      - build-windows-directml
-      - build-linux
-      - build-linux-gpu
+    name: Upload Linux Installer
+    needs: build-linux
     runs-on: ubuntu-latest
     if: startsWith(github.ref, 'refs/tags/v')
+    permissions:
+      contents: write
 
     steps:
-      - name: Download All Artifacts
+      - name: Download Installer
         uses: actions/download-artifact@v4
         with:
-          path: artifacts
+          name: PitchNet-Linux-Installer
+          path: dist
 
-      - name: Prepare Release Files
-        run: |
-          cd artifacts
-
-          # Windows packages
-          if [ -d "PitchNet-Windows-CPU" ]; then
-            cd PitchNet-Windows-CPU && zip -r ../PitchNet-Windows-CPU.zip . && cd ..
-          fi
-
-          if [ -d "PitchNet-Windows-CPU-NoModels" ]; then
-            cd PitchNet-Windows-CPU-NoModels && zip -r ../PitchNet-Windows-CPU-NoModels.zip . && cd ..
-          fi
-
-          if [ -d "PitchNet-Windows-DirectML" ]; then
-            cd PitchNet-Windows-DirectML && zip -r ../PitchNet-Windows-DirectML.zip . && cd ..
-          fi
-
-          if [ -d "PitchNet-Windows-DirectML-NoModels" ]; then
-            cd PitchNet-Windows-DirectML-NoModels && zip -r ../PitchNet-Windows-DirectML-NoModels.zip . && cd ..
-          fi
-
-          # Linux tarballs are already ready
-          if [ -d "PitchNet-Linux" ]; then
-            mv PitchNet-Linux/*.tar.gz ./PitchNet-Linux.tar.gz || true
-          fi
-
-          if [ -d "PitchNet-Linux-NoModels" ]; then
-            mv PitchNet-Linux-NoModels/*.tar.gz ./PitchNet-Linux-NoModels.tar.gz || true
-          fi
-
-          if [ -d "PitchNet-Linux-GPU" ]; then
-            mv PitchNet-Linux-GPU/*.tar.gz ./PitchNet-Linux-GPU.tar.gz || true
-          fi
-
-          if [ -d "PitchNet-Linux-GPU-NoModels" ]; then
-            mv PitchNet-Linux-GPU-NoModels/*.tar.gz ./PitchNet-Linux-GPU-NoModels.tar.gz || true
-          fi
-
-          ls -la
-
-      - name: Create Release
-        uses: softprops/action-gh-release@v2
-        with:
-          files: |
-            artifacts/PitchNet-Windows-CPU.zip
-            artifacts/PitchNet-Windows-CPU-NoModels.zip
-            artifacts/PitchNet-Windows-DirectML.zip
-            artifacts/PitchNet-Windows-DirectML-NoModels.zip
-            artifacts/PitchNet-Linux.tar.gz
-            artifacts/PitchNet-Linux-NoModels.tar.gz
-            artifacts/PitchNet-Linux-GPU.tar.gz
-            artifacts/PitchNet-Linux-GPU-NoModels.tar.gz
-          draft: true
-          generate_release_notes: true
-          fail_on_unmatched_files: false
+      - name: Upload to Release
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            gh release create "$TAG" --draft --verify-tag --title "$TAG" --generate-notes
+          fi
+          gh release upload "$TAG" dist/PitchNet-Linux-x86_64.run --clobber
