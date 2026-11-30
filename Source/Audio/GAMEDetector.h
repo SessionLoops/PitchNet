@@ -80,8 +80,17 @@ public:
 private:
     bool loaded = false;
 
-    // D3PM and inference parameters
-    int numD3PMSteps = 2;
+    // D3PM and inference parameters.
+    //
+    // One step, so the same audio always gives the same notes (#38). The
+    // segmenter's later steps re-sample the previous step's boundaries through
+    // an unseeded RandomUniformLike inside segmenter.onnx (keep each with some
+    // probability), and ONNX Runtime's C API cannot seed it: with 2 steps a
+    // 7 s vocal gave 23 different segmentations in 30 runs, 16-19 boundaries.
+    // The first step has no previous boundaries, so the random draw never
+    // applies; it matched the most common 2-step result plus at most a
+    // boundary the second step dropped only about half the time.
+    int numD3PMSteps = 1;
     float segThreshold = 0.2f;
     int segRadius = 2;
     float estThreshold = 0.2f;
