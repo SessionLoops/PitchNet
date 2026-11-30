@@ -306,7 +306,7 @@ canvas to switch tools from the menu.</p>
 <li><b>Drag</b> a note up or down to change its pitch. Dragging a selected note moves every selected note.
 With <a href="parameters.html#pitch">Drag Snap</a> on, notes move in semitones (or scale steps); hold <kbd>Option</kbd> to move freely.</li>
 <li><b>Double-click</b> a note to snap it to its pitch centre (see <a href="parameters.html#pitch">Double Click Snap</a>).</li>
-<li>Selecting a single note shows its <a href="note-handles.html">note handles</a> for drift, modulation, slopes, level, formant and sibilant balance.</li>
+<li>Hovering over a note shows its <a href="note-handles.html">note handles</a> for drift, modulation, slopes, level, formant and sibilant balance.</li>
 <li>Hovering over a note shows two small buttons: {ico('preview')} <b>Context Audition</b> plays the note with a little audio around it, and
 {ico('reset')} <b>Restore Original</b> opens the <a href="correct-pitch.html#restore">restore menu</a>.</li>
 <li>Drag a <a href="breaths-sibilance.html#breath-notes">breath note</a> up or down to change its level; double-click it to reset.</li>
@@ -318,6 +318,8 @@ With <a href="parameters.html#pitch">Drag Snap</a> on, notes move in semitones (
 <li><b>Click</b> inside a note to split it in two at that point.</li>
 <li><b>Click</b> on the boundary where two notes meet to merge them into one note.</li>
 </ul>
+<p>Splitting and merging do not change the pitch you hear, even in the middle of a glide; after a split each half keeps its part of a slope, and a merge runs one slope from the first note's Left Slope to the second note's Right Slope.
+Undo restores the notes and their neighbours.</p>
 <p>Use it when the analysis joined two sung syllables into one note, or split one long note in two.</p>
 
 <h2 id="drawing">{ico('drawing')} Pitch Drawing Tool <kbd>3</kbd></h2>
@@ -385,7 +387,7 @@ notes apart, and its vertical position is the note's pitch. The faint waveform b
 <tr><td><kbd>Cmd</kbd> + scroll</td><td>Zoom in both directions around the pointer</td></tr>
 <tr><td>Scroll over the piano keys</td><td>Zoom vertically</td></tr>
 <tr><td>Scroll over the timeline</td><td>Zoom horizontally</td></tr>
-<tr><td><kbd>Option</kbd> + drag in an empty area</td><td>Pan the view</td></tr>
+<tr><td><kbd>Option</kbd> + drag in an empty area</td><td>Pan the view (not while a note is under the pointer or any note is selected)</td></tr>
 </table>
 
 <h2 id="overview">Overview</h2>
@@ -395,15 +397,16 @@ Drag the outline to move through the recording, or drag its edges to zoom.</p>
 <h2 id="context-menu">Right-click menu</h2>
 <p>Right-clicking the canvas opens a menu to switch tools (Select, Split, Drawing, Timing) and to <b>Select All</b>.
 Right-clicking a note selects it (if it was not selected) and offers <a href="correct-pitch.html#restore">Restore Original</a>.
-For polyphonic takes the menu also has <b>Cut</b>, <b>Copy</b>, <b>Paste</b>, <b>Delete</b>, <b>Deactivate Notes</b> and <b>Resume</b>.</p>
+For polyphonic takes the menu has <b>Cut</b>, <b>Copy</b>, <b>Delete</b> (or <b>Resume</b>), <b>Paste</b>, <b>Select All</b> and a <b>Restore Original</b> submenu;
+in <a href="polyphonic.html#assignment">Note Assignment Mode</a> it has <b>Deactivate Notes</b> and <b>Select All</b>.</p>
 """)
 
 # ---------------------------------------------------------------- Note handles
 page("note-handles", "Note Handles", f"""
-<p>When exactly one note is selected with the <a href="edit-tools.html#main">Main Tool</a>, small handles appear
+<p>When you hover over a note with the <a href="edit-tools.html#main">Main Tool</a>, small handles appear
 around it. Each handle changes one aspect of the note. Drag a handle up or down; double-click it to reset it.
 Hover over a handle to see its name and current value.</p>
-[[fig:note-handles.jpg|A selected note. Above it: Pitch Drift, Pitch Modulation and Fine Pitch; below it: Sibilant Balance, Amplitude and Formant Shift, then Context Audition and Restore Original.]]
+[[fig:note-handles.jpg|A note with its handles. Above it: Pitch Drift, Pitch Modulation and Fine Pitch; below it: Sibilant Balance, Amplitude and Formant Shift, then Context Audition and Restore Original.]]
 <p>The three handles <b>above</b> the note are, from left to right, <b>Pitch Drift</b>, <b>Pitch Modulation</b> and <b>Fine Pitch</b>.
 The three <b>below</b> it are <b>Sibilant Balance</b>, <b>Amplitude</b> and <b>Formant Shift</b>. Under them are the
 {ico('preview')} Context Audition and {ico('reset')} Restore Original buttons.</p>
@@ -413,11 +416,15 @@ The three <b>below</b> it are <b>Sibilant Balance</b>, <b>Amplitude</b> and <b>F
 <tr><td><img src="images/icons/cent.png" alt="" width="16"></td><td><b>Fine Pitch</b> (cents)</td><td>Moves the whole note by cents, like dragging the note itself.</td><td>Puts the note back on its nearest semitone.</td></tr>
 <tr><td><img src="images/icons/drift.png" alt="" width="16"></td><td><b>Pitch Drift</b></td><td>Scales the slow wandering of pitch within the note. Down straightens the note; up exaggerates the drift.</td><td>Resets.</td></tr>
 <tr><td><img src="images/icons/vibrato.png" alt="" width="16"></td><td><b>Pitch Modulation</b></td><td>Scales the fast movement in the pitch curve &ndash; mostly vibrato. Down flattens vibrato; up deepens it.</td><td>Resets.</td></tr>
-<tr><td><img src="images/icons/ltilt.png" alt="" width="16"> <img src="images/icons/rtilt.png" alt="" width="16"></td><td><b>Left Slope</b> / <b>Right Slope</b></td><td>Tilts the pitch at the start or end of the note &ndash; useful for scoops into a note and falls at its end. Hold <kbd>Option</kbd> (<kbd>Alt</kbd>) over the pitch handles to swap them for the slope handles.</td><td>Resets.</td></tr>
+<tr><td><img src="images/icons/ltilt.png" alt="" width="16"> <img src="images/icons/rtilt.png" alt="" width="16"></td><td><b>Left Slope</b> / <b>Right Slope</b></td><td>Tilts the pitch at the start or end of the note &ndash; useful for scoops into a note and falls at its end. Hold <kbd>Option</kbd> while the handles show: Pitch Drift and Fine Pitch change to Left Slope and Right Slope, each on the side of the note it bends; Pitch Modulation stays in the middle. The handles do not change during a drag.</td><td>Resets.</td></tr>
 <tr><td><img src="images/icons/amplitude.png" alt="" width="16"></td><td><b>Amplitude</b></td><td>The note's level in dB.</td><td>0&nbsp;dB.</td></tr>
 <tr><td><img src="images/icons/formant.png" alt="" width="16"></td><td><b>Formant Shift</b></td><td>Moves the formants (the tone colour of the voice) up or down without changing the pitch. Higher sounds smaller and brighter; lower sounds bigger and darker.</td><td>Resets.</td></tr>
 <tr><td><img src="images/icons/sibilant.png" alt="" width="16"></td><td><b>Sibilant Balance</b></td><td>Turns down the note's sibilants (hatched frames), or the rest of the note. See <a href="breaths-sibilance.html#sibilant-balance">Sibilant Balance</a>.</td><td>Mutes the sibilants (&minus;100&nbsp;%); again restores them (0&nbsp;%).</td></tr>
 </table>
+
+<div class="note"><b>Smooth edges:</b> a change made with Pitch Drift or the slopes eases into the neighbouring note over about 80&nbsp;ms
+instead of stopping at the note's edge. An unedited neighbour stays as it is, two edited notes meet halfway, and next to a voiced gap the edit eases back to the original pitch.
+Vibrato and drift further inside the note are kept.</div>
 
 <div class="tip"><b>Tip:</b> To change these values for several notes at once, select them and use
 <a href="correct-pitch.html#macro">Correct Pitch</a> (pitch centre and drift), the <b>Level</b> field in the
@@ -600,18 +607,27 @@ so timing edits can snap to the music's own grid. In the plug-in, the host's tem
 <ul>
 <li>Drag notes to re-pitch them, and use the <b>Level</b> field to change their level.</li>
 <li>Use the Timing Tool to move or stretch them. A lengthened decaying note (piano, harp) rings on naturally instead of slowing down.</li>
-<li><b>Cut</b>, <b>Copy</b> and <b>Paste</b> (<kbd>Cmd</kbd>+<kbd>X</kbd> / <kbd>C</kbd> / <kbd>V</kbd>) work on notes: paste places the copied notes at the playhead.</li>
-<li><b>Delete</b> and <b>Deactivate Notes</b> (right-click menu) remove notes from the sound; <b>Resume</b> brings deactivated notes back.</li>
+<li><b>Cut</b>, <b>Copy</b> and <b>Paste</b> (<kbd>Cmd</kbd>+<kbd>X</kbd> / <kbd>C</kbd> / <kbd>V</kbd>) work on notes: paste places copies of the copied notes at the playhead, on top of the take (the originals stay).
+With <a href="parameters.html#time">Drag Snap</a> on, the earliest pasted note starts on the grid and the others keep their distances from it; hold <kbd>Option</kbd> while choosing <b>Paste</b> from a menu to invert this.</li>
+<li><b>Delete</b> (the <kbd>Delete</kbd> key or the right-click menu) mutes the selected notes; pasted notes are removed. With only deleted notes selected, the menu item is <b>Resume</b>, which brings them back with their other edits.</li>
+<li><b>Restore Original</b> in the right-click menu restores the selected notes' <b>Pitch</b>, <b>Amplitude</b> or <b>Timing</b>, or <b>All Edits</b>.</li>
 </ul>
 
 <h2 id="assignment">Note Assignment Mode</h2>
 <p>Sometimes the analysis misses a note or finds one that is not there. Turn on <b>Note Assignment Mode</b> in the toolbar
-to see the other <i>candidate</i> notes PitchNet considered. Candidates are drawn as dashed outlines; click one to make it a note.</p>
+to see the other <i>candidate</i> notes PitchNet considered. Candidates are drawn as dashed outlines. While the mode is on, you see the take as analysed (your edits are hidden until you leave the mode)
+and you hear the original recording.</p>
 [[fig:polyphonic-assignment.jpg|Note Assignment Mode: the toolbar shows the threshold slider, and candidate notes appear as dashed outlines (for example the F4 in bar 3 and the A2 in bar 2).]]
 <ul>
 <li><b>Note threshold</b> (left handle of the slider): how likely a sound must be to be a note. Drag left for fewer notes, right for more.</li>
 <li><b>Candidates</b> (right handle): which other possible notes are shown. Drag right to show more.</li>
 <li>Double-click a handle to reset it.</li>
+</ul>
+<ul>
+<li><b>Double-click</b> a candidate to make it a note, or a note to deactivate it (it becomes a candidate). <kbd>Delete</kbd> or <b>Deactivate Notes</b> in the right-click menu deactivates the selected notes.</li>
+<li><b>Drag</b> a note up or down onto a candidate it overlaps, or onto one of its own harmonics or subharmonics, to move it there. Dropped anywhere else, it springs back.</li>
+<li>With the {ico('split')} Note Separation Tool, click a note to split it, or click the line between two consecutive notes to merge them.</li>
+<li>A note whose assignment changes loses its edits; other notes keep theirs. Each change is one undo step.</li>
 </ul>
 
 <div class="note"><b>Good to know:</b> Only pitched sound is modelled. Attack noise, breath and percussion are not notes of their own;
@@ -644,16 +660,20 @@ You cannot switch device while inference is running.</p>
 
 # ---------------------------------------------------------------- Chord track
 page("chord-track", "Chord Track", """
-<p>The Chord Track shows the chords that the notes play, above the piano roll. Turn it on with
-<b>Show Chord Track</b> in <a href="parameters.html#ui">Parameters &rsaquo; UI</a>. In the plug-in, it appears only when the host provides chords.</p>
+<p>For <a href="polyphonic.html">polyphonic</a> takes, the Chord Track shows the chords that the notes play, above the piano roll. Show or hide it with
+<b>Show Chord Track</b> in <a href="parameters.html#ui">Parameters &rsaquo; UI</a>.</p>
 <ul>
-<li><b>Click a chord's name</b> to change it: type a chord such as <code>Cm7/G</code>. The notes follow the new chord.
+<li><b>Click a chord's name</b> to change it: type a chord such as <code>Cm7/G</code> and press <kbd>Return</kbd> (<kbd>Esc</kbd> cancels). The notes follow the new chord.
 If PitchNet cannot read the text it says so; if the notes already fit the chord, or no note could become a missing chord tone, it tells you.</li>
-<li><b>Click elsewhere on a chord</b> to split it.</li>
+<li><b>Click elsewhere on a chord</b> to split it. In Beats mode the split goes on the nearest grid line; a dashed line shows where.</li>
 <li><b>Click where two chords meet</b> to merge them.</li>
-<li><b>Drag a chord edge</b> to resize it.</li>
-<li><b>Detect Chords Again</b> rebuilds the chords from the notes.</li>
+<li><b>Drag a chord's start or end</b> where no chord is beside it (a gap, or the start or end of the track) to resize it. It snaps as Drag Snap says (<kbd>Option</kbd> inverts) and can grow up to the next chord, but not into it.</li>
+<li>After a split or merge, right-click the lane and choose <b>Detect Chords Again</b> to go back to the detected chords.</li>
 </ul>
+<h2 id="plugin">In the plug-in</h2>
+<p>The plug-in shows the Chord Track only when the host passes its own chord track over <a href="plugin.html#ara">ARA</a> (for example Studio One, or Cubase/Nuendo 11 and later).
+The host's chords are drawn in the accent colour and are read-only: edit them in the host. In a host without a chord track, or in Capture mode, there is no Chord Track.
+The lane appears and disappears as the host's chords do.</p>
 """)
 
 # ---------------------------------------------------------------- MIDI
@@ -875,9 +895,9 @@ page("mouse", "Mouse and Trackpad", """
 <tr><td>Right-click</td><td>Select it and open Restore Original and the tool menu</td></tr>
 <tr><td rowspan="3">Empty canvas</td><td>Drag</td><td>Box-select notes</td></tr>
 <tr><td><kbd>Cmd</kbd>-drag</td><td>Add a box to the selection</td></tr>
-<tr><td><kbd>Option</kbd>-drag</td><td>Pan the view</td></tr>
+<tr><td><kbd>Option</kbd>-drag</td><td>Pan the view (not while any note is selected)</td></tr>
 <tr><td>Note handle</td><td>Drag / double-click</td><td>Change / reset that handle (see <a href="note-handles.html">Note Handles</a>)</td></tr>
-<tr><td>Pitch handles</td><td>Hold <kbd>Option</kbd></td><td>Show Left/Right Slope handles</td></tr>
+<tr><td>Note with its handles showing</td><td>Hold <kbd>Option</kbd></td><td>Show Left/Right Slope handles in place of Pitch Drift and Fine Pitch</td></tr>
 <tr><td>Breath note</td><td>Drag / double-click</td><td>Change / reset the breath level</td></tr>
 <tr><td>Note (Separation Tool)</td><td>Click inside / on a boundary</td><td>Split / merge notes</td></tr>
 <tr><td>Note edge (Timing Tool)</td><td>Drag</td><td>Move or stretch in time; <kbd>Option</kbd> inverts grid snap</td></tr>

@@ -15,9 +15,8 @@ python3 -m http.server -d docs/manual/site 8000
 python3 docs/manual/build.py --single # also writes one self-contained pitchnet-manual.html
 ```
 
-`manual-pages.yml` is the `Manual (GitHub Pages)` workflow: move it to
-`.github/workflows/manual-pages.yml`. It builds and publishes the site on every push to
-`master` that touches `docs/manual/`. Enable it once in the repository's
+`.github/workflows/manual-pages.yml` is the `Manual (GitHub Pages)` workflow. It builds
+and publishes the site on every push to `master` that touches `docs/manual/`. Enable it once in the repository's
 **Settings › Pages › Build and deployment › Source: GitHub Actions**.
 
 A screenshot referenced as `[[fig:name.png|caption]]` in `pages.py` is shown only
