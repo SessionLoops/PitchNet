@@ -48,9 +48,39 @@ cp "$ONNX_LIB_DIR"/libonnxruntime.so.1.*.* "$APP_DIR/lib/"
 cp "$ONNX_LIB_DIR/libonnxruntime_providers_shared.so" "$APP_DIR/lib/"
 
 echo "==> Staging models and resources"
-cp -r "$ROOT_DIR/Resources/models" "$APP_DIR/models"
-# Release builds use SwiftF0; FCPE and its tables are debug-only.
-rm -f "$APP_DIR/models/fcpe.onnx" "$APP_DIR/models/mel_filterbank.bin" "$APP_DIR/models/cent_table.bin"
+# The models a release build loads, copied by name so nothing else that happens
+# to be in Resources/models ends up in the installer. Not shipped: FCPE and its
+# tables and RMVPE (debug-only detectors; release builds use SwiftF0) and
+# pc_nsf_hifigan.mlmodelc (the macOS CoreML vocoder).
+RELEASE_MODELS=(
+    swift_f0.onnx          # pitch detector
+    pc_nsf_hifigan.onnx    # vocoder
+    basic_pitch_nmp.onnx   # polyphonic note evidence / input-type classifier
+    yamnet.onnx            # input-type classifier (voice check)
+    GAME/encoder.onnx      # GAME note segmentation
+    GAME/segmenter.onnx
+    GAME/estimator.onnx
+    GAME/bd2dur.onnx
+    GAME/dur2bd.onnx
+    GAME/config.json
+)
+MODELS_SRC="$ROOT_DIR/Resources/models"
+missing=0
+for m in "${RELEASE_MODELS[@]}"; do
+    if [ ! -f "$MODELS_SRC/$m" ]; then
+        echo "Missing model: $MODELS_SRC/$m" >&2
+        missing=1
+    fi
+done
+if [ "$missing" -ne 0 ]; then
+    echo "Configure the build again to download missing models (CMake fetches GAME," >&2
+    echo "basic_pitch_nmp.onnx and yamnet.onnx), then rerun this script." >&2
+    exit 1
+fi
+for m in "${RELEASE_MODELS[@]}"; do
+    mkdir -p "$APP_DIR/models/$(dirname "$m")"
+    cp "$MODELS_SRC/$m" "$APP_DIR/models/$m"
+done
 cp -r "$ROOT_DIR/Resources/lang" "$APP_DIR/lang"
 cp -r "$ROOT_DIR/Resources/fonts" "$APP_DIR/fonts"
 

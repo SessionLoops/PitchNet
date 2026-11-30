@@ -288,9 +288,6 @@ jobs:
       - name: Build Installer
         run: |
           sudo apt-get install -y patchelf makeself
-          # CI downloads rmvpe.onnx for the tarballs above; the installer ships
-          # the same models as a local build, which does not include it.
-          rm -f Resources/models/rmvpe.onnx
           packaging/linux/build_installer.sh build
 
       - name: Upload Installer
