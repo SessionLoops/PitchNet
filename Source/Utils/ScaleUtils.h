@@ -2,6 +2,7 @@
 
 #include "../Models/Project.h"
 #include "Constants.h"
+#include "FileNameMusicInfo.h"
 #include <algorithm>
 #include <array>
 #include <cstdint>
@@ -157,8 +158,17 @@ inline void detectAndApplyScale(Project& project)
 {
     int rootNote = 0;
     ScaleMode mode = ScaleMode::Major;
-    if (!detectMajorOrRelativeMinor(project, rootNote, mode))
+    // A key in the imported file's name ("Pad_Am_120bpm.wav") stands in for
+    // detection. Only the standalone app imports from a file; a plugin
+    // project has no file path, so it always detects.
+    const auto named = FileNameMusicInfo::parse(
+        project.getFilePath().getFileNameWithoutExtension().toStdString());
+    if (named.keyRoot) {
+        rootNote = *named.keyRoot;
+        mode = named.keyMinor ? ScaleMode::Minor : ScaleMode::Major;
+    } else if (!detectMajorOrRelativeMinor(project, rootNote, mode)) {
         return;
+    }
 
     project.setDetectedKey(rootNote, mode);
 

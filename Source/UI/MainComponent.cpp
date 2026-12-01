@@ -6,6 +6,7 @@
 #include "../Audio/RealtimePitchProcessor.h"
 #include "../Audio/IO/MidiExporter.h"
 #include "../Audio/Polyphonic/PolyTempo.h"
+#include "../Utils/FileNameMusicInfo.h"
 #include "../Models/PolyphonicAssignment.h"
 #include "../Models/PolyphonicMidi.h"
 #include "../Models/ProjectSerializer.h"
@@ -3466,6 +3467,19 @@ void MainComponent::detectPolyphonicTempo(Project &project)
   if (std::abs(project.getTimelineTempoBpm() - 120.0) > 1.0e-6 ||
       project.getTimelineBeatOriginSeconds() != 0.0)
     return;
+  // A tempo in the imported file's name ("Pad_Am_120bpm.wav") stands in for
+  // detection, with bar 1 at the start of the file.
+  const auto named = FileNameMusicInfo::parse(
+      project.getFilePath().getFileNameWithoutExtension().toStdString());
+  if (named.bpm)
+  {
+    AppLogger::log("Polyphonic tempo: " + juce::String(*named.bpm, 2) +
+                   " BPM from the file name; detection skipped");
+    project.setTimelineTempoBpm(*named.bpm);
+    project.setTimelineBeatOriginSeconds(0.0);
+    project.setTimelineDisplayMode(TimelineDisplayMode::Beats);
+    return;
+  }
   const auto take = project.getPolyphonicTake();
   if (take == nullptr || take->analysis == nullptr)
     return;

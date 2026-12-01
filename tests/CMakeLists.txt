@@ -22,6 +22,7 @@ set(PITCHNET_TEST_SOURCES
     BreathSibilanceTests.cpp
     CommitPhaseAlignTests.cpp
     DrawnNoteCentreTests.cpp
+    FileNameMusicInfoTests.cpp
     FormantShiftTests.cpp
     HostSyncTempoTests.cpp
     MidiReferenceTests.cpp
