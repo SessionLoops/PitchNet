@@ -290,6 +290,70 @@ int voicedRunEnd(const Project &project, int frame) {
 // edit did not touch.
 constexpr int kPitchTransitionReachFrames = 5;
 
+// Unvoiced holes this short inside a vowel are analysis dropouts, not
+// consonants: the audio there is still periodic, so a splice in one would
+// cancel like any other splice inside a vowel.
+constexpr int kVoicedHoleBridgeFrames = 3;
+
+// [start, end) widened to the whole voiced stretch(es) it touches, bridging
+// holes up to kVoicedHoleBridgeFrames. Its edges are unvoiced (or the take's
+// ends), where a splice has no cycles to cancel.
+CommitFrameRange voicedStretchAround(const Project &project, int start,
+                                     int end) {
+  const auto &voiced = project.getAudioData().voicedMask;
+  const int count = static_cast<int>(voiced.size());
+  auto isVoiced = [&](int frame) {
+    return frame >= 0 && frame < count && voiced[static_cast<size_t>(frame)];
+  };
+  start = std::clamp(start, 0, count);
+  end = std::clamp(end, start, count);
+
+  for (;;) {
+    while (isVoiced(start - 1))
+      --start;
+    int k = start;
+    while (k > 0 && !isVoiced(k - 1) && start - k <= kVoicedHoleBridgeFrames)
+      --k;
+    if (k > 0 && isVoiced(k - 1) && start - k <= kVoicedHoleBridgeFrames)
+      start = k;
+    else
+      break;
+  }
+  for (;;) {
+    while (isVoiced(end))
+      ++end;
+    int k = end;
+    while (k < count && !isVoiced(k) && k - end <= kVoicedHoleBridgeFrames)
+      ++k;
+    if (k < count && isVoiced(k) && k - end <= kVoicedHoleBridgeFrames)
+      end = k;
+    else
+      break;
+  }
+  return {start, end};
+}
+
+// Where an AI Resynthesis edit of [start, end) replaces the waveform: the
+// note plus its pitch transition, run out to the unvoiced edges of the
+// voiced stretch around it. The vocoder's output is never in phase with the
+// recording, and every splice inside a vowel needed phase alignment that
+// could only shrink the bump, not remove it (#38). Like Melodyne, render
+// the whole voiced phrase instead, so no splice ever sits inside a vowel.
+// The unedited notes it covers come out of the vocoder at their own pitch.
+CommitFrameRange vocoderCommitExtent(const Project &project, int start,
+                                     int end) {
+  const int frameCount =
+      static_cast<int>(project.getAudioData().voicedMask.size());
+  start = std::max(0, start - kPitchTransitionReachFrames);
+  end += kPitchTransitionReachFrames;
+  if (frameCount > 0)
+    end = std::min(frameCount, end);
+  if (frameCount == 0)
+    return {start, end};
+  const auto stretch = voicedStretchAround(project, start, end);
+  return {std::min(start, stretch.start), std::max(end, stretch.end)};
+}
+
 // Classic (PSOLA) mode keeps its output in phase with the recording up to an
 // edited note, then carries that note's phase drift (its pitch shift) onward
 // until the next voiced onset re-anchors it. Ending the commit at the note's
@@ -301,9 +365,11 @@ constexpr int kPitchTransitionReachFrames = 5;
 std::vector<CommitFrameRange>
 collectCommitFrameRanges(const Project &project, bool hasDirtyNoteAnchors,
                          int f0DirtyStart, int f0DirtyEnd,
-                         bool extendToVoicedRunEnd) {
+                         bool extendToVoicedRunEnd,
+                         bool extendToVoicedStretch) {
   std::vector<CommitFrameRange> ranges;
   bool needsF0RangeCommit = !hasDirtyNoteAnchors;
+  bool hasTimingMove = false;
 
   if (hasDirtyNoteAnchors) {
     for (const auto &note : project.getNotes()) {
@@ -316,8 +382,10 @@ collectCommitFrameRanges(const Project &project, bool hasDirtyNoteAnchors,
       // Timing moves need their old and new output positions committed. A
       // previously rendered timing edit is not a pending move, so a later
       // pitch edit on that note keeps its waveform commit local.
-      if (hasPendingTimingPositionChange(note)) {
+      const bool timingMove = hasPendingTimingPositionChange(note);
+      if (timingMove) {
         needsF0RangeCommit = true;
+        hasTimingMove = true;
         start = std::min(
             {start, note.getSrcStartFrame(), note.getRenderedStartFrame()});
         end = std::max(
@@ -339,6 +407,14 @@ collectCommitFrameRanges(const Project &project, bool hasDirtyNoteAnchors,
       if (extendToVoicedRunEnd)
         end = std::max(end, voicedRunEnd(project, end));
 
+      // Timing moves keep their own commit layout (patches and clears).
+      if (extendToVoicedStretch && !timingMove) {
+        const auto extent = vocoderCommitExtent(project, note.getStartFrame(),
+                                                note.getEndFrame());
+        start = std::min(start, extent.start);
+        end = std::max(end, extent.end);
+      }
+
       if (end > start)
         ranges.push_back({start, end});
     }
@@ -350,7 +426,10 @@ collectCommitFrameRanges(const Project &project, bool hasDirtyNoteAnchors,
   // committing it would replace neighboring notes' waveform.
   if (needsF0RangeCommit && f0DirtyStart >= 0 &&
       f0DirtyEnd > f0DirtyStart) {
-    ranges.push_back({f0DirtyStart, f0DirtyEnd});
+    if (extendToVoicedStretch && !hasTimingMove)
+      ranges.push_back(vocoderCommitExtent(project, f0DirtyStart, f0DirtyEnd));
+    else
+      ranges.push_back({f0DirtyStart, f0DirtyEnd});
   }
 
   std::sort(ranges.begin(), ranges.end(),
@@ -607,18 +686,16 @@ widenCommitToEditedClusters(const Project &project,
                             std::vector<CommitFrameRange> ranges,
                             const EditedClusterSelection &clusters) {
   const auto &notes = project.getNotes();
-  const int frameCount =
-      static_cast<int>(project.getAudioData().voicedMask.size());
   for (size_t i = 0; i < notes.size() && i < clusters.members.size(); ++i) {
     if (clusters.members[i] == 0 || notes[i].isRest())
       continue;
-    int start = std::max(0, notes[i].getStartFrame() -
-                                kPitchTransitionReachFrames);
-    int end = notes[i].getEndFrame() + kPitchTransitionReachFrames;
-    if (frameCount > 0)
-      end = std::max(notes[i].getEndFrame(), std::min(frameCount, end));
-    if (end > start)
-      ranges.push_back({start, end});
+    // A pending timing move is already in `ranges` with its own layout.
+    if (hasPendingTimingPositionChange(notes[i]))
+      continue;
+    const auto extent = vocoderCommitExtent(project, notes[i].getStartFrame(),
+                                            notes[i].getEndFrame());
+    if (extent.end > extent.start)
+      ranges.push_back(extent);
   }
 
   std::sort(ranges.begin(), ranges.end(),
@@ -911,7 +988,8 @@ void IncrementalSynthesizer::synthesizeRegion(ProgressCallback onProgress,
   const bool hasDirtyNoteAnchors = project->hasDirtyNotes();
   const auto [f0DirtyStart, f0DirtyEnd] = project->getF0DirtyRange();
   auto commitFrameRanges = collectCommitFrameRanges(
-      *project, hasDirtyNoteAnchors, f0DirtyStart, f0DirtyEnd, usePsola);
+      *project, hasDirtyNoteAnchors, f0DirtyStart, f0DirtyEnd, usePsola,
+      !usePsola);
   if (commitFrameRanges.empty()) {
     if (onComplete)
       onComplete(false);
@@ -925,9 +1003,14 @@ void IncrementalSynthesizer::synthesizeRegion(ProgressCallback onProgress,
     dirtyEnd = std::max(dirtyEnd, editedClusters.endFrame);
   // Classic mode stays as it is: PSOLA is anchored to the recording's phase,
   // so its splices into an earlier edit already line up.
-  if (!usePsola)
+  if (!usePsola) {
     commitFrameRanges = widenCommitToEditedClusters(
         *project, std::move(commitFrameRanges), editedClusters);
+    // The commit runs to the edges of the voiced phrase; render all of it,
+    // so no commit edge falls on the render's own start-up or tail.
+    dirtyStart = std::min(dirtyStart, commitFrameRanges.front().start);
+    dirtyEnd = std::max(dirtyEnd, commitFrameRanges.back().end);
+  }
 
   // Compute synthesis range after expanding to complete connected edited-note
   // clusters, then add voiced-segment context and padding.
@@ -1759,7 +1842,40 @@ void IncrementalSynthesizer::synthesizeRegion(ProgressCallback onProgress,
                   }
                   end = std::max(end, limit);
                 }
-                neutralFrameRanges.emplace_back(note.getStartFrame(), end);
+                int start = note.getStartFrame();
+                if (!usePsola) {
+                  // An AI Resynthesis edit committed its whole voiced phrase
+                  // (vocoderCommitExtent). Restore all of it once nothing in
+                  // the phrase carries an edit any more. While something
+                  // still does, the reset note stays rendered at its own
+                  // pitch: restoring just the note would splice the
+                  // recording into the render inside the vowel, the very
+                  // bump the phrase-wide commit exists to avoid.
+                  const auto extent = vocoderCommitExtent(
+                      *capturedProject, note.getStartFrame(), note.getEndFrame());
+                  bool phraseStillEdited = false;
+                  for (const auto &other : capturedProject->getNotes()) {
+                    if (other.isRest() || &other == &note)
+                      continue;
+                    const bool edited = !other.isNeutralForOriginalWaveform() ||
+                                        (other.hasRenderedEdit() && !other.isDirty());
+                    if (!edited)
+                      continue;
+                    const auto otherExtent = vocoderCommitExtent(
+                        *capturedProject, other.getStartFrame(),
+                        other.getEndFrame());
+                    if (otherExtent.start < extent.end &&
+                        otherExtent.end > extent.start) {
+                      phraseStillEdited = true;
+                      break;
+                    }
+                  }
+                  if (phraseStillEdited)
+                    continue;
+                  start = extent.start;
+                  end = extent.end;
+                }
+                neutralFrameRanges.emplace_back(start, end);
               }
               std::sort(neutralFrameRanges.begin(), neutralFrameRanges.end());
 
@@ -1782,7 +1898,9 @@ void IncrementalSynthesizer::synthesizeRegion(ProgressCallback onProgress,
                 // Only exactly contiguous notes join a span. Any gap - a rest,
                 // or an edited note between two neutral ones - ends it, so the
                 // restore is never silently widened past what it covered before.
-                if (spanStartFrame >= 0 && range.first == spanEndFrame) {
+                // Ranges widened to their phrase (or voiced run) can overlap;
+                // overlapping ones are the same restore and join too.
+                if (spanStartFrame >= 0 && range.first <= spanEndFrame) {
                   spanEndFrame = std::max(spanEndFrame, range.second);
                 } else {
                   flushSpan();
@@ -2087,12 +2205,19 @@ void IncrementalSynthesizer::synthesizeRegion(ProgressCallback onProgress,
                       continue;
                     if (neutral && !note.hasRenderedEdit())
                       continue;
-                    const int first = std::min(
+                    int first = std::min(
                         {note.getStartFrame(), note.getSrcStartFrame(),
                          note.getRenderedStartFrame()});
-                    const int last = std::max(
+                    int last = std::max(
                         {note.getEndFrame(), note.getSrcEndFrame(),
                          note.getRenderedEndFrame()});
+                    if (!usePsola) {
+                      // An AI Resynthesis edit's audio fills its phrase.
+                      const auto extent = vocoderCommitExtent(
+                          *capturedProject, first, last);
+                      first = std::min(first, extent.start);
+                      last = std::max(last, extent.end);
+                    }
                     const int footprintStart =
                         first * hopSize - kExactRestoreReachSamples;
                     const int footprintEnd =
