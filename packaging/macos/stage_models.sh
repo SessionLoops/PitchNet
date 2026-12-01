@@ -44,4 +44,9 @@ for m in "${RELEASE_MODELS[@]}"; do
     mkdir -p "$DEST/$(dirname "$m")"
     cp -R "$MODELS_SRC/$m" "$DEST/$m"
 done
+# cp keeps each source file's mode, and the installer keeps it too (owned by
+# root). A model that is 0600 on the build machine (basic_pitch_nmp.onnx was)
+# installs unreadable to the user, so the app fails to load it and silently
+# runs without it. Make every staged model world-readable.
+chmod -R u+rwX,go+rX,go-w "$DEST"
 echo "Staged release models in $DEST"
