@@ -589,6 +589,51 @@ selectConnectedEditedNotes(const Project &project, bool hasDirtyNoteAnchors,
 
   return selection;
 }
+
+// A vocoder commit that ends next to an earlier edit splices this render
+// into the previous render, which it matches in phase as it stands. That
+// edge then held the phase alignment (CommitPhaseAlign.h) at no delay, and
+// with only a 3-cent stretch to work with the far edge, against the
+// recording, could not be lined up: a -8 dB dip where moving the last of
+// several edited notes met untouched audio (#38). Render phase relative to
+// the recording drifts from note to note, so no single delay suits both.
+//
+// So commit every note of the edited cluster, not only the dirty ones. The
+// render already covers the whole cluster with its current curve, and the
+// notes added here hold rendered audio anyway. Every splice then meets the
+// recording, where the alignment is free to fit it.
+std::vector<CommitFrameRange>
+widenCommitToEditedClusters(const Project &project,
+                            std::vector<CommitFrameRange> ranges,
+                            const EditedClusterSelection &clusters) {
+  const auto &notes = project.getNotes();
+  const int frameCount =
+      static_cast<int>(project.getAudioData().voicedMask.size());
+  for (size_t i = 0; i < notes.size() && i < clusters.members.size(); ++i) {
+    if (clusters.members[i] == 0 || notes[i].isRest())
+      continue;
+    int start = std::max(0, notes[i].getStartFrame() -
+                                kPitchTransitionReachFrames);
+    int end = notes[i].getEndFrame() + kPitchTransitionReachFrames;
+    if (frameCount > 0)
+      end = std::max(notes[i].getEndFrame(), std::min(frameCount, end));
+    if (end > start)
+      ranges.push_back({start, end});
+  }
+
+  std::sort(ranges.begin(), ranges.end(),
+            [](const CommitFrameRange &a, const CommitFrameRange &b) {
+              return a.start < b.start;
+            });
+  std::vector<CommitFrameRange> merged;
+  for (const auto &range : ranges) {
+    if (merged.empty() || range.start > merged.back().end)
+      merged.push_back(range);
+    else
+      merged.back().end = std::max(merged.back().end, range.end);
+  }
+  return merged;
+}
 } // namespace
 
 IncrementalSynthesizer::IncrementalSynthesizer() = default;
@@ -878,6 +923,11 @@ void IncrementalSynthesizer::synthesizeRegion(ProgressCallback onProgress,
     dirtyStart = std::min(dirtyStart, editedClusters.startFrame);
   if (editedClusters.endFrame >= 0)
     dirtyEnd = std::max(dirtyEnd, editedClusters.endFrame);
+  // Classic mode stays as it is: PSOLA is anchored to the recording's phase,
+  // so its splices into an earlier edit already line up.
+  if (!usePsola)
+    commitFrameRanges = widenCommitToEditedClusters(
+        *project, std::move(commitFrameRanges), editedClusters);
 
   // Compute synthesis range after expanding to complete connected edited-note
   // clusters, then add voiced-segment context and padding.
