@@ -280,6 +280,16 @@ int voicedRunEnd(const Project &project, int frame) {
   return frame;
 }
 
+// How far a note's pitch change reaches into its neighbours. The base pitch
+// is smoothed with an 80 ms cosine kernel (BasePitchCurve::SMOOTH_WINDOW), so
+// moving a note bends the curve up to 40 ms (3.4 frames at 512/44.1 kHz) past
+// each of its edges. Committing only the note's own frames put the splice
+// where the render and the recording are still ~0.8 st apart, and the two
+// beat and cancel across the crossfade (#38: a dip of up to -12 dB after a
+// split + move). One spare frame keeps the splice on audio whose pitch the
+// edit did not touch.
+constexpr int kPitchTransitionReachFrames = 5;
+
 // Classic (PSOLA) mode keeps its output in phase with the recording up to an
 // edited note, then carries that note's phase drift (its pitch shift) onward
 // until the next voiced onset re-anchors it. Ending the commit at the note's
@@ -317,6 +327,14 @@ collectCommitFrameRanges(const Project &project, bool hasDirtyNoteAnchors,
           end = std::max({end, span.sourceEnd, span.destinationEnd});
         }
       }
+
+      const int frameCount =
+          static_cast<int>(project.getAudioData().voicedMask.size());
+      start = std::max(0, start - kPitchTransitionReachFrames);
+      end = frameCount > 0
+                ? std::max(end, std::min(frameCount,
+                                         end + kPitchTransitionReachFrames))
+                : end + kPitchTransitionReachFrames;
 
       if (extendToVoicedRunEnd)
         end = std::max(end, voicedRunEnd(project, end));
@@ -1936,9 +1954,11 @@ void IncrementalSynthesizer::synthesizeRegion(ProgressCallback onProgress,
             // A global formant shift still means no note is neutral.
             {
               // Covers the widest splice any version has written past a note
-              // edge: commit fade (512 before, 384 now) + 128 search, and the
-              // reset fade 256 + 128 search.
-              constexpr int kExactRestoreReachSamples = 2 * 512;
+              // edge: the commit range reaches kPitchTransitionReachFrames past
+              // the note, then commit fade (512 before, 384 now) + 128 search;
+              // the reset fade is 256 + 128 search.
+              constexpr int kExactRestoreReachSamples =
+                  kPitchTransitionReachFrames * 512 + 2 * 512;
               static_assert(kExactRestoreReachSamples >=
                                 kCommitFadeHalfSamples + kSpliceSearchRadiusSamples,
                             "exact restore must cover the commit splice");
