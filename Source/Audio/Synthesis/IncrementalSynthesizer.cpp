@@ -1743,6 +1743,19 @@ void IncrementalSynthesizer::synthesizeRegion(ProgressCallback onProgress,
               flushSpan();
             }
 
+            // The reset spans below put the source back sample for sample.
+            // The commit may then delay the render to line it up with the
+            // audio it fades into (CommitPhaseAlign.h); that delay must not
+            // reach the restored source, or the restored body comes out a few
+            // ms late and the exact restore further down butts the undelayed
+            // original against it - a hard click (#38: undo next to an edited
+            // note left a 0.3 step). So keep the render as it was before the
+            // restore, plus what the restore wrote, and re-apply the restore
+            // after any delay.
+            const std::vector<float> renderBeforeReset = targetSegment;
+            std::vector<float> resetWeight;
+            std::vector<float> resetSource;
+
             auto resetSmoothstep = [](float t) {
               t = std::clamp(t, 0.0f, 1.0f);
               return t * t * (3.0f - 2.0f * t);
@@ -1807,6 +1820,12 @@ void IncrementalSynthesizer::synthesizeRegion(ProgressCallback onProgress,
                     breathGain.empty() ? originalSegment[index]
                                        : originalSegment[index] * breathGain[index];
                 targetSegment[index] += blend * (restored - targetSegment[index]);
+                if (resetWeight.empty()) {
+                  resetWeight.assign(targetSegment.size(), 0.0f);
+                  resetSource.assign(targetSegment.size(), 0.0f);
+                }
+                resetWeight[index] = blend;
+                resetSource[index] = restored;
               }
             }
 
@@ -1872,11 +1891,24 @@ void IncrementalSynthesizer::synthesizeRegion(ProgressCallback onProgress,
                   fadeRight && voicedJoin(range.end) ? bodyEnd : -1,
                   fadeHalf);
               std::vector<float> rangeRender = targetSegment;
-              if (!alignment.isIdentity())
-                commitphase::writeAligned(
-                    targetSegment, alignment, bodyStart, bodyEnd,
-                    bodyStart - fadeHalf - searchRadius,
-                    bodyEnd + fadeHalf + searchRadius, rangeRender);
+              if (!alignment.isIdentity()) {
+                const int alignFirst = bodyStart - fadeHalf - searchRadius;
+                const int alignLast = bodyEnd + fadeHalf + searchRadius;
+                commitphase::writeAligned(renderBeforeReset, alignment,
+                                          bodyStart, bodyEnd, alignFirst,
+                                          alignLast, rangeRender);
+                // Restored source stays where it is (see renderBeforeReset).
+                if (!resetWeight.empty()) {
+                  for (int sample = std::max(0, alignFirst);
+                       sample < std::min(samplesToWrite, alignLast); ++sample) {
+                    const auto index = static_cast<size_t>(sample);
+                    const float weight = resetWeight[index];
+                    if (weight > 0.0f)
+                      rangeRender[index] +=
+                          weight * (resetSource[index] - rangeRender[index]);
+                  }
+                }
+              }
 
               const int leftCenter = fadeLeft
                                          ? findBestCommitSpliceCenter(
