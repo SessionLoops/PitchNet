@@ -1,4 +1,5 @@
 #include "PitchDrawingHandler.h"
+#include "../../../Utils/DrawnNoteCentre.h"
 #include "../../../Undo/PitchDrawingAction.h"
 #include "../../../Utils/Constants.h"
 #include "../../../Utils/PitchCurveProcessor.h"
@@ -444,25 +445,11 @@ void PitchDrawingHandler::updateAffectedNotePositions()
         note.getStartFrame() > lastFrame)
       continue;
 
-    const int start = std::max(0, note.getStartFrame());
-    const int end = std::min(note.getEndFrame(),
-                             static_cast<int>(previewMidiCurve.size()));
-    double sum = 0.0;
-    int count = 0;
-    for (int frame = start; frame < end; ++frame)
-    {
-      const bool voiced =
-          audioData.voicedMask.empty() ||
-          (frame < static_cast<int>(audioData.voicedMask.size()) &&
-           audioData.voicedMask[static_cast<size_t>(frame)]);
-      if (!voiced || !std::isfinite(previewMidiCurve[static_cast<size_t>(frame)]))
-        continue;
-      sum += previewMidiCurve[static_cast<size_t>(frame)];
-      ++count;
-    }
-
-    if (count > 0)
-      note.setMidiNote(static_cast<float>(sum / static_cast<double>(count)));
+    // Keep the detector's centre for the part of the curve left alone, so
+    // touching a note without changing its curve does not move it (#38).
+    note.setMidiNote(drawnNoteCentre(note.getMidiNote(), originalMidiCurve,
+                                     previewMidiCurve, audioData.voicedMask,
+                                     note.getStartFrame(), note.getEndFrame()));
   }
 
   if (owner_.onPitchEdited)
