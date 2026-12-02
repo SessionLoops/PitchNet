@@ -8,6 +8,7 @@
 
 #ifdef HAVE_ONNXRUNTIME
 #include <onnxruntime_cxx_api.h>
+#include "../../Utils/OnnxThreading.h"
 #endif
 
 namespace inputtype
@@ -51,7 +52,7 @@ bool YamnetVoiceTagger::load(const std::filesystem::path& modelPath)
         impl->env = std::make_unique<Ort::Env>(ORT_LOGGING_LEVEL_WARNING, "PitchNet-YAMNet");
         Ort::SessionOptions options;
         options.SetGraphOptimizationLevel(GraphOptimizationLevel::ORT_ENABLE_ALL);
-        options.SetIntraOpNumThreads(2);
+        OnnxThreading::configure(options, 2);
         impl->session = std::make_unique<Ort::Session>(*impl->env, modelPath.c_str(), options);
         return true;
     }

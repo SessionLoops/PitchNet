@@ -1,5 +1,6 @@
 #include "RMVPEPitchDetector.h"
 #include "../Utils/AppLogger.h"
+#include "../Utils/OnnxThreading.h"
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -21,9 +22,8 @@ Ort::SessionOptions createCpuFallbackSessionOptions()
   sessionOptions.SetGraphOptimizationLevel(GraphOptimizationLevel::ORT_ENABLE_ALL);
   sessionOptions.EnableCpuMemArena();
 
-  const int numThreads =
-      std::max(1u, std::thread::hardware_concurrency()) / 2;
-  sessionOptions.SetIntraOpNumThreads(std::max(numThreads, 2));
+  OnnxThreading::configure(sessionOptions,
+                           OnnxThreading::defaultIntraOpThreads());
   sessionOptions.EnableMemPattern();
   return sessionOptions;
 }
@@ -48,14 +48,13 @@ bool RMVPEPitchDetector::loadModel(const juce::File &modelPath,
 
     if (provider == GPUProvider::CPU)
     {
-      const int numThreads = std::max(1u, std::thread::hardware_concurrency()) / 2;
-      sessionOptions.SetIntraOpNumThreads(std::max(numThreads, 2));
+      OnnxThreading::configure(sessionOptions,
+                               OnnxThreading::defaultIntraOpThreads());
       sessionOptions.EnableMemPattern();
     }
     else
     {
-      sessionOptions.SetIntraOpNumThreads(1);
-      sessionOptions.SetInterOpNumThreads(1);
+      OnnxThreading::configure(sessionOptions, 1);
     }
 
     // Configure execution provider based on GPU settings

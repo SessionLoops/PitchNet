@@ -1,5 +1,6 @@
 #include "GAMEDetector.h"
 #include "../Utils/AppLogger.h"
+#include "../Utils/OnnxThreading.h"
 #include "../Utils/Localization.h"
 #include <algorithm>
 #include <cmath>
@@ -152,15 +153,13 @@ GAMEDetector::createSessionOptions(GPUProvider provider, int deviceId)
 
     if (provider == GPUProvider::CPU)
     {
-        const int numThreads =
-            std::max(1u, std::thread::hardware_concurrency()) / 2;
-        options.SetIntraOpNumThreads(std::max(numThreads, 2));
+        OnnxThreading::configure(options,
+                                 OnnxThreading::defaultIntraOpThreads());
         options.EnableMemPattern();
     }
     else
     {
-        options.SetIntraOpNumThreads(1);
-        options.SetInterOpNumThreads(1);
+        OnnxThreading::configure(options, 1);
     }
 
 #if defined(_WIN32) && defined(USE_DIRECTML)

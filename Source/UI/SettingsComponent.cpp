@@ -762,39 +762,8 @@ void SettingsComponent::updateDeviceList()
     gpuDeviceId = 0;
   }
 
-  const bool shouldUseDefaultDevice =
-      settingsManager == nullptr || !settingsManager->hasStoredDevice();
-
-  // Auto-select based on compile-time flags until the user saves a preference.
-  if (shouldUseDefaultDevice && currentDevice == "CPU")
-  {
-#if defined(_WIN32) && defined(USE_DIRECTML)
-    // On Windows, prefer DirectML when the runtime exposes the provider.
-    for (int i = 0; i < devices.size(); ++i)
-    {
-      if (devices[i] == "DirectML")
-      {
-        selectedIndex = i;
-        currentDevice = devices[i];
-        gpuDeviceId = GpuDeviceList::getDefaultDeviceIndex(currentDevice);
-        break;
-      }
-    }
-#elif defined(USE_CUDA)
-    // If CUDA is compiled in, default to CUDA
-    for (int i = 0; i < devices.size(); ++i)
-    {
-      if (devices[i] == "CUDA")
-      {
-        selectedIndex = i;
-        currentDevice = devices[i];
-        break;
-      }
-    }
-#else
-    // No GPU compiled in, stay on CPU
-#endif
-  }
+  // With nothing stored, currentDevice is already the default device
+  // (SettingsManager::getDefaultDevice), the same one the plug-in uses.
 
   for (int i = 0; i < devices.size(); ++i)
   {
@@ -1015,8 +984,16 @@ void SettingsComponent::saveSettings()
 
   if (settingsManager)
   {
-    settingsManager->setDevice(currentDevice);
-    settingsManager->setGPUDeviceId(gpuDeviceId);
+    // Store the device only once it is a choice: either one was stored
+    // before, or the dialog now shows something other than the default.
+    // Writing the default back would pin it, and stop the app following a
+    // better default (a GPU that appears later, say) for good.
+    if (settingsManager->hasStoredDevice() ||
+        currentDevice != settingsManager->getDevice())
+      settingsManager->setDevice(currentDevice);
+    if (settingsManager->hasStoredGpuDeviceId() ||
+        gpuDeviceId != settingsManager->getGPUDeviceId())
+      settingsManager->setGPUDeviceId(gpuDeviceId);
     settingsManager->setPitchDetectorType(pitchDetectorType);
     settingsManager->setLanguage(langCode);
     settingsManager->setShowSegmentsDebug(showSegmentsDebug);

@@ -1,5 +1,6 @@
 #include "SwiftF0PitchDetector.h"
 #include "../Utils/AppLogger.h"
+#include "../Utils/OnnxThreading.h"
 #include "../Utils/AudioResampler.h"
 
 #include <algorithm>
@@ -35,9 +36,8 @@ bool SwiftF0PitchDetector::loadModel(const juce::File &modelPath)
     // More than ~4-6 threads does not help this model (per upstream notes).
     const int threads = static_cast<int>(
         std::clamp(std::thread::hardware_concurrency() / 2, 1u, 4u));
-    options.SetIntraOpNumThreads(threads);
-    // Let the pool sleep between calls; analysis is bursty.
-    options.AddConfigEntry("session.intra_op.allow_spinning", "0");
+    // Pools sleep between calls; analysis is bursty.
+    OnnxThreading::configure(options, threads);
 
 #ifdef _WIN32
     std::wstring path = modelPath.getFullPathName().toWideCharPointer();

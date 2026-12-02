@@ -3,6 +3,7 @@
 #include "../Utils/AppLogger.h"
 #include "../Utils/Constants.h"
 #include "../Utils/OnnxRuntime.h"
+#include "../Utils/OnnxThreading.h"
 #include "../Utils/PlatformPaths.h"
 #include <algorithm>
 #include <chrono>
@@ -26,6 +27,20 @@ namespace
   // cannot run at this size are retried at the conservative fallback below.
   constexpr size_t kMaxChunkFrames = 1024;
   constexpr size_t kCoreMLFallbackChunkFrames = 512;
+
+  // DirectML compiles its shaders for each input shape it sees, at 0.2-1.4 s
+  // a time, and every edit renders a different number of frames (#40). On
+  // DirectML a request is padded up to the next of these lengths so only a
+  // handful of shapes are ever compiled; the output is trimmed back.
+  constexpr size_t kDirectMLFrameBuckets[] = {128, 256, 512, kMaxChunkFrames};
+
+  size_t directMLBucketFrames(size_t numFrames)
+  {
+    for (const auto bucket : kDirectMLFrameBuckets)
+      if (numFrames <= bucket)
+        return bucket;
+    return numFrames;
+  }
 
   bool isVerboseInferLogEnabled()
   {
@@ -751,28 +766,39 @@ Vocoder::inferChunkLocked(const std::vector<std::vector<float>> &mel,
   const auto startPrep = std::chrono::high_resolution_clock::now();
   const bool verboseInferLog = isVerboseInferLogEnabled();
 
+  if (numFrames == 0)
+    return {};
+
+  // On DirectML, run at a fixed length (see kDirectMLFrameBuckets). The pad
+  // repeats the last frame rather than going silent, so the frames that are
+  // kept see the sound carrying on, as at any other chunk boundary; the
+  // padded audio is cut off below.
+  const size_t modelFrames = executionDevice == "DirectML"
+                                 ? directMLBucketFrames(numFrames)
+                                 : numFrames;
+
   // Prepare mel input: [batch=1, num_mels, frames]
   melShapeScratch[0] = 1;
   melShapeScratch[1] = static_cast<int64_t>(numMels);
-  melShapeScratch[2] = static_cast<int64_t>(numFrames);
+  melShapeScratch[2] = static_cast<int64_t>(modelFrames);
 
   const size_t melElementCount =
-      static_cast<size_t>(numMels) * numFrames;
+      static_cast<size_t>(numMels) * modelFrames;
   melScratch.resize(melElementCount);
 
-  for (size_t frame = 0; frame < numFrames; ++frame)
+  for (size_t frame = 0; frame < modelFrames; ++frame)
   {
-    const auto &sourceFrame = mel[frame];
+    const auto &sourceFrame = mel[std::min(frame, numFrames - 1)];
     const int melCount =
         juce::jmin(numMels, static_cast<int>(sourceFrame.size()));
     size_t dstIndex = frame;
     int m = 0;
-    for (; m < melCount; ++m, dstIndex += numFrames)
+    for (; m < melCount; ++m, dstIndex += modelFrames)
     {
       melScratch[dstIndex] = std::clamp(
           sourceFrame[static_cast<size_t>(m)], kMelMinClamp, kMelMaxClamp);
     }
-    for (; m < numMels; ++m, dstIndex += numFrames)
+    for (; m < numMels; ++m, dstIndex += modelFrames)
     {
       melScratch[dstIndex] = 0.0f;
     }
@@ -780,12 +806,12 @@ Vocoder::inferChunkLocked(const std::vector<std::vector<float>> &mel,
 
   // Prepare f0 input: [batch=1, frames]
   f0ShapeScratch[0] = 1;
-  f0ShapeScratch[1] = static_cast<int64_t>(numFrames);
+  f0ShapeScratch[1] = static_cast<int64_t>(modelFrames);
 
-  f0Scratch.resize(numFrames);
-  for (size_t i = 0; i < numFrames; ++i)
+  f0Scratch.resize(modelFrames);
+  for (size_t i = 0; i < modelFrames; ++i)
   {
-    const float freq = f0[i];
+    const float freq = f0[std::min(i, numFrames - 1)];
     f0Scratch[i] =
         (freq > 0.0f) ? std::clamp(freq, kF0MinValid, kF0MaxValid) : 0.0f;
   }
@@ -879,19 +905,24 @@ Vocoder::inferChunkLocked(const std::vector<std::vector<float>> &mel,
   }
 
   auto typeInfo = outputTensor->GetTensorTypeAndShapeInfo();
-  const size_t outputSize = typeInfo.GetElementCount();
+  const size_t modelOutputSize = typeInfo.GetElementCount();
+  // Drop the audio rendered from the padding, if any.
+  const size_t outputSize =
+      modelFrames > numFrames
+          ? std::min(modelOutputSize, numFrames * static_cast<size_t>(hopSize))
+          : modelOutputSize;
 
   if (verboseInferLog)
   {
     const size_t expectedSamples =
-        numFrames * static_cast<size_t>(hopSize);
-    if (outputSize != expectedSamples)
+        modelFrames * static_cast<size_t>(hopSize);
+    if (modelOutputSize != expectedSamples)
     {
       log("WARNING: Output length mismatch! Expected " +
           std::to_string(expectedSamples) + " samples (" +
-          std::to_string(numFrames) + " frames * " +
+          std::to_string(modelFrames) + " frames * " +
           std::to_string(hopSize) + " hop), but got " +
-          std::to_string(outputSize) + " samples");
+          std::to_string(modelOutputSize) + " samples");
     }
     const auto prepMs =
         std::chrono::duration_cast<std::chrono::milliseconds>(startInfer -
@@ -1203,9 +1234,8 @@ Ort::SessionOptions createCpuFallbackSessionOptions() {
   sessionOptions.EnableMemPattern();
   sessionOptions.EnableCpuMemArena();
 
-  const int numThreads =
-      std::max(1u, std::thread::hardware_concurrency()) / 2;
-  sessionOptions.SetIntraOpNumThreads(std::max(numThreads, 2));
+  OnnxThreading::configure(sessionOptions,
+                           OnnxThreading::defaultIntraOpThreads());
   return sessionOptions;
 }
 } // namespace
@@ -1225,17 +1255,10 @@ Ort::SessionOptions Vocoder::createSessionOptions()
   sessionOptions.EnableCpuMemArena();
 
   // GPU-backed providers generally run best with minimal ORT CPU thread pools.
-  if (executionDevice != "CPU")
-  {
-    sessionOptions.SetIntraOpNumThreads(1);
-    sessionOptions.SetInterOpNumThreads(1);
-  }
-  else
-  {
-    const int numThreads =
-        std::max(1u, std::thread::hardware_concurrency()) / 2;
-    sessionOptions.SetIntraOpNumThreads(std::max(numThreads, 2));
-  }
+  OnnxThreading::configure(sessionOptions,
+                           executionDevice != "CPU"
+                               ? 1
+                               : OnnxThreading::defaultIntraOpThreads());
 
   log("Creating session with device: " + executionDevice.toStdString());
 

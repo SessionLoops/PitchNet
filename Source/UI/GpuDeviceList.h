@@ -26,10 +26,10 @@ juce::StringArray getDeviceNames(const juce::String &providerName);
 /**
  * Device id to use when the user has never picked one.
  *
- * DirectML enumerates in DXGI order, which on the machines this matters for
- * puts the display adapter first and the compute-capable one last, so its
- * default is the last device rather than the first. Every other provider
- * defaults to 0.
+ * DirectML enumerates in DXGI order, which puts whichever adapter drives the
+ * primary display first - integrated or discrete, depending on where the
+ * monitor is plugged in - so its default is the adapter with the most
+ * dedicated video memory. Every other provider defaults to 0.
  */
 int getDefaultDeviceIndex(const juce::String &providerName);
 

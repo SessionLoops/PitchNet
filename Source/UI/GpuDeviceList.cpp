@@ -3,6 +3,7 @@
 #include <cstring>
 #include <map>
 #include <mutex>
+#include <vector>
 
 #ifdef HAVE_ONNXRUNTIME
 #include <onnxruntime_cxx_api.h>
@@ -16,15 +17,24 @@
 namespace
 {
 #ifdef _WIN32
-juce::StringArray getDxgiAdapterNames()
+struct DxgiAdapter
 {
-  juce::StringArray names;
+  juce::String name;
+  SIZE_T dedicatedVideoMemory = 0;
+};
+
+// Hardware adapters in DXGI order, which is the order DirectML numbers its
+// device ids in. The software rasterizer is left out; DXGI always lists it
+// last, so leaving it out does not shift the ids of the others.
+std::vector<DxgiAdapter> enumerateDxgiAdapters()
+{
+  std::vector<DxgiAdapter> adapters;
   IDXGIFactory1 *factory = nullptr;
   if (FAILED(CreateDXGIFactory1(__uuidof(IDXGIFactory1),
                                 reinterpret_cast<void **>(&factory))) ||
       factory == nullptr)
   {
-    return names;
+    return adapters;
   }
 
   for (UINT i = 0;; ++i)
@@ -41,15 +51,47 @@ juce::StringArray getDxgiAdapterNames()
     {
       if ((desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE) == 0)
       {
-        names.add(juce::String(desc.Description));
+        adapters.push_back({juce::String(desc.Description),
+                            desc.DedicatedVideoMemory});
       }
     }
     adapter->Release();
   }
 
   factory->Release();
+  return adapters;
+}
+
+// Adapters do not come and go while the app runs, so enumerate once.
+const std::vector<DxgiAdapter> &getDxgiAdapters()
+{
+  static const std::vector<DxgiAdapter> adapters = enumerateDxgiAdapters();
+  return adapters;
+}
+
+juce::StringArray getDxgiAdapterNames()
+{
+  juce::StringArray names;
+  for (const auto &adapter : getDxgiAdapters())
+    names.add(adapter.name);
   return names;
 }
+
+#ifdef USE_DIRECTML
+// The adapter with the most dedicated video memory: the discrete GPU on a
+// machine that also has integrated graphics, whichever one drives the
+// display. Ties keep the earlier adapter. -1 when DXGI reported none.
+int getLargestDxgiAdapterIndex()
+{
+  const auto &adapters = getDxgiAdapters();
+  int best = -1;
+  for (int i = 0; i < static_cast<int>(adapters.size()); ++i)
+    if (best < 0 || adapters[(size_t)i].dedicatedVideoMemory >
+                        adapters[(size_t)best].dedicatedVideoMemory)
+      best = i;
+  return best;
+}
+#endif // USE_DIRECTML
 #endif
 
 // The provider enumerators below only have a caller when ONNX Runtime is in
@@ -208,8 +250,16 @@ int getDefaultDeviceIndex(const juce::String &providerName)
   if (providerName != "DirectML")
     return 0;
 
-  const auto names = getCachedDeviceNames(providerName);
-  return names.size() > 1 ? names.size() - 1 : 0;
+#if defined(_WIN32) && defined(USE_DIRECTML)
+  // DirectML's ids follow DXGI order, which puts the adapter driving the
+  // primary display first. Neither first nor last is reliably the GPU to
+  // compute on - with the monitor on the discrete card, last is the
+  // integrated one - so pick by dedicated video memory instead.
+  const int largest = getLargestDxgiAdapterIndex();
+  if (largest >= 0 && largest < getCachedDeviceNames(providerName).size())
+    return largest;
+#endif
+  return 0;
 }
 
 bool hasDeviceChoice(const juce::String &providerName)

@@ -2,10 +2,45 @@
 #include "../../Utils/AppLogger.h"
 #include "../GpuDeviceList.h"
 
+namespace
+{
+// Older builds wrote "device" on every config save, chosen or not, so a bare
+// "CPU" with no "deviceChosen" mark is almost always the old built-in default rather
+// than a choice - and honouring it would pin every existing Windows user to
+// the CPU. Anything else, or a file that marks the choice as made, stands.
+bool isDeviceChoice(const juce::String &storedDevice, bool markedAsChosen)
+{
+  return markedAsChosen || storedDevice != "CPU";
+}
+} // namespace
+
 SettingsManager::SettingsManager()
 {
   loadSettings();
   loadConfig();
+}
+
+juce::String SettingsManager::getDefaultDevice()
+{
+  // Probing the provider and adapters is not free, and the answer does not
+  // change while the process runs.
+  static const juce::String defaultDevice = []() -> juce::String
+  {
+#if defined(_WIN32) && defined(USE_DIRECTML)
+    if (GpuDeviceList::hasGpuInference())
+      return "DirectML";
+#elif JUCE_LINUX && defined(USE_CUDA)
+    if (GpuDeviceList::hasGpuInference())
+      return "CUDA";
+#endif
+    return "CPU";
+  }();
+  return defaultDevice;
+}
+
+juce::String SettingsManager::getDevice() const
+{
+  return hasStoredDeviceSetting ? device : getDefaultDevice();
 }
 
 juce::File SettingsManager::getSettingsFile()
@@ -37,8 +72,12 @@ void SettingsManager::loadSettings()
 
   if (xml->hasAttribute("device"))
   {
-    device = xml->getStringAttribute("device", device);
-    hasStoredDeviceSetting = true;
+    const auto storedDevice = xml->getStringAttribute("device", device);
+    if (isDeviceChoice(storedDevice, false))
+    {
+      device = storedDevice;
+      hasStoredDeviceSetting = true;
+    }
   }
   threads = xml->getIntAttribute("threads", threads);
 
@@ -56,11 +95,8 @@ void SettingsManager::loadSettings()
   synthesisEngineType = synthesisEngineTypeForSavedPreference(
       stringToSynthesisEngineType(synthesisEngineStr));
 
-  if (xml->hasAttribute("gpuDeviceId"))
-  {
-    gpuDeviceId = xml->getIntAttribute("gpuDeviceId", gpuDeviceId);
-    hasStoredGpuDeviceIdSetting = true;
-  }
+  // An id in the old settings file predates the "chosen" mark, so it may be
+  // just the old default written back; follow the current default instead.
   language = xml->getStringAttribute("language", language);
 
   saveConfig();
@@ -74,7 +110,7 @@ int SettingsManager::getGPUDeviceId() const
   if (hasStoredGpuDeviceIdSetting)
     return gpuDeviceId;
 
-  return GpuDeviceList::getDefaultDeviceIndex(device);
+  return GpuDeviceList::getDefaultDeviceIndex(getDevice());
 }
 
 void SettingsManager::applySettings()
@@ -86,9 +122,9 @@ void SettingsManager::applySettings()
     // Rebuilding the session is slow and blocks the caller, which includes
     // every plugin editor open; only do it when the device actually changed.
     const bool deviceChanged =
-        vocoder->getExecutionDevice() != device ||
+        vocoder->getExecutionDevice() != getDevice() ||
         vocoder->getExecutionDeviceId() != getGPUDeviceId();
-    vocoder->setExecutionDevice(device);
+    vocoder->setExecutionDevice(getDevice());
     vocoder->setExecutionDeviceId(getGPUDeviceId());
     if (deviceChanged && vocoder->isLoaded())
       vocoder->reloadModel();
@@ -114,8 +150,15 @@ void SettingsManager::loadConfig()
       {
         if (configObj->hasProperty("device"))
         {
-          device = configObj->getProperty("device").toString();
-          hasStoredDeviceSetting = true;
+          const auto storedDevice =
+              configObj->getProperty("device").toString();
+          if (isDeviceChoice(
+                  storedDevice,
+                  static_cast<bool>(configObj->getProperty("deviceChosen"))))
+          {
+            device = storedDevice;
+            hasStoredDeviceSetting = true;
+          }
         }
 
         if (configObj->hasProperty("threads"))
@@ -140,7 +183,12 @@ void SettingsManager::loadConfig()
               stringToSynthesisEngineType(synthesisEngineStr));
         }
 
-        if (configObj->hasProperty("gpuDeviceId"))
+        // Older builds' Settings dialog wrote the device id back whenever it
+        // saved, pinning whatever the default was then (for DirectML, the
+        // last adapter - the integrated GPU on many desktops). Only an id
+        // marked as chosen stands; anything else follows the current default.
+        if (configObj->hasProperty("gpuDeviceId") &&
+            static_cast<bool>(configObj->getProperty("gpuDeviceIdChosen")))
         {
           gpuDeviceId = static_cast<int>(configObj->getProperty("gpuDeviceId"));
           hasStoredGpuDeviceIdSetting = true;
@@ -282,14 +330,23 @@ void SettingsManager::saveConfig()
 
   juce::DynamicObject::Ptr config = new juce::DynamicObject();
 
-  config->setProperty("device", device);
+  // Only a device the user picked is written. Saving an unrelated setting
+  // must not freeze today's default into the file.
+  if (hasStoredDeviceSetting)
+  {
+    config->setProperty("device", device);
+    config->setProperty("deviceChosen", true);
+  }
   config->setProperty("threads", threads);
   config->setProperty("pitchDetector",
                       pitchDetectorTypeToString(pitchDetectorType));
   config->setProperty("synthesisEngine",
                       synthesisEngineTypeToString(synthesisEngineType));
   if (hasStoredGpuDeviceIdSetting)
+  {
     config->setProperty("gpuDeviceId", gpuDeviceId);
+    config->setProperty("gpuDeviceIdChosen", true);
+  }
   config->setProperty("language", language);
 
   if (lastFilePath.existsAsFile())

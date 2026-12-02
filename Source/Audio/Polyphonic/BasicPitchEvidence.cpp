@@ -9,6 +9,7 @@
 
 #ifdef HAVE_ONNXRUNTIME
 #include <onnxruntime_cxx_api.h>
+#include "../../Utils/OnnxThreading.h"
 #endif
 
 namespace polyphonic
@@ -43,9 +44,9 @@ bool BasicPitchEvidence::load(const std::filesystem::path& modelPath)
         impl->env = std::make_unique<Ort::Env>(ORT_LOGGING_LEVEL_WARNING, "PitchNet-BasicPitch");
         Ort::SessionOptions options;
         options.SetGraphOptimizationLevel(GraphOptimizationLevel::ORT_ENABLE_ALL);
-        // Half the cores (at least two): it runs alongside the analysis, which
-        // takes the other half meanwhile.
-        options.SetIntraOpNumThreads(static_cast<int>(std::max(2u, std::thread::hardware_concurrency() / 2)));
+        // Half the cores (at least two, at most eight): it runs alongside the
+        // analysis, which takes the other half meanwhile.
+        OnnxThreading::configure(options, OnnxThreading::defaultIntraOpThreads());
         impl->session = std::make_unique<Ort::Session>(*impl->env, modelPath.c_str(), options);
         return true;
     }

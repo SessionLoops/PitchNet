@@ -21,13 +21,19 @@ public:
 
   void loadSettings();
   void applySettings();
-  juce::String getDevice() const { return device; }
+  // Resolved, not raw: with nothing stored this is getDefaultDevice(), so the
+  // standalone, the plug-in editor and background ARA analysis all start on
+  // the GPU without anyone having to open the Settings dialog first.
+  juce::String getDevice() const;
   void setDevice(const juce::String &d)
   {
     device = d;
     hasStoredDeviceSetting = true;
   }
   bool hasStoredDevice() const { return hasStoredDeviceSetting; }
+  // The execution device to use until the user picks one: the build's GPU
+  // provider when it has hardware to run on, otherwise CPU.
+  static juce::String getDefaultDevice();
   int getThreads() const { return threads; }
   void setThreads(int t) { threads = t; }
   PitchDetectorType getPitchDetectorType() const { return pitchDetectorType; }
