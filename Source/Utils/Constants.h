@@ -13,7 +13,7 @@ constexpr float FMAX = 16000.0f;
 
 // MIDI constants
 constexpr int MIN_MIDI_NOTE = 24; // C1
-constexpr int MAX_MIDI_NOTE = 89; // F6
+constexpr int MAX_MIDI_NOTE = 96; // C7 (SwiftF0 tops out at 2093.75 Hz = C7)
 constexpr int MIDI_A4 = 69;
 constexpr float FREQ_A4 = 440.0f;
 

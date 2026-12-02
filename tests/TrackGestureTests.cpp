@@ -26,7 +26,9 @@ int main() {
   roll.setProject(&a);
   roll.setUndoManager(&history);
   roll.setTrackViewMode(true);
-  roll.setScrollX(0); roll.setScrollY(0);
+  // The gestures below are placed in rows counted from F6 (MIDI 89) at the
+  // top, so scroll that row to the top whatever the roll's highest note is.
+  roll.setScrollX(0); roll.setScrollY((MAX_MIDI_NOTE - 89) * roll.getPixelsPerSemitone());
   auto regions = std::make_shared<std::vector<MainViewRegionPreview>>();
   MainViewRegionPreview first;
   first.active = true; first.sourceProject = &a; first.startSeconds = 0; first.endSeconds = 0.5;

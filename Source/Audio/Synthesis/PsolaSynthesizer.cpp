@@ -13,7 +13,7 @@
 
 namespace {
 
-// Period bounds in samples, derived from the app's MIDI range (C1..F6) with
+// Period bounds in samples, derived from the app's MIDI range (C1..C7) with
 // margin. They only guard against a wild F0 frame producing an absurd grain.
 constexpr double kMinPeriodHz = 25.0;
 constexpr double kMaxPeriodHz = 2200.0;
