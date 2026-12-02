@@ -2462,7 +2462,20 @@ void IncrementalSynthesizer::synthesizeRegion(ProgressCallback onProgress,
   } else {
     // Pass the cancel flag so the worker skips stale queued jobs instead of
     // running full inference on renders a newer edit already superseded.
+    // Voiced frames of the render, so a long render's chunk joins can land
+    // on breaths and consonants rather than inside a vowel (#39). It is a
+    // placement hint only: under a pending timing move the source frames no
+    // longer match the render's exactly, and a join on a voiced frame is
+    // still phase-aligned.
+    std::vector<uint8_t> voicedRange(static_cast<size_t>(endFrame - startFrame),
+                                     uint8_t{0});
+    const auto &voicedMask = audioData.voicedMask;
+    for (int frame = startFrame; frame < endFrame; ++frame)
+      if (frame >= 0 && frame < static_cast<int>(voicedMask.size()) &&
+          voicedMask[static_cast<size_t>(frame)])
+        voicedRange[static_cast<size_t>(frame - startFrame)] = 1;
     vocoder->inferAsync(std::move(melRange), std::move(adjustedF0Range),
-                        std::move(onRendered), capturedCancelFlag);
+                        std::move(onRendered), capturedCancelFlag,
+                        std::move(voicedRange));
   }
 }

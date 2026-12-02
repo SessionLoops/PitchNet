@@ -36,7 +36,8 @@ set(PITCHNET_TEST_SOURCES
     PluginStateArchiveTests.cpp
     ProjectModificationRangeTests.cpp
     TimelineCoordinateTests.cpp
-    VisualWaveformEnvelopeTests.cpp)
+    VisualWaveformEnvelopeTests.cpp
+    VocoderChunkingTests.cpp)
 
 foreach(test_source IN LISTS PITCHNET_TEST_SOURCES)
     get_filename_component(test_name ${test_source} NAME_WE)

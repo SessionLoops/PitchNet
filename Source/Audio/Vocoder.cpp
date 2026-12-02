@@ -1,4 +1,5 @@
 #include "Vocoder.h"
+#include "VocoderChunking.h"
 #include "../Utils/AppLogger.h"
 #include "../Utils/Constants.h"
 #include "../Utils/OnnxRuntime.h"
@@ -25,8 +26,6 @@ namespace
   // cannot run at this size are retried at the conservative fallback below.
   constexpr size_t kMaxChunkFrames = 1024;
   constexpr size_t kCoreMLFallbackChunkFrames = 512;
-  // Overlap between adjacent chunks for crossfade (in frames).
-  constexpr size_t kOverlapFrames = 16;
 
   bool isVerboseInferLogEnabled()
   {
@@ -121,7 +120,7 @@ Vocoder::Vocoder()
         continue;
       }
 
-      auto result = infer(task.mel, task.f0, task.cancelFlag.get());
+      auto result = infer(task.mel, task.f0, task.cancelFlag.get(), task.voiced);
 
       // Mark task done
       if (activeAsyncTasks.fetch_sub(1) == 1) {
@@ -530,7 +529,8 @@ bool Vocoder::loadModel(const juce::File &modelPath)
 
 std::vector<float> Vocoder::infer(const std::vector<std::vector<float>> &mel,
                                   const std::vector<float> &f0,
-                                  const std::atomic<bool> *cancelFlag)
+                                  const std::atomic<bool> *cancelFlag,
+                                  const std::vector<uint8_t> &voiced)
 {
   if (!loaded || mel.empty() || f0.empty())
     return {};
@@ -560,7 +560,8 @@ std::vector<float> Vocoder::infer(const std::vector<std::vector<float>> &mel,
     using Units = CoreMLVocoderBackend::ComputeUnits;
     auto renderWithChunkFallback = [&]() {
       auto result = inferCoreMLAllChunksLocked(mel, f0, numFrames,
-                                               coreMLPreferredChunkFrames);
+                                               coreMLPreferredChunkFrames,
+                                               voiced);
       if (result.empty() && !renderCancelled() &&
           numFrames > kCoreMLFallbackChunkFrames &&
           coreMLPreferredChunkFrames > kCoreMLFallbackChunkFrames)
@@ -570,7 +571,7 @@ std::vector<float> Vocoder::infer(const std::vector<std::vector<float>> &mel,
                  "-frame chunks; retrying at " +
                  std::to_string(kCoreMLFallbackChunkFrames));
         result = inferCoreMLAllChunksLocked(mel, f0, numFrames,
-                                            kCoreMLFallbackChunkFrames);
+                                            kCoreMLFallbackChunkFrames, voiced);
         if (!result.empty())
           coreMLPreferredChunkFrames = kCoreMLFallbackChunkFrames;
       }
@@ -619,7 +620,7 @@ std::vector<float> Vocoder::infer(const std::vector<std::vector<float>> &mel,
 #endif
 
 #ifdef HAVE_ONNXRUNTIME
-  auto waveform = inferOnnxLocked(mel, f0, numFrames);
+  auto waveform = inferOnnxLocked(mel, f0, numFrames, voiced);
 
   // A GPU session can pass creation and still fail at render time (DirectML
   // device removal, out of memory, driver faults) or return NaN/silence.
@@ -642,7 +643,8 @@ std::vector<float> Vocoder::infer(const std::vector<std::vector<float>> &mel,
 #ifdef HAVE_ONNXRUNTIME
 std::vector<float>
 Vocoder::inferOnnxLocked(const std::vector<std::vector<float>> &mel,
-                         const std::vector<float> &f0, size_t numFrames)
+                         const std::vector<float> &f0, size_t numFrames,
+                         const std::vector<uint8_t> &voiced)
 {
   if (!onnxSession || inputNames.empty() || outputNames.empty())
   {
@@ -679,104 +681,42 @@ Vocoder::inferOnnxLocked(const std::vector<std::vector<float>> &mel,
     }
 
     // -----------------------------------------------------------
-    // Long input: chunked inference with crossfade
+    // Long input: chunked inference, joined on unvoiced frames where it can
+    // and phase-aligned where it can't (VocoderChunking.h, #39)
     // -----------------------------------------------------------
-    const size_t step = kMaxChunkFrames - kOverlapFrames;
-    const size_t overlapSamples =
-        kOverlapFrames * static_cast<size_t>(hopSize);
-    const size_t totalSamples = numFrames * static_cast<size_t>(hopSize);
-
     size_t numChunks = 0;
-    for (size_t off = 0; off < numFrames; off += step)
-      ++numChunks;
+    const auto chunkLog = [&](size_t start, size_t end, size_t samples) {
+      if (verboseInferLog)
+        log("  chunk " + std::to_string(numChunks) + " frames [" +
+            std::to_string(start) + ".." + std::to_string(end) + ") -> " +
+            std::to_string(samples) + " samples");
+    };
+    auto waveform = vocoderchunk::renderChunked(
+        numFrames, kMaxChunkFrames, hopSize, sampleRate, f0, voiced,
+        vocoderchunk::melEnergy(mel, numFrames),
+        [&](size_t start, size_t end) {
+          std::vector<std::vector<float>> chunkMel(
+              mel.begin() + static_cast<ptrdiff_t>(start),
+              mel.begin() + static_cast<ptrdiff_t>(end));
+          std::vector<float> chunkF0(
+              f0.begin() + static_cast<ptrdiff_t>(start),
+              f0.begin() + static_cast<ptrdiff_t>(end));
+          auto chunkWav = inferChunkLocked(chunkMel, chunkF0, end - start);
+          if (chunkWav.empty())
+            logError("ONNX chunk " + std::to_string(numChunks) +
+                     " inference failed");
+          chunkLog(start, end, chunkWav.size());
+          ++numChunks;
+          return chunkWav;
+        },
+        [&]() { return renderCancelled(); });
+    if (waveform.empty())
+      return {};
 
     log("Chunked inference: " + std::to_string(numFrames) + " frames -> " +
         std::to_string(numChunks) + " chunks (max " +
-        std::to_string(kMaxChunkFrames) + " frames, overlap " +
-        std::to_string(kOverlapFrames) + ")");
+        std::to_string(kMaxChunkFrames) + " frames)");
 
-    std::vector<float> waveform(totalSamples, 0.0f);
-    size_t waveformWriteEnd = 0;
-
-    for (size_t chunkIdx = 0, frameOff = 0; frameOff < numFrames;
-         ++chunkIdx, frameOff += step)
-    {
-      if (renderCancelled())
-        return {};
-      const size_t chunkEnd =
-          std::min(frameOff + kMaxChunkFrames, numFrames);
-      const size_t chunkFrames = chunkEnd - frameOff;
-
-      // Build sub-ranges for this chunk
-      std::vector<std::vector<float>> chunkMel(
-          mel.begin() + static_cast<ptrdiff_t>(frameOff),
-          mel.begin() + static_cast<ptrdiff_t>(chunkEnd));
-      std::vector<float> chunkF0(
-          f0.begin() + static_cast<ptrdiff_t>(frameOff),
-          f0.begin() + static_cast<ptrdiff_t>(chunkEnd));
-
-      auto chunkWav = inferChunkLocked(chunkMel, chunkF0, chunkFrames);
-      if (chunkWav.empty())
-      {
-        logError("ONNX chunk " + std::to_string(chunkIdx) + " inference failed");
-        return {};
-      }
-
-      const size_t dstOffset =
-          frameOff * static_cast<size_t>(hopSize);
-      const size_t chunkSamples = chunkWav.size();
-
-      if (chunkIdx == 0)
-      {
-        // First chunk: straight copy
-        const size_t copyLen = std::min(chunkSamples, totalSamples);
-        std::copy_n(chunkWav.begin(), copyLen, waveform.begin());
-        waveformWriteEnd = copyLen;
-      }
-      else
-      {
-        // Crossfade the overlap region
-        const size_t prevTail =
-            (waveformWriteEnd > dstOffset) ? (waveformWriteEnd - dstOffset) : 0;
-        const size_t fadeSamples =
-            std::min({overlapSamples, prevTail, chunkSamples});
-
-        for (size_t i = 0; i < fadeSamples; ++i)
-        {
-          const float t =
-              static_cast<float>(i) / static_cast<float>(fadeSamples);
-          waveform[dstOffset + i] =
-              waveform[dstOffset + i] * (1.0f - t) + chunkWav[i] * t;
-        }
-
-        // Copy non-overlapping tail
-        const size_t dstTailStart = dstOffset + fadeSamples;
-        const size_t srcTailLen =
-            (chunkSamples > fadeSamples) ? (chunkSamples - fadeSamples) : 0;
-        const size_t safeTailLen =
-            std::min(srcTailLen, totalSamples - dstTailStart);
-        if (safeTailLen > 0)
-        {
-          std::copy_n(chunkWav.begin() + static_cast<ptrdiff_t>(fadeSamples),
-                      safeTailLen,
-                      waveform.begin() + static_cast<ptrdiff_t>(dstTailStart));
-        }
-        waveformWriteEnd =
-            std::min(dstTailStart + safeTailLen, totalSamples);
-      }
-
-      if (verboseInferLog)
-      {
-        log("  chunk " + std::to_string(chunkIdx) + "/" +
-            std::to_string(numChunks) + " frames [" +
-            std::to_string(frameOff) + ".." + std::to_string(chunkEnd) +
-            ") -> " + std::to_string(chunkSamples) + " samples");
-      }
-    }
-
-    waveform.resize(waveformWriteEnd);
-
-    // Final clamp
     for (auto &s : waveform)
       s = std::clamp(s, -1.0f, 1.0f);
 
@@ -1059,7 +999,8 @@ bool Vocoder::loadCoreMLWithFallback(
 std::vector<float>
 Vocoder::inferCoreMLAllChunksLocked(const std::vector<std::vector<float>> &mel,
                                     const std::vector<float> &f0,
-                                    size_t numFrames, size_t maxChunkFrames)
+                                    size_t numFrames, size_t maxChunkFrames,
+                                    const std::vector<uint8_t> &voiced)
 {
   if (numFrames <= maxChunkFrames) {
     auto result = inferCoreMLChunkLocked(mel, f0, numFrames);
@@ -1069,75 +1010,34 @@ Vocoder::inferCoreMLAllChunksLocked(const std::vector<std::vector<float>> &mel,
     return result;
   }
 
-  const size_t step = maxChunkFrames - kOverlapFrames;
-  const size_t overlapSamples =
-      kOverlapFrames * static_cast<size_t>(hopSize);
-  const size_t totalSamples = numFrames * static_cast<size_t>(hopSize);
+  // Joined on unvoiced frames where it can and phase-aligned where it
+  // can't (VocoderChunking.h, #39).
   size_t numChunks = 0;
-  for (size_t off = 0; off < numFrames; off += step)
-    ++numChunks;
+  auto waveform = vocoderchunk::renderChunked(
+      numFrames, maxChunkFrames, hopSize, sampleRate, f0, voiced,
+      vocoderchunk::melEnergy(mel, numFrames),
+      [&](size_t start, size_t end) {
+        std::vector<std::vector<float>> chunkMel(
+            mel.begin() + static_cast<ptrdiff_t>(start),
+            mel.begin() + static_cast<ptrdiff_t>(end));
+        std::vector<float> chunkF0(
+            f0.begin() + static_cast<ptrdiff_t>(start),
+            f0.begin() + static_cast<ptrdiff_t>(end));
+        auto chunkWav = inferCoreMLChunkLocked(chunkMel, chunkF0, end - start);
+        if (chunkWav.empty())
+          log("Core ML chunk " + std::to_string(numChunks) +
+              " inference failed at " + std::to_string(maxChunkFrames) +
+              " frames");
+        ++numChunks;
+        return chunkWav;
+      },
+      [&]() { return renderCancelled(); });
+  if (waveform.empty())
+    return {};
 
   log("Core ML chunked inference: " + std::to_string(numFrames) +
       " frames -> " + std::to_string(numChunks) + " chunks (max " +
       std::to_string(maxChunkFrames) + ")");
-
-  std::vector<float> waveform(totalSamples, 0.0f);
-  size_t waveformWriteEnd = 0;
-  for (size_t chunkIdx = 0, frameOff = 0; frameOff < numFrames;
-       ++chunkIdx, frameOff += step) {
-    if (renderCancelled())
-      return std::vector<float>{};
-    const size_t chunkEnd =
-        std::min(frameOff + maxChunkFrames, numFrames);
-    const size_t chunkFrames = chunkEnd - frameOff;
-    std::vector<std::vector<float>> chunkMel(
-        mel.begin() + static_cast<ptrdiff_t>(frameOff),
-        mel.begin() + static_cast<ptrdiff_t>(chunkEnd));
-    std::vector<float> chunkF0(
-        f0.begin() + static_cast<ptrdiff_t>(frameOff),
-        f0.begin() + static_cast<ptrdiff_t>(chunkEnd));
-    auto chunkWav =
-        inferCoreMLChunkLocked(chunkMel, chunkF0, chunkFrames);
-    if (chunkWav.empty()) {
-      log("Core ML chunk " + std::to_string(chunkIdx) +
-          " inference failed at " + std::to_string(maxChunkFrames) +
-          " frames");
-      return std::vector<float>{};
-    }
-
-    const size_t dstOffset = frameOff * static_cast<size_t>(hopSize);
-    const size_t chunkSamples = chunkWav.size();
-    if (chunkIdx == 0) {
-      const size_t copyLen = std::min(chunkSamples, totalSamples);
-      std::copy_n(chunkWav.begin(), copyLen, waveform.begin());
-      waveformWriteEnd = copyLen;
-      continue;
-    }
-
-    const size_t prevTail =
-        waveformWriteEnd > dstOffset ? waveformWriteEnd - dstOffset : 0;
-    const size_t fadeSamples =
-        std::min({overlapSamples, prevTail, chunkSamples});
-    for (size_t i = 0; i < fadeSamples; ++i) {
-      const float t =
-          static_cast<float>(i) / static_cast<float>(fadeSamples);
-      waveform[dstOffset + i] =
-          waveform[dstOffset + i] * (1.0f - t) + chunkWav[i] * t;
-    }
-
-    const size_t dstTailStart = dstOffset + fadeSamples;
-    const size_t srcTailLen =
-        chunkSamples > fadeSamples ? chunkSamples - fadeSamples : 0;
-    const size_t safeTailLen =
-        std::min(srcTailLen, totalSamples - dstTailStart);
-    if (safeTailLen > 0)
-      std::copy_n(chunkWav.begin() + static_cast<ptrdiff_t>(fadeSamples),
-                  safeTailLen,
-                  waveform.begin() + static_cast<ptrdiff_t>(dstTailStart));
-    waveformWriteEnd = std::min(dstTailStart + safeTailLen, totalSamples);
-  }
-
-  waveform.resize(waveformWriteEnd);
   for (auto &sample : waveform)
     sample = std::clamp(sample, -1.0f, 1.0f);
   return waveform;
@@ -1220,7 +1120,8 @@ Vocoder::inferWithPitchShift(const std::vector<std::vector<float>> &mel,
 void Vocoder::inferAsync(std::vector<std::vector<float>> mel,
                          std::vector<float> f0,
                          std::function<void(std::vector<float>)> callback,
-                         std::shared_ptr<std::atomic<bool>> cancelFlag)
+                         std::shared_ptr<std::atomic<bool>> cancelFlag,
+                         std::vector<uint8_t> voiced)
 {
   // Check if shutting down
   if (isShuttingDown.load())
@@ -1236,7 +1137,7 @@ void Vocoder::inferAsync(std::vector<std::vector<float>> mel,
     activeAsyncTasks.fetch_add(1);
     asyncQueue.emplace_back(
         AsyncTask{std::move(mel), std::move(f0), std::move(callback),
-                  std::move(cancelFlag)});
+                  std::move(cancelFlag), std::move(voiced)});
     asyncCondition.notify_one();
   }
 }

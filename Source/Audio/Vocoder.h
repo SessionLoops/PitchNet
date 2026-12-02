@@ -1,5 +1,7 @@
 #pragma once
 
+#include <cstdint>
+
 #include "../JuceHeader.h"
 #if __APPLE__
 #include "CoreMLVocoderBackend.h"
@@ -58,9 +60,12 @@ public:
    * @param f0 F0 values [T] (fundamental frequency per frame)
    * @return Synthesized waveform, or empty vector on failure
    */
+  // `voiced` (optional, one entry per frame, nonzero = voiced) lets a long
+  // render put its chunk joins on unvoiced frames (VocoderChunking.h).
   std::vector<float> infer(const std::vector<std::vector<float>> &mel,
                            const std::vector<float> &f0,
-                           const std::atomic<bool> *cancelFlag = nullptr);
+                           const std::atomic<bool> *cancelFlag = nullptr,
+                           const std::vector<uint8_t> &voiced = {});
 
   /**
    * Synthesize with pitch shift.
@@ -82,7 +87,8 @@ public:
   void inferAsync(std::vector<std::vector<float>> mel,
                   std::vector<float> f0,
                   std::function<void(std::vector<float>)> callback,
-                  std::shared_ptr<std::atomic<bool>> cancelFlag = nullptr);
+                  std::shared_ptr<std::atomic<bool>> cancelFlag = nullptr,
+                  std::vector<uint8_t> voiced = {});
 
   // Model parameters
   int getSampleRate() const { return sampleRate; }
@@ -124,6 +130,7 @@ private:
     std::vector<float> f0;
     std::function<void(std::vector<float>)> callback;
     std::shared_ptr<std::atomic<bool>> cancelFlag;
+    std::vector<uint8_t> voiced;
   };
 
   bool loaded = false;
@@ -207,7 +214,8 @@ private:
   // Caller must hold inferenceMutex. Returns empty on failure.
   std::vector<float> inferOnnxLocked(const std::vector<std::vector<float>> &mel,
                                      const std::vector<float> &f0,
-                                     size_t numFrames);
+                                     size_t numFrames,
+                                     const std::vector<uint8_t> &voiced);
 
   // Single-chunk ONNX inference (caller must hold inferenceMutex).
   // Returns empty vector on failure.
@@ -229,7 +237,8 @@ private:
   std::vector<float>
   inferCoreMLAllChunksLocked(const std::vector<std::vector<float>> &mel,
                              const std::vector<float> &f0, size_t numFrames,
-                             size_t maxChunkFrames);
+                             size_t maxChunkFrames,
+                             const std::vector<uint8_t> &voiced);
   std::vector<float>
   inferCoreMLChunkLocked(const std::vector<std::vector<float>> &mel,
                          const std::vector<float> &f0,
