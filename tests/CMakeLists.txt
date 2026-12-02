@@ -28,6 +28,7 @@ set(PITCHNET_TEST_SOURCES
     MidiReferenceTests.cpp
     NoteGainCurveTests.cpp
     NonAraLifecycleTests.cpp
+    OctaveErrorRepairTests.cpp
     OriginalWaveformRestoreTests.cpp
     PitchDrawingTests.cpp
     PitchCurveGapTests.cpp

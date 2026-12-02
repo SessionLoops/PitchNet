@@ -1,6 +1,7 @@
 #include "EditorController.h"
 #include "BreathSibilanceAnalysis.h"
 #include "NoteEdges.h"
+#include "OctaveErrorRepair.h"
 #include "../Utils/NoteAmplitude.h"
 #include "../Utils/AudioResampler.h"
 #include "../Utils/SHA256Utils.h"
@@ -1698,6 +1699,15 @@ void EditorController::analyzeAudioImpl(
         pitchDetectorType == PitchDetectorType::SwiftF0
             ? SwiftF0PitchDetector::FRAME_TIME
             : 160.0 / 16000.0;
+
+    // Fold back stretches where the detector locked onto the 2nd harmonic
+    // (or the sub-octave) for part of a note. Done on the detector's own
+    // frames, before resampling blurs the one-frame octave leaps it keys on.
+    if (const size_t moved =
+            octaverepair::repairOctaveJumps(extractedF0, neuralFrameTime))
+      LOG("Octave repair: moved " + juce::String(static_cast<int>(moved)) +
+          " F0 frames");
+
     const double vocoderFrameTime =
         static_cast<double>(HOP_SIZE) /
         static_cast<double>(std::max(1, audioData.sampleRate));
