@@ -23,6 +23,11 @@ public:
   bool isActive() const override { return dragging || selecting; }
   /** True over a boundary a drag would move (Alt there inverts Drag Snap). */
   bool isOverBoundary(float worldX, float worldY) const;
+  /** Programmatic keyboard boundary edit using the same constraints and undo step as mouse drag. */
+  bool nudgeNotesTiming(const std::vector<Note*>& targetNotes,
+                        bool moveStart,
+                        bool moveEnd,
+                        int frameDelta);
   void cancel() override;
 
 private:

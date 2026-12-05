@@ -138,6 +138,15 @@ PianoRollWorkspaceView::PianoRollWorkspaceView(PianoRollComponent &piano)
       onOverviewVisibilityChanged(overviewVisible);
   };
 
+  zoomXBackground.setAccessible(false);
+  zoomYBackground.setAccessible(false);
+  blobHeightBackground.setAccessible(false);
+  zoomXSlider.setTitle("Horizontal Zoom");
+  zoomYSlider.setTitle("Vertical Pitch Zoom");
+  blobHeightSlider.setTitle(TR("tooltip.blob_height"));
+  autoZoomButton.setTitle(TR("tooltip.vertical_auto_zoom"));
+  overviewToggleButton.setTitle("Overview");
+
   addAndMakeVisible(pianoCard);
   addAndMakeVisible(overviewCard);
   addAndMakeVisible(zoomXBackground);

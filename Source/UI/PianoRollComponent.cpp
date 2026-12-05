@@ -1,4 +1,5 @@
 #include "PianoRollComponent.h"
+#include "Accessibility/PianoRollAccessibilityController.h"
 #include <map>
 #include "../Utils/PitchMacroScope.h"
 #include "../Utils/AppLogger.h"
@@ -535,6 +536,7 @@ PianoRollComponent::PianoRollComponent()
     previewButtonHeight = std::max(1, previewButton.getHeight());
   }
   previewButton.setTooltip(TR("tooltip.context_audition"));
+  previewButton.setTitle(TR("tooltip.context_audition"));
   previewButton.setVisible(false);
   previewButton.onClick = [this]()
   {
@@ -553,6 +555,7 @@ PianoRollComponent::PianoRollComponent()
     resetButtonHeight = std::max(1, resetButton.getHeight());
   }
   resetButton.setTooltip(TR("tooltip.restore_original"));
+  resetButton.setTitle(TR("tooltip.restore_original"));
   resetButton.setVisible(false);
   resetButton.onClick = [this]()
   {
@@ -582,6 +585,9 @@ PianoRollComponent::PianoRollComponent()
   };
   addAndMakeVisible(*pitchDrawingConfirmationPanel);
   pitchDrawingConfirmationPanel->setVisible(false);
+
+  accessibilityController =
+      std::make_unique<AccessibilityUI::PianoRollAccessibilityController>(*this);
 }
 
 PianoRollComponent::~PianoRollComponent()
@@ -3491,11 +3497,15 @@ void PianoRollComponent::scrollBarMoved(juce::ScrollBar *scrollBar,
 
 void PianoRollComponent::setProject(Project *proj)
 {
+  if (accessibilityController)
+    accessibilityController->flushPendingCommit();
   if (pitchDrawingHandler_)
     pitchDrawingHandler_->cancel();
   liveTimelineEndSeconds = 0.0;
   liveRecordingSampleRate = 0.0;
   project = proj;
+  if (accessibilityController)
+    accessibilityController->onProjectChanged();
   hoveredNote = nullptr;
   hoveredBreath = -1;
   breathDragging = false;
@@ -3882,8 +3892,25 @@ bool PianoRollComponent::nudgeSelectedNotesBySemitones(int semitoneDelta)
   return true;
 }
 
+std::unique_ptr<juce::AccessibilityHandler>
+PianoRollComponent::createAccessibilityHandler()
+{
+  if (accessibilityController)
+    return accessibilityController->createAccessibilityHandler();
+  return juce::Component::createAccessibilityHandler();
+}
+
+void PianoRollComponent::flushPendingAccessibilityCommit()
+{
+  if (accessibilityController)
+    accessibilityController->flushPendingCommit();
+}
+
 bool PianoRollComponent::keyPressed(const juce::KeyPress &key)
 {
+  if (accessibilityController && accessibilityController->handleKeyPress(key))
+    return true;
+
   const auto mods = key.getModifiers();
   if (mods.isCommandDown() || mods.isCtrlDown() || mods.isAltDown())
     return false;
@@ -4699,7 +4726,9 @@ void PianoRollComponent::applyRestoreAction(std::unique_ptr<UndoableAction> acti
 void PianoRollComponent::refreshLocalisedText()
 {
   previewButton.setTooltip(TR("tooltip.context_audition"));
+  previewButton.setTitle(TR("tooltip.context_audition"));
   resetButton.setTooltip(TR("tooltip.restore_original"));
+  resetButton.setTitle(TR("tooltip.restore_original"));
 }
 
 void PianoRollComponent::showResetMenu(Note &note)

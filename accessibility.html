@@ -1,0 +1,1237 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>PitchNet – Accessibility UI Research and Improvement Plan</title>
+  <style>
+    :root {
+      --bg: #0f1115;
+      --surface: #171a21;
+      --surface-alt: #1e222b;
+      --border: #2e3442;
+      --text: #eceff4;
+      --text-muted: #b4bece;
+      --accent: #ff7a33;
+      --accent-soft: rgba(255, 122, 51, 0.14);
+      --code-bg: #12141a;
+      --good: #7ee787;
+      --warn: #f2cc60;
+      --bad: #ffa198;
+      --link: #79c0ff;
+      --focus: #ffab70;
+    }
+
+    @media (prefers-color-scheme: light) {
+      :root {
+        --bg: #f8f9fb;
+        --surface: #ffffff;
+        --surface-alt: #f1f4f8;
+        --border: #d0d7de;
+        --text: #1f2328;
+        --text-muted: #4d5762;
+        --accent: #bc4c00;
+        --accent-soft: rgba(188, 76, 0, 0.09);
+        --code-bg: #eef1f5;
+        --good: #1a7f37;
+        --warn: #9a6700;
+        --bad: #cf222e;
+        --link: #0969da;
+        --focus: #0969da;
+      }
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      padding: 0;
+      background-color: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Oxygen, Ubuntu, sans-serif;
+      font-size: 16px;
+      line-height: 1.65;
+    }
+
+    a {
+      color: var(--link);
+      text-decoration: underline;
+    }
+
+    a:focus-visible,
+    summary:focus-visible {
+      outline: 3px solid var(--focus);
+      outline-offset: 3px;
+      border-radius: 4px;
+    }
+
+    .skip-link {
+      position: absolute;
+      left: -9999px;
+      top: 0;
+      background: var(--accent);
+      color: #ffffff;
+      padding: 0.6rem 1rem;
+      font-weight: 600;
+      z-index: 1000;
+    }
+
+    .skip-link:focus {
+      left: 1rem;
+      top: 1rem;
+    }
+
+    header.doc-header {
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      padding: 2.25rem 1.5rem;
+    }
+
+    .container {
+      max-width: 1120px;
+      margin: 0 auto;
+    }
+
+    h1 {
+      margin: 0 0 0.5rem 0;
+      font-size: 2rem;
+      line-height: 1.25;
+    }
+
+    .subtitle {
+      margin: 0 0 1.25rem 0;
+      color: var(--text-muted);
+      font-size: 1.05rem;
+    }
+
+    .meta-badges {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.6rem;
+      list-style: none;
+      padding: 0;
+      margin: 0;
+    }
+
+    .meta-badges li {
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 0.3rem 0.7rem;
+      font-size: 0.88rem;
+      color: var(--text-muted);
+    }
+
+    .meta-badges li strong {
+      color: var(--text);
+    }
+
+    nav.toc {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 1.25rem 1.5rem;
+      margin: 1.75rem 0;
+    }
+
+    nav.toc h2 {
+      margin-top: 0;
+      font-size: 1.15rem;
+      border: none;
+      padding: 0;
+    }
+
+    nav.toc ol {
+      margin: 0.5rem 0 0 0;
+      padding-left: 1.4rem;
+      columns: 2;
+      column-gap: 2rem;
+    }
+
+    @media (max-width: 760px) {
+      nav.toc ol {
+        columns: 1;
+      }
+    }
+
+    nav.toc li {
+      margin-bottom: 0.35rem;
+    }
+
+    main {
+      padding: 0 1.5rem 3.5rem 1.5rem;
+    }
+
+    section.doc-section {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 1.75rem;
+      margin-bottom: 1.75rem;
+    }
+
+    h2 {
+      margin-top: 0;
+      font-size: 1.5rem;
+      border-bottom: 2px solid var(--border);
+      padding-bottom: 0.5rem;
+    }
+
+    h3 {
+      margin-top: 1.6rem;
+      margin-bottom: 0.6rem;
+      font-size: 1.2rem;
+      color: var(--text);
+    }
+
+    h4 {
+      margin-top: 1.2rem;
+      margin-bottom: 0.4rem;
+      font-size: 1.02rem;
+    }
+
+    code, pre, kbd {
+      font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+    }
+
+    code {
+      background: var(--code-bg);
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      padding: 0.12rem 0.36rem;
+      font-size: 0.9em;
+    }
+
+    pre {
+      background: var(--code-bg);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 1rem 1.15rem;
+      overflow-x: auto;
+      font-size: 0.88rem;
+      line-height: 1.5;
+    }
+
+    pre code {
+      background: none;
+      border: none;
+      padding: 0;
+    }
+
+    kbd {
+      display: inline-block;
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+      border-bottom-width: 2px;
+      border-radius: 4px;
+      padding: 0.08rem 0.42rem;
+      font-size: 0.86em;
+      font-weight: 600;
+    }
+
+    .callout {
+      background: var(--accent-soft);
+      border-left: 4px solid var(--accent);
+      border-radius: 4px;
+      padding: 0.95rem 1.15rem;
+      margin: 1.1rem 0;
+    }
+
+    .callout strong {
+      display: block;
+      margin-bottom: 0.25rem;
+    }
+
+    .table-wrap {
+      overflow-x: auto;
+      margin: 1rem 0;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.93rem;
+    }
+
+    caption {
+      text-align: left;
+      font-weight: 600;
+      margin-bottom: 0.5rem;
+      color: var(--text-muted);
+    }
+
+    th, td {
+      border: 1px solid var(--border);
+      padding: 0.65rem 0.8rem;
+      text-align: left;
+      vertical-align: top;
+    }
+
+    th {
+      background: var(--surface-alt);
+      font-weight: 600;
+    }
+
+    .tag-good { color: var(--good); font-weight: 600; }
+    .tag-warn { color: var(--warn); font-weight: 600; }
+    .tag-bad  { color: var(--bad);  font-weight: 600; }
+
+    .approach-card {
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 1.2rem 1.35rem;
+      margin: 1.2rem 0;
+    }
+
+    .approach-card h3 {
+      margin-top: 0;
+    }
+
+    dl.spec-grid {
+      display: grid;
+      grid-template-columns: minmax(190px, 240px) 1fr;
+      gap: 0.55rem 1rem;
+      margin: 0.8rem 0 0 0;
+    }
+
+    @media (max-width: 700px) {
+      dl.spec-grid {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    dl.spec-grid dt {
+      font-weight: 600;
+      color: var(--text);
+    }
+
+    dl.spec-grid dd {
+      margin: 0;
+      color: var(--text-muted);
+    }
+
+    footer {
+      border-top: 1px solid var(--border);
+      padding: 1.5rem;
+      text-align: center;
+      color: var(--text-muted);
+      font-size: 0.9rem;
+    }
+  </style>
+</head>
+<body>
+  <a class="skip-link" href="#main-content">Skip to main content</a>
+
+  <header class="doc-header">
+    <div class="container">
+      <h1>PitchNet – Accessibility UI Research &amp; Architectural Plan</h1>
+      <p class="subtitle">
+        Technical Investigation for Additive Screen Reader (NVDA / Windows UIA) and Keyboard-Only Piano-Roll Accessibility
+      </p>
+      <ul class="meta-badges" aria-label="Document metadata">
+        <li><strong>Application Version:</strong> PitchNet 1.0.2</li>
+        <li><strong>JUCE Framework:</strong> JUCE 9.0.4 (<code>SessionLoops/JUCE</code> @ <code>04166a1</code>)</li>
+        <li><strong>Primary Target AT:</strong> NVDA on Windows (Microsoft UI Automation)</li>
+        <li><strong>Scope Boundary:</strong> UI Layer Only (Zero Visual Change, Zero DSP Modification)</li>
+      </ul>
+    </div>
+  </header>
+
+  <main id="main-content" class="container">
+    <div class="callout" role="note" aria-label="Scope and non-interference guarantee">
+      <strong>Strict Scope &amp; Non-Interference Guarantee</strong>
+      All findings and architectural proposals in this document operate exclusively within the UI layer (<code>Source/UI/</code> and <code>Source/Plugin/PluginEditor.*</code>). Zero modifications are proposed for DSP algorithms, pitch detectors (SwiftF0, FCPE, RMVPE), GAME segmentation, PC-NSF-HiFiGAN vocoder, PSOLA synthesis, polyphonic separation/rendering, or audio buffers. The visual layout, pixel rendering, and mouse/keyboard workflows used by sighted engineers remain 100% unchanged.
+    </div>
+
+    <nav class="toc" aria-labelledby="toc-heading">
+      <h2 id="toc-heading">Contents</h2>
+      <ol>
+        <li><a href="#sec-1">Current UI Architecture and JUCE Version</a></li>
+        <li><a href="#sec-2">Existing Accessibility Implementation</a></li>
+        <li><a href="#sec-3">Current Accessibility Limitations</a></li>
+        <li><a href="#sec-4">Proposed Accessibility Approaches</a></li>
+        <li><a href="#sec-5">Advantages and Disadvantages of Each Approach</a></li>
+        <li><a href="#sec-6">Recommended Architecture</a></li>
+        <li><a href="#sec-7">Proposed Keyboard Interaction and Navigation Design</a></li>
+        <li><a href="#sec-8">NVDA and Screen Reader Compatibility Considerations</a></li>
+        <li><a href="#sec-9">Potential Technical Challenges and Risks</a></li>
+        <li><a href="#sec-10">Implementation Roadmap</a></li>
+      </ol>
+    </nav>
+
+    <!-- =================================================================== -->
+    <!-- SECTION 1 -->
+    <!-- =================================================================== -->
+    <section id="sec-1" class="doc-section" aria-labelledby="h-sec-1">
+      <h2 id="h-sec-1">1. Current UI Architecture and JUCE Version</h2>
+
+      <h3>1.1 JUCE Version Identification</h3>
+      <p>
+        PitchNet (<code>CMakeLists.txt</code> version <code>1.0.2</code>) links the JUCE framework from the Git submodule <code>third_party/JUCE</code> (<code>https://github.com/SessionLoops/JUCE.git</code>) pinned at commit <code>04166a1c78522c2385f545edef773b816822d17d</code>. Git submodule history confirms the base framework version is <strong>JUCE 9.0.4</strong>:
+      </p>
+      <ul>
+        <li><code>90c1d51</code> – <em>"Update JUCE to 9.0.4 and adapt SVG rendering"</em> (adopting JUCE 9 APIs such as <code>juce::Drawable::createFromSVGString</code> in <code>Source/Utils/UI/SvgUtils.cpp</code> and <code>juce::FontOptions</code> in <code>Source/UI/MainComponent.cpp</code> and <code>Source/UI/PianoRollComponent.cpp</code>).</li>
+        <li><code>34cbec5</code> &amp; <code>04166a1</code> – Two downstream plugin-wrapper patches on top of JUCE 9.0.4 (VST3 ARA bus activation and AAX non-ARA fallback in pre-2024.6 Pro Tools), plus a VST3 <code>IPlugView::onKeyDown</code> host key-forwarding integration referenced in <code>Source/Plugin/PluginEditor.cpp:289</code>.</li>
+      </ul>
+      <p>
+        Targets built from <code>CMakeLists.txt</code> include both a standalone GUI application (<code>PitchNet</code>) and plugin targets (<code>PitchNetPlugin</code>: VST3, AU, and optional AAX, with Celemony ARA SDK support and <code>EDITOR_WANTS_KEYBOARD_FOCUS TRUE</code> at <code>CMakeLists.txt:332</code>). All UI code is compiled into the static library target <code>pitchnet_ui</code> (<code>Source/UI/**</code> and <code>Source/Utils/UI/**</code>).
+      </p>
+
+      <h3>1.2 UI Component Hierarchy</h3>
+      <p>
+        Both standalone and plugin modes instantiate <code>MainComponent</code> (implementing <code>IMainView</code> via <code>MainViewFactory</code>):
+      </p>
+      <pre><code>Standalone Window (MainWindow / CustomTitleBar in Source/Main.cpp)
+  OR Plugin Editor (PitchNetAudioProcessorEditor in Source/Plugin/PluginEditor.h)
+  └── MainComponent (juce::Component, ApplicationCommandTarget, KeyListener)
+        ├── juce::MenuBarComponent (standalone Windows/Linux menu bar via MenuHandler)
+        ├── ToolbarComponent (transport, vocal edit tools OR polyphonic selection bar, scale, macros, panels)
+        │     ├── Transport: recordButton, stopButton, playButton, loopButton, followButton, timeLabel
+        │     ├── Vocal tools: selectModeButton, splitModeButton, pitchDrawingModeButton, timingModeButton
+        │     ├── Polyphonic centre: PolyphonicSelectionBar (noteBox, centBox, levelBox) OR NoteAssignmentSlider
+        │     └── Right actions: scaleSelectionButton, quantizeButton / noteAssignButton, auditionButton,
+        │                        undoButton, redoButton, trackViewButton, parametersButton, helpButton, zoomSlider
+        ├── WorkspaceComponent (3-column animated card layout)
+        │     ├── leftPanelContainer ──► TrackListPanel (ARA multi-track selector &amp; track pin toggles)
+        │     ├── mainCard ───────────► PianoRollWorkspaceView
+        │     │                           ├── pianoCard ──► PianoRollComponent (monolithic custom-drawn canvas)
+        │     │                           ├── overviewCard ──► OverviewPanel (minimap waveform/note navigator)
+        │     │                           └── Floating overlays: zoomXSlider, zoomYSlider, blobHeightSlider,
+        │     │                                                  autoZoomButton, overviewToggleButton
+        │     └── panelContainer ─────► ParameterPanel (Pitch, Time, Rendering/Analysis, MIDI, Language, UI cards)
+        ├── AnalysisBackdrop &amp; AnalysisProgressPopup (modal progress overlay during neural inference)
+        └── SettingsOverlay ──────────► SettingsComponent (General &amp; Audio device configuration modal)</code></pre>
+
+      <h3>1.3 Piano-Roll Implementation Architecture</h3>
+      <p>
+        <code>PianoRollComponent</code> (<code>Source/UI/PianoRollComponent.h/.cpp</code>, 5,591 lines) is implemented as a <strong>single monolithic custom-painted <code>juce::Component</code></strong> rather than a hierarchy of child note widgets. Its internal architecture separates coordinate math, rendering passes, and pointer state machines:
+      </p>
+      <ul>
+        <li><strong>Coordinate Mapping (<code>CoordinateMapper</code>, <code>Source/UI/PianoRoll/CoordinateMapper.h</code>):</strong> Converts between musical space (MIDI notes <code>24..96</code> [C1–C7], project/host timeline seconds, analysis frames at <code>SAMPLE_RATE = 44100</code>, <code>HOP_SIZE = 512</code> &approx; <code>11.61 ms/frame</code>) and scrolled pixel coordinates (<code>pixelsPerSecond</code>, <code>pixelsPerSemitone</code>, <code>scrollX</code>, <code>scrollY</code>, 30 px left piano-key gutter, 34 px ruler header + optional 20 px chord lane).</li>
+        <li><strong>Stateless Renderers:</strong> <code>GridRenderer</code>, <code>TimelineRenderer</code>, <code>PianoKeysRenderer</code>, <code>WaveformBackgroundRenderer</code>, <code>NoteRenderer</code>, <code>PitchCurveRenderer</code>, <code>BreathSibilanceRenderer</code>, and <code>ChordLane</code> draw directly onto <code>juce::Graphics</code> inside <code>PianoRollComponent::paint()</code>.</li>
+        <li><strong>Pointer State Machine (<code>InteractionHandler</code> subclasses in <code>Source/UI/PianoRoll/States/</code>):</strong>
+          <ul>
+            <li><code>SelectHandler</code> (<code>EditMode::Select</code>, tool <code>1</code>): Note click/box selection, single/multi-note vertical pitch dragging (via <code>PitchEditor</code>), per-note handle dragging (via <code>PitchToolHandles</code> + <code>PitchToolController</code>), double-click pitch snap, and right-click context/restore menus.</li>
+            <li><code>SplitHandler</code> (<code>EditMode::Split</code>, tool <code>2</code>): Delegates to <code>NoteSplitter</code> to split a note at a frame or merge two adjacent segments originating from the same source note.</li>
+            <li><code>PitchDrawingHandler</code> (<code>EditMode::PitchDrawing</code>, tool <code>3</code>): Freehand F0 curve drawing with Apply/Cancel confirmation via <code>PitchDrawingConfirmationPanel</code>.</li>
+            <li><code>TimingHandler</code> (<code>EditMode::Timing</code>, tool <code>4</code>): Builds vertical boundary lines between notes/rests and drags single or marquee-selected note boundaries while enforcing source-region and consonant-lead constraints.</li>
+            <li><code>LoopDragHandler</code>: Edits loop/cycle start and end markers in the ruler gutter.</li>
+          </ul>
+        </li>
+        <li><strong>Child <code>juce::Component</code>s inside <code>PianoRollComponent</code>:</strong> Only two scrollbars, two hover-only icon buttons (<code>previewButton</code> for Context Audition and <code>resetButton</code> for Restore Original, shown only when <code>hoveredNote != nullptr</code>), <code>pitchDrawingConfirmationPanel</code>, and an on-demand <code>chordEditor</code> (<code>juce::TextEditor</code>).</li>
+      </ul>
+
+      <h3>1.4 Representation of Notes, Positions, Durations, and Pitch Values</h3>
+      <p>PitchNet supports three distinct musical object types on the piano-roll canvas, all stored in <code>Project</code> (<code>Source/Models/Project.h</code>):</p>
+      <div class="table-wrap">
+        <table>
+          <caption>Table 1: Data representation of musical elements rendered in PianoRollComponent</caption>
+          <thead>
+            <tr>
+              <th scope="col">Element Type</th>
+              <th scope="col">Model Class / Storage</th>
+              <th scope="col">Timing &amp; Duration Representation</th>
+              <th scope="col">Pitch &amp; Expression Properties</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>Vocal Note</strong></td>
+              <td><code>Note</code> in <code>std::vector&lt;Note&gt; Project::notes</code> (<code>Source/Models/Note.h</code>); rests flagged via <code>isRest()</code></td>
+              <td>
+                Immutable source frames <code>srcStartFrame..srcEndFrame</code>; editable output timeline frames <code>startFrame..endFrame</code> (<code>1 frame = 512 / 44100 s &approx; 11.61 ms</code>); transient float preview frames during drag.
+              </td>
+              <td>
+                <code>midiNote</code> (float base MIDI), <code>pitchOffset</code>, <code>adjustedMidiNote = midiNote + pitchOffset</code>, <code>originalMidiNote</code>, per-frame <code>deltaPitch</code> / <code>originalDeltaPitch</code> / <code>bakedDeltaPitch</code>, <code>pitchDrift</code> (<code>-10..10</code>), <code>vibrato</code> (<code>-10..10</code>), <code>tiltLeft</code> / <code>tiltRight</code> (st), <code>smoothLeftFrames</code> / <code>smoothRightFrames</code> (<code>5..50</code>), <code>formantShift</code> (<code>-12..+12 st</code>), <code>volumeDb</code> (<code>-60..+24 dB</code>), <code>sibilantBalance</code> (<code>-1..+1</code>), <code>lyric</code>, <code>phoneme</code>, <code>selected</code>.
+              </td>
+            </tr>
+            <tr>
+              <td><strong>Breath Note</strong></td>
+              <td><code>breathnotes::Placement</code> computed from <code>AudioData::breathSibilance</code> &amp; <code>AudioData::breathGainDb</code> (<code>Source/Audio/BreathNotes.h</code>)</td>
+              <td>
+                Visual frame span <code>[left, right)</code> anchored to adjacent vocal note; stable key = first source frame.
+              </td>
+              <td>
+                Unpitched respiratory event drawn on anchor note's row; per-source-frame gain stored in <code>AudioData::breathGainDb</code> (dB).
+              </td>
+            </tr>
+            <tr>
+              <td><strong>Polyphonic Note &amp; Candidate</strong></td>
+              <td><code>polyphonic::Note</code> in immutable <code>PolyphonicTake::analysis-&gt;notes</code> + sparse diff map <code>Project::PolyphonicEdits</code> (<code>std::map&lt;int, polyphonic::NoteEdit&gt;</code>) managed by <code>PolyphonicNoteLayer</code></td>
+              <td>
+                Analysis frame span + <code>NoteEdit</code> timing shift (<code>offset</code> seconds) and start/end time stretch; pasted copies keyed from <code>kFirstCopyKey</code> downward.
+              </td>
+              <td>
+                Median MIDI pitch + <code>NoteEdit</code> pitch shift (semitones/cents), gain (<code>dB</code>), mute/deleted flag, and active vs. candidate probability threshold in Note Assignment Mode; accompanied by <code>ChordLane</code> spans.
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <p>
+        Crucially, every edit in the UI layer commits through <code>PitchUndoManager</code> (<code>MultiNoteMidiNudgeAction</code>, <code>PitchToolAction</code>, <code>AmplitudeAction</code>, <code>gainedit::noteGains</code>, <code>TimingAction</code>, <code>PolyphonicEditAction</code>, <code>PolyphonicAssignmentAction</code>) and notifies the audio backend exclusively via existing UI callbacks (<code>onPitchEdited</code>, <code>onPitchEditFinished</code>, <code>onAmplitudeEdited</code>, <code>onHistoryActionApplied</code>).
+      </p>
+    </section>
+
+    <!-- =================================================================== -->
+    <!-- SECTION 2 -->
+    <!-- =================================================================== -->
+    <section id="sec-2" class="doc-section" aria-labelledby="h-sec-2">
+      <h2 id="h-sec-2">2. Existing Accessibility Implementation</h2>
+
+      <h3>2.1 Default JUCE Widget Accessibility</h3>
+      <p>
+        PitchNet does <strong>not</strong> define any custom <code>juce::AccessibilityHandler</code> subclasses anywhere in <code>Source/</code> (zero occurrences of <code>createAccessibilityHandler</code>, <code>AccessibilityHandler</code>, <code>AccessibilityRole</code>, or <code>postAnnouncement</code>). All current screen reader exposure comes from JUCE 9.0.4's built-in widget handlers in <code>juce_gui_basics</code>:
+      </p>
+      <ul>
+        <li><strong>Accessible out of the box:</strong> Text-bearing buttons and toggles in <code>ParameterPanel</code> (<code>chromaticToggle</code>, <code>scaleToggle</code>, <code>vocoderEngineToggle</code>, <code>psolaEngineToggle</code>, <code>harmonicDetectorToggle</code>, <code>guidedDetectorToggle</code>, <code>snapToSemitonesToggle</code>, <code>beatsTimelineToggle</code>, <code>timeTimelineToggle</code>, <code>timelineDragSnapToggle</code>, <code>showBreathsAndSibilanceToggle</code>, <code>showChordTrackToggle</code>, <code>languageSelectorButton</code>, <code>analysisModeButton</code>), <code>ScaleSelectionControl</code> (reads current scale text, e.g., <em>"C Major"</em>), <code>MenuBarComponent</code>, <code>PopupMenu</code> items, and <code>ComboBox</code>/<code>ToggleButton</code> widgets inside <code>SettingsComponent</code>.</li>
+        <li><strong>Explicit <code>Component::setTitle()</code> calls:</strong> Present in only <strong>two</strong> places across the entire codebase:
+          <ul>
+            <li><code>ParameterPanel.cpp:1047</code> – <code>doubleClickSnapBox.setTitle(doubleClickSnapText);</code></li>
+            <li><code>TrackListPanel.cpp:36</code> – <code>useDawColourToggle.setTitle(TR("panel.use_daw_track_color"));</code></li>
+          </ul>
+        </li>
+        <li><strong><code>SliderBox</code> help text:</strong> <code>SliderBox</code> (<code>Source/UI/Sliders.cpp:69</code>) calls <code>setHelpText(helpText)</code> (e.g., <code>"Pitch Reference"</code>, <code>"Tempo"</code>, <code>"Note"</code>, <code>"Cent"</code>, <code>"Level"</code>), and <code>ParameterPanel.cpp</code> calls <code>setName(...)</code> on sliders. In JUCE's UIA bridge, <code>setHelpText()</code> maps to <code>UIA_HelpTextPropertyId</code> while <code>setName()</code> is internal unless mapped to <code>setTitle()</code>; standard sliders at least expose <code>UIA_ValuePattern</code> via <code>SliderAccessibilityHandler</code>.</li>
+      </ul>
+
+      <h3>2.2 Existing Keyboard Focus and Shortcut Infrastructure</h3>
+      <ul>
+        <li><strong>Plugin Host Focus Acquisition:</strong> <code>PitchNetAudioProcessorEditor</code> (<code>Source/Plugin/PluginEditor.cpp:292-298, 1735-1751</code>) sets <code>setWantsKeyboardFocus(true)</code> and asynchronously grabs native peer focus so VST3/AU/AAX host-forwarded keystrokes reach <code>MainComponent</code>.</li>
+        <li><strong>Global Command Shortcuts (<code>MainComponent</code> + <code>ApplicationCommandManager</code>, <code>Source/UI/MainComponent.cpp:5195-5383</code>):</strong>
+          <ul>
+            <li>File/App: <kbd>Ctrl+O</kbd> Open, <kbd>Ctrl+S</kbd> Save, <kbd>Ctrl+Shift+S</kbd> Save As, <kbd>Ctrl+E</kbd> Export Audio, <kbd>Ctrl+,</kbd> Settings, <kbd>Ctrl+Q</kbd> Quit (standalone).</li>
+            <li>Edit: <kbd>Ctrl+Z</kbd> Undo, <kbd>Ctrl+Y</kbd> Redo, <kbd>Ctrl+A</kbd> Select All, <kbd>Ctrl+X</kbd>/<kbd>C</kbd>/<kbd>V</kbd> Cut/Copy/Paste (polyphonic takes).</li>
+            <li>Transport: <kbd>Space</kbd> Play/Pause (standalone; intentionally unbound on Windows/macOS plugin mode at line 5321 so DAW hosts receive <kbd>Space</kbd>), <kbd>Esc</kbd> Stop, <kbd>Home</kbd> Go to Start, <kbd>End</kbd> Go to End.</li>
+            <li>Tools &amp; View: <kbd>1</kbd> Main Tool, <kbd>2</kbd> Note Separation, <kbd>3</kbd> Pitch Drawing, <kbd>4</kbd> Timing Tool, <kbd>Ctrl+Shift+D</kbd> Show Delta Pitch, <kbd>Ctrl+Shift+B</kbd> Show Base Pitch.</li>
+          </ul>
+        </li>
+        <li><strong>Canvas Key Handling (<code>PianoRollComponent::keyPressed</code>, <code>Source/UI/PianoRollComponent.cpp:3885-3914</code>):</strong>
+          <ul>
+            <li>Vocal mode: <kbd>Up</kbd> / <kbd>Down</kbd> nudges <em>already-selected</em> vocal notes by &plusmn;1 semitone; <kbd>Shift+Up</kbd> / <kbd>Shift+Down</kbd> nudges by &plusmn;12 semitones (via <code>nudgeSelectedNotesBySemitones()</code>).</li>
+            <li>Polyphonic mode: <kbd>Delete</kbd> / <kbd>Backspace</kbd> toggles mute on selected polyphonic notes (and deactivates notes in Note Assignment Mode); <kbd>Up</kbd> / <kbd>Down</kbd> is not wired for polyphonic notes.</li>
+          </ul>
+        </li>
+      </ul>
+    </section>
+
+    <!-- =================================================================== -->
+    <!-- SECTION 3 -->
+    <!-- =================================================================== -->
+    <section id="sec-3" class="doc-section" aria-labelledby="h-sec-3">
+      <h2 id="h-sec-3">3. Current Accessibility Limitations</h2>
+
+      <h3>3.1 Core Piano-Roll Blockers</h3>
+      <ol>
+        <li>
+          <strong>Zero Screen Reader Visibility into Piano-Roll Content:</strong>
+          <code>PianoRollComponent</code> has no custom <code>AccessibilityHandler</code>, no accessible title/role, and zero child components representing notes, breath events, timing boundaries, handles, or chords. To NVDA, the entire editing workspace is an unnamed, opaque custom control.
+        </li>
+        <li>
+          <strong>Inability to Navigate Notes or Timeline by Keyboard:</strong>
+          There are no keybindings to move focus to the next/previous note, jump to a bar or beat, step the playhead by grid division, or query what notes exist at the playhead. Only <kbd>Home</kbd> (0.0 s) and <kbd>End</kbd> (end of take) exist.
+        </li>
+        <li>
+          <strong>Inability to Select Individual Notes or Ranges:</strong>
+          Aside from <kbd>Ctrl+A</kbd> (Select All), note selection requires mouse hit-testing (<code>SelectHandler::mouseDown</code> / <code>BoxSelector</code>). Because blind users cannot select a single note without a mouse, even the existing <kbd>Up</kbd>/<kbd>Down</kbd> semitone nudge can only transpose the entire song at once via <kbd>Ctrl+A</kbd>.
+        </li>
+        <li>
+          <strong>Inaccessible Pitch Fine-Tuning, Handles, and Snap Operations:</strong>
+          <ul>
+            <li>Fine pitch adjustment (cents) requires dragging the <code>FinePitch</code> handle with the mouse.</li>
+            <li>Per-note expression parameters—<code>PitchDrift</code>, <code>Vibrato</code> (Pitch Modulation), <code>FormantShift</code>, <code>Amplitude</code> (dB), <code>SibilantBalance</code>, <code>TiltLeft</code>/<code>TiltRight</code> (Slopes), and <code>SmoothLeft</code>/<code>SmoothRight</code>—are exclusively exposed through mouse-drawn <code>PitchToolHandles</code> (which only appear when hovering or selecting notes visually).</li>
+            <li>Double-click pitch snap (to Pitch Center, Scale, or MIDI Reference) and per-note Restore Original / Context Audition (hover-only <code>previewButton</code> and <code>resetButton</code>) cannot be triggered from the keyboard.</li>
+            <li>In Polyphonic takes, <kbd>Up</kbd>/<kbd>Down</kbd> arrow keys return <code>false</code> at <code>PianoRollComponent.cpp:3904</code>, so keyboard pitch nudging does not work at all.</li>
+          </ul>
+        </li>
+        <li>
+          <strong>Inaccessible Note Boundaries, Timing, Duration, and Split/Merge:</strong>
+          <ul>
+            <li>Vocal note boundary and duration editing in <code>TimingHandler</code> requires clicking within 6 px of a rendered boundary line and dragging horizontally.</li>
+            <li>Polyphonic note time-shifting and edge-stretching in <code>PolyphonicNoteLayer</code> require mouse dragging on note bodies or 8 px edges.</li>
+            <li>Splitting and merging notes in <code>NoteSplitter</code> require clicking exact pixel coordinates on a note or split seam.</li>
+          </ul>
+        </li>
+        <li>
+          <strong>Zero Spoken Feedback on Musical State or Edits:</strong>
+          Even when <kbd>Ctrl+A</kbd> + <kbd>Up</kbd>, <kbd>Ctrl+Z</kbd>, tool switches (<kbd>1</kbd>–<kbd>4</kbd>), or transport actions occur, NVDA receives no announcement of note pitch, cents deviation, bar/beat position, duration, lyric, or undo action name.
+        </li>
+      </ol>
+
+      <h3>3.2 Secondary Widget Accessibility Gaps Outside the Canvas</h3>
+      <div class="table-wrap">
+        <table>
+          <caption>Table 2: Secondary UI components with missing or incomplete UIA metadata</caption>
+          <thead>
+            <tr>
+              <th scope="col">Component</th>
+              <th scope="col">File Reference</th>
+              <th scope="col">Current Screen Reader Issue</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>18 Icon-Only Toolbar Buttons</td>
+              <td><code>Source/UI/ToolbarComponent.cpp:22-43, 471-500</code></td>
+              <td>Sprite-strip <code>Button</code> / <code>ToggleButton</code> instances have empty <code>buttonText</code> (<code>""</code>) and call <code>setTooltip()</code> without <code>setTitle()</code>. JUCE's <code>ButtonAccessibilityHandler::getTitle()</code> returns empty string, so NVDA announces <em>"button"</em> or <em>"toggle button not pressed"</em> without naming the control unless HelpText reporting is manually queried.</td>
+            </tr>
+            <tr>
+              <td>Floating Canvas Controls</td>
+              <td><code>Source/UI/PianoRollWorkspaceView.cpp:77-140</code></td>
+              <td><code>zoomXSlider</code>, <code>zoomYSlider</code>, <code>blobHeightSlider</code>, <code>autoZoomButton</code>, and <code>overviewToggleButton</code> lack <code>setTitle()</code>; decorative <code>FloatingControlBackground</code> components are exposed to UIA as empty elements.</td>
+            </tr>
+            <tr>
+              <td><code>SliderBox</code> &amp; <code>ParameterPanel</code> Sliders</td>
+              <td><code>Source/UI/Sliders.cpp:67-70</code>, <code>ParameterPanel.cpp:1008-1039</code></td>
+              <td>Uses <code>setName()</code> or <code>setHelpText()</code> instead of <code>setTitle()</code>; adjacent visual <code>juce::Label</code>s are not linked to their target controls' UIA <code>Name</code> property.</td>
+            </tr>
+            <tr>
+              <td><code>TrackListPanel</code> Rows (ARA)</td>
+              <td><code>Source/UI/TrackListPanel.cpp</code></td>
+              <td>ARA track rows are custom-painted rectangles hit-tested in <code>mouseUp()</code>; only <code>pinButtons</code> (unlabeled) and <code>useDawColourToggle</code> are child components, preventing keyboard track switching.</td>
+            </tr>
+            <tr>
+              <td><code>NoteAssignmentSlider</code></td>
+              <td><code>Source/UI/Components/NoteAssignmentSlider.h</code></td>
+              <td>Dual-thumb custom-painted probability control (note ball + candidate bracket) has no <code>AccessibilityHandler</code> or keyboard handling.</td>
+            </tr>
+            <tr>
+              <td><code>CustomTitleBar</code> Window Buttons</td>
+              <td><code>Source/UI/CustomTitleBar.cpp:33-37</code></td>
+              <td>Standalone <code>WindowButton</code> (Minimize, Maximize, Close) passes <code>""</code> to <code>juce::Button</code> without <code>setTitle()</code>, and <code>CustomTitleBar::setTitle</code> shadows <code>juce::Component::setTitle</code>.</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- =================================================================== -->
+    <!-- SECTION 4 -->
+    <!-- =================================================================== -->
+    <section id="sec-4" class="doc-section" aria-labelledby="h-sec-4">
+      <h2 id="h-sec-4">4. Proposed Accessibility Approaches</h2>
+      <p>
+        A foundational constraint of JUCE 9.0.4's accessibility module (<code>juce_gui_basics/accessibility/</code>) shapes every viable design: <strong><code>juce::AccessibilityHandler</code> requires a concrete <code>juce::Component&amp;</code> reference in its constructor, and <code>AccessibilityHandler::getChildren()</code> is non-virtual</strong>, deriving the Windows UI Automation (<code>IRawElementProviderFragment</code>) tree strictly from the <code>Component</code> child hierarchy. With that architectural reality established, four distinct approaches were evaluated.
+      </p>
+
+      <!-- Approach A -->
+      <div class="approach-card">
+        <h3>Approach A: Full Virtualized Proxy Component Tree (Per-Note &amp; Per-Handle <code>Component</code> Hierarchy)</h3>
+        <dl class="spec-grid">
+          <dt>How It Works</dt>
+          <dd>
+            Attach a transparent, mouse-passthrough container component (<code>PianoRollAccessibilityTreeOverlay</code>) over <code>PianoRollComponent</code> that dynamically instantiates one invisible child <code>NoteProxyComponent</code> per note in <code>Project</code> (and child handle proxies for the selected note's <code>PitchToolHandles</code> and <code>TimingHandler</code> boundaries). Each proxy overrides <code>paint()</code> as a no-op, sets <code>setInterceptsMouseClicks(false, false)</code>, and updates its screen rectangle via <code>CoordinateMapper</code> on scroll, zoom, and edit events so UIA exposes a full spatial tree of notes.
+          </dd>
+          <dt>JUCE APIs Involved</dt>
+          <dd>
+            <code>Component::createAccessibilityHandler()</code>, <code>AccessibilityHandler</code>, <code>AccessibilityRole::list</code> / <code>listItem</code> / <code>slider</code>, <code>AccessibilityActions</code> (<code>press</code>, <code>toggle</code>, <code>showMenu</code>, <code>focus</code>), <code>AccessibilityValueInterface</code>, <code>Component::createFocusTraverser()</code>, <code>AccessibilityEvent::structureChanged</code>.
+          </dd>
+          <dt>Changes to Existing UI</dt>
+          <dd>Minimal hook on <code>PianoRollComponent</code> to attach the child overlay and forward scroll/zoom/model-change notifications.</dd>
+          <dt>Additive Layer?</dt>
+          <dd>Yes — implemented in separate overlay/proxy classes without altering existing renderers or mouse handlers.</dd>
+          <dt>Compatibility Limitations</dt>
+          <dd>
+            High risk of UIA cross-process marshaling lag in NVDA when a vocal or polyphonic take contains 500–2,500+ notes; off-screen notes clipped outside the viewport trigger <code>UIA_IsOffscreenPropertyId</code> quirks in NVDA Object Navigation; mutating <code>std::vector&lt;Note&gt;</code> on split/merge invalidates raw <code>Note*</code> pointers and forces expensive <code>structureChanged</code> broadcasts.
+          </dd>
+          <dt>Visual &amp; Plugin Impact</dt>
+          <dd>Zero pixel changes, but non-trivial message-thread overhead updating hundreds of <code>Component</code> bounds at 60 fps during sighted scroll/zoom gestures.</dd>
+        </dl>
+      </div>
+
+      <!-- Approach B -->
+      <div class="approach-card">
+        <h3>Approach B: Canvas-Level Keyboard Controller + Live Announcements Only (<code>KeyListener</code> + <code>postAnnouncement</code>)</h3>
+        <dl class="spec-grid">
+          <dt>How It Works</dt>
+          <dd>
+            Keep <code>PianoRollComponent</code> as a single leaf component with zero child proxy components. Attach an additive <code>PianoRollKeyboardAccessibilityController</code> (<code>juce::KeyListener</code>) that maintains an internal accessibility cursor (focused note index, timeline position, active editing property), executes edits via existing undo/model methods, and speaks every navigation and edit event exclusively via <code>juce::AccessibilityHandler::postAnnouncement()</code>.
+          </dd>
+          <dt>JUCE APIs Involved</dt>
+          <dd>
+            <code>juce::KeyListener</code>, <code>Component::createAccessibilityHandler()</code> (single handler on <code>PianoRollComponent</code>), <code>AccessibilityHandler::postAnnouncement(String, AnnouncementPriority)</code>.
+          </dd>
+          <dt>Changes to Existing UI</dt>
+          <dd>Virtually none — attaches a <code>KeyListener</code> and a single <code>createAccessibilityHandler()</code> override.</dd>
+          <dt>Additive Layer?</dt>
+          <dd>Yes — completely external to existing visual components.</dd>
+          <dt>Compatibility Limitations</dt>
+          <dd>
+            <strong>Critical NVDA pitfalls:</strong> (1) Without an interactive UIA role/value interface, NVDA may stay in Browse Mode and intercept arrow keys, <kbd>1</kbd>–<kbd>4</kbd>, and single-letter shortcuts; (2) <code>postAnnouncement</code> is fire-and-forget (<code>UIA_NotificationEventId</code>) — if speech is interrupted, NVDA's standard <em>"Report current focus"</em> (<kbd>NVDA+Tab</kbd>) cannot re-read the current note or value, and refreshable Braille displays receive only transient flash messages instead of persistent note/pitch state.
+          </dd>
+          <dt>Visual &amp; Plugin Impact</dt>
+          <dd>Zero visual impact and near-zero CPU/memory overhead.</dd>
+        </dl>
+      </div>
+
+      <!-- Approach C -->
+      <div class="approach-card">
+        <h3>Approach C: Screen-Reader-Only Virtual Inspector Strip (Discrete UIA Parameter Controls)</h3>
+        <dl class="spec-grid">
+          <dt>How It Works</dt>
+          <dd>
+            Add a non-visual (empty <code>paint()</code>, mouse-transparent) <code>AccessibleNoteInspectorComponent</code> child panel containing a fixed set of ~12 focusable virtual JUCE controls: a Note Selector control, Timeline Position control, Pitch Semitone slider, Fine Cents slider, Start Frame slider, End Frame slider, Duration slider, Formant slider, Gain slider, Vibrato slider, Drift slider, and Sibilant Balance slider — each backed by <code>AccessibilityRole::slider</code> and <code>AccessibilityValueInterface</code> bound to the currently selected note(s).
+          </dd>
+          <dt>JUCE APIs Involved</dt>
+          <dd>
+            <code>AccessibilityHandler</code>, <code>AccessibilityRole::group</code> / <code>slider</code> / <code>button</code>, <code>AccessibilityValueInterface</code>, <code>notifyAccessibilityEvent(AccessibilityEvent::valueChanged)</code>, <code>FocusTraverser</code>.
+          </dd>
+          <dt>Changes to Existing UI</dt>
+          <dd>None visually, though it alters <kbd>Tab</kbd> focus traversal unless gated behind a toggle or sub-scope.</dd>
+          <dt>Additive Layer?</dt>
+          <dd>Yes — self-contained invisible component strip bound to <code>MainComponent</code> / <code>PianoRollComponent</code> callbacks.</dd>
+          <dt>Compatibility Limitations</dt>
+          <dd>
+            (1) Adding 12 invisible tab-stops into the main window's <kbd>Tab</kbd> ring disrupts keyboard navigation for sighted users unless hidden behind a mode; (2) JUCE's Win32 UIA backend marks <code>0x0</code>-sized components off-screen unless non-empty bounds are assigned; (3) Tabbing back and forth across 12 separate slider controls to edit a vocal melody note-by-note is slow and fatiguing compared to direct two-axis piano-roll navigation.
+          </dd>
+          <dt>Visual &amp; Plugin Impact</dt>
+          <dd>Zero visual pixel changes; minor impact on <kbd>Tab</kbd> traversal order if not isolated.</dd>
+        </dl>
+      </div>
+
+      <!-- Approach D -->
+      <div class="approach-card">
+        <h3>Approach D (Hybrid): Active-Focus UIA Cursor Proxy + Mode-Aware Keyboard Controller + Widget Metadata Layer</h3>
+        <dl class="spec-grid">
+          <dt>How It Works</dt>
+          <dd>
+            Combines the constant-time performance and musical speed of Approach B with the stateful UIA/Braille compliance of Approaches A &amp; C:
+            <ol>
+              <li><strong>Single Dynamic UIA Focus Proxy (<code>PianoRollAccessibilityCursor</code>):</strong> One lightweight, invisible (no-op <code>paint()</code>, <code>setInterceptsMouseClicks(false, false)</code>) child <code>Component</code> inside <code>PianoRollComponent</code> whose bounds track only the <em>currently focused</em> note/event/playhead (clamped to valid viewport coordinates) and whose custom <code>AccessibilityHandler</code> implements <code>AccessibilityRole::slider</code> (or interactive custom value role) + <code>AccessibilityValueInterface</code> + <code>AccessibilityActions</code>. Its UIA <code>Name</code> dynamically reflects the focused note &amp; active property (e.g., <em>"Note 14 of 86, C#4, Bar 4 Beat 2 — Pitch"</em>) and its UIA <code>Value</code> reflects the live property value (e.g., <em>"C#4 (+14 ct), 380 ms"</em>).</li>
+              <li><strong>Mode-Aware Keyboard Controller (<code>PianoRollAccessibilityController</code>):</strong> Handles rapid keyboard navigation across notes, chords, breath notes, and timeline grid, cycles editing properties without trapping <kbd>Tab</kbd>, coalesces rapid nudges into clean <code>PitchUndoManager</code> transactions and debounced resynthesis triggers, and coordinates concise speech announcements.</li>
+              <li><strong>Non-Visual Widget Metadata Layer (<code>WidgetAccessibilityEnricher</code>):</strong> Populates localized <code>setTitle()</code> metadata on all existing unlabeled toolbar/panel buttons and sliders, plus lightweight row proxies for <code>TrackListPanel</code> and <code>NoteAssignmentSlider</code>.</li>
+            </ol>
+          </dd>
+          <dt>JUCE APIs Involved</dt>
+          <dd>
+            <code>Component::createAccessibilityHandler()</code>, <code>Component::setTitle()</code>, <code>Component::setDescription()</code>, <code>Component::setAccessible()</code>, <code>Component::createFocusTraverser()</code>, <code>AccessibilityHandler</code>, <code>AccessibilityRole</code>, <code>AccessibilityActions</code>, <code>AccessibilityValueInterface</code>, <code>notifyAccessibilityEvent(valueChanged | titleChanged)</code>, and <code>AccessibilityHandler::postAnnouncement()</code>.
+          </dd>
+          <dt>Changes to Existing UI</dt>
+          <dd>
+            Zero visual or behavioural changes. Requires only narrow, non-visual hooks (attaching the accessibility layer in <code>MainComponent</code> / <code>PianoRollComponent</code> and setting accessible titles in <code>refreshLocalisedText()</code>).
+          </dd>
+          <dt>Additive Layer?</dt>
+          <dd>Yes — lives cleanly in a dedicated <code>Source/UI/Accessibility/</code> module observing UI state and invoking existing public/friend UI editing operations.</dd>
+          <dt>Compatibility Limitations</dt>
+          <dd>
+            Requires careful sequencing between UIA <code>titleChanged</code>/<code>valueChanged</code> notifications and <code>postAnnouncement()</code> so NVDA does not double-speak when switching properties (solved by a centralized <code>SpeechAnnouncementCoordinator</code>).
+          </dd>
+          <dt>Visual &amp; Plugin Impact</dt>
+          <dd>Zero visual change, zero mouse-hit interference, <em>O(1)</em> component count regardless of project length, and 100% preservation of sighted user workflows.</dd>
+        </dl>
+      </div>
+    </section>
+
+    <!-- =================================================================== -->
+    <!-- SECTION 5 -->
+    <!-- =================================================================== -->
+    <section id="sec-5" class="doc-section" aria-labelledby="h-sec-5">
+      <h2 id="h-sec-5">5. Advantages and Disadvantages of Each Approach</h2>
+
+      <div class="table-wrap">
+        <table>
+          <caption>Table 3: Comparative evaluation of candidate accessibility architectures</caption>
+          <thead>
+            <tr>
+              <th scope="col">Evaluation Criterion</th>
+              <th scope="col">Approach A: Per-Note Proxy Tree</th>
+              <th scope="col">Approach B: KeyListener + Announcements Only</th>
+              <th scope="col">Approach C: Virtual Inspector Strip</th>
+              <th scope="col">Approach D: Hybrid Active-Focus Proxy + Controller</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>NVDA Focus Mode Auto-Activation</strong></td>
+              <td><span class="tag-warn">Partial</span> (List items may stay in Browse Mode unless interactive role used)</td>
+              <td><span class="tag-bad">Poor</span> (Generic canvas role leaves NVDA in Browse Mode eating arrows)</td>
+              <td><span class="tag-good">Excellent</span> (Native UIA sliders trigger Focus Mode)</td>
+              <td><span class="tag-good">Excellent</span> (Interactive ValueInterface role triggers Focus Mode automatically)</td>
+            </tr>
+            <tr>
+              <td><strong>NVDA "Read Current Focus" (<kbd>NVDA+Tab</kbd>) &amp; Braille Support</strong></td>
+              <td><span class="tag-good">Strong</span> (Live UIA Name/Bounds per note)</td>
+              <td><span class="tag-bad">Broken</span> (Static canvas name; transient announcements vanish)</td>
+              <td><span class="tag-good">Strong</span> (Live UIA Value per slider)</td>
+              <td><span class="tag-good">Excellent</span> (Live UIA Name + Value dynamically reflect active note &amp; property)</td>
+            </tr>
+            <tr>
+              <td><strong>Editing Workflow Speed (Melodyne-like Efficiency)</strong></td>
+              <td><span class="tag-warn">Slow</span> if relying on UIA tree traversal across 500+ siblings</td>
+              <td><span class="tag-good">Fast</span> (Direct arrow/shortcut navigation)</td>
+              <td><span class="tag-bad">Clunky</span> (Constant Tabbing between 12 virtual sliders)</td>
+              <td><span class="tag-good">Fastest</span> (Direct two-axis note/property arrows + instant hotkeys)</td>
+            </tr>
+            <tr>
+              <td><strong>Performance on Large Polyphonic Takes (2,000+ Notes)</strong></td>
+              <td><span class="tag-bad">Poor</span> (Thousands of <code>Component</code>s &amp; COM UIA marshaling stalls)</td>
+              <td><span class="tag-good">O(1) Overhead</span></td>
+              <td><span class="tag-good">O(1) Overhead</span> (~12 components)</td>
+              <td><span class="tag-good">O(1) Overhead</span> (1 active proxy component)</td>
+            </tr>
+            <tr>
+              <td><strong>Safety Against <code>std::vector&lt;Note&gt;</code> Reallocation</strong></td>
+              <td><span class="tag-bad">Fragile</span> (Proxy pointers dangle on split/merge unless rebuilt)</td>
+              <td><span class="tag-good">Safe</span> (Resolves by index on each keypress)</td>
+              <td><span class="tag-good">Safe</span> (Queries selection dynamically)</td>
+              <td><span class="tag-good">Safe</span> (Resolves note index &amp; bounds lazily on query)</td>
+            </tr>
+            <tr>
+              <td><strong>Preservation of Sighted <kbd>Tab</kbd> &amp; Mouse Workflow</strong></td>
+              <td><span class="tag-warn">Risk</span> of extra focusable children in Tab chain</td>
+              <td><span class="tag-good">100% Preserved</span></td>
+              <td><span class="tag-bad">Adds ~12 Tab stops</span> unless modal/hidden</td>
+              <td><span class="tag-good">100% Preserved</span> (Single Piano Roll Tab stop, mouse-transparent)</td>
+            </tr>
+            <tr>
+              <td><strong>Zero Visual / Zero DSP Modification Compliance</strong></td>
+              <td><span class="tag-good">Compliant</span></td>
+              <td><span class="tag-good">Compliant</span></td>
+              <td><span class="tag-good">Compliant</span></td>
+              <td><span class="tag-good">Compliant</span></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- =================================================================== -->
+    <!-- SECTION 6 -->
+    <!-- =================================================================== -->
+    <section id="sec-6" class="doc-section" aria-labelledby="h-sec-6">
+      <h2>6. Selected &amp; Implemented Architecture (Approach B)</h2>
+
+      <p>
+        <strong>Selected for Implementation: Approach B (Canvas-Level Keyboard Controller + Live UIA Screen-Reader Announcements + Non-Visual Widget Titles).</strong>
+      </p>
+      <p>
+        Approach B provides maximum speed, zero extra child-component overhead on large vocal or polyphonic takes, and full single-letter + arrow-key control inside <code>PianoRollComponent</code> without altering any visual layout or DSP code. To overcome JUCE 9.0.4's Windows limitation where <code>AccessibilityHandler::postAnnouncement()</code> invokes SAPI5 (<code>ISpVoice</code>) instead of NVDA, our implementation dispatches native Windows UI Automation notifications (<code>UiaRaiseNotificationEvent</code> with <code>NotificationProcessing_ImportantMostRecent</code> via <code>UiaHostProviderFromHwnd</code>) directly to NVDA (including portable NVDA copies), while exposing a live <code>AccessibilityTextValueInterface</code> on <code>PianoRollComponent</code> so <kbd>NVDA+Tab</kbd> also reads the active note and property state.
+      </p>
+
+      <h3>6.1 Implemented Module Structure (UI Layer Only)</h3>
+      <pre><code>Source/UI/Accessibility/
+  ├── ScreenReaderAnnouncer.h/.cpp          // Native Windows UIA Notification bridge (UiaRaiseNotificationEvent)
+  │                                         // for NVDA speech + Braille, with JUCE postAnnouncement fallback
+  ├── MusicalSpeechFormatter.h/.cpp         // Formats MIDI-&gt;"D3 +1 cents" / "D3 -1 cents", Bar/Beat, ms, dB, %, st
+  └── PianoRollAccessibilityController.h/.cpp // Approach B KeyListener + single PianoRoll AccessibilityHandler +
+                                              // 280 ms EditCommitCoalescer bridging to existing Undo/UI APIs</code></pre>
+
+      <h3>6.2 Data &amp; Event Flow Without Touching DSP</h3>
+      <pre><code>[User Keypress in NVDA Focus Mode]
+        │
+        ▼
+[PianoRollAccessibilityController (KeyListener)]
+        ├── Navigation (Left/Right, [ / ], Home/End, G)
+        │     ├── Updates focused note selection &amp; viewport scroll (PianoRollComponent::setScrollX / centerOnPitchRange)
+        │     ├── Updates PianoRollAccessibilityCursor screen bounds via CoordinateMapper
+        │     └── Fires notifyAccessibilityEvent(titleChanged | valueChanged) ──► NVDA speaks &amp; updates Braille
+        │
+        └── Property Edit (Up/Down + Shift/Alt on Pitch, Start, End, Duration, Formant, Gain, Vibrato, Drift...)
+              ├── Applies live model preview (identical to SelectHandler / PitchToolController / TimingHandler drag)
+              ├── Triggers existing Live Audition if enabled (onNoteDragAudition / onPolyphonicDragAudition)
+              ├── Fires terse valueChanged / postAnnouncement ("C#4", "+15 ct", "-2.0 dB")
+              └── [EditCommitCoalescer (on key release / 300 ms idle)]
+                    ├── Pushes standard UndoableAction to PitchUndoManager
+                    └── Invokes existing UI callback (onPitchEditFinished / onAmplitudeEdited)
+                          └── Existing EditorController / IncrementalSynthesizer / PolyEngine runs UNCHANGED</code></pre>
+
+      <h3>6.3 How UIA State Is Exposed on <code>PianoRollAccessibilityCursor</code></h3>
+      <ul>
+        <li><strong>Visibility &amp; Mouse Transparency:</strong> <code>setVisible(true)</code>, empty <code>paint(Graphics&amp;)</code>, <code>setInterceptsMouseClicks(false, false)</code>, <code>setWantsKeyboardFocus(true)</code>, <code>setMouseClickGrabsKeyboardFocus(false)</code>. Sighted mouse clicks pass straight through to <code>PianoRollComponent</code> without ever Focusing the proxy unintentionally, whereas <kbd>Tab</kbd> or <kbd>F6</kbd> lands cleanly on the workspace proxy.</li>
+        <li><strong>Dynamic Bounds:</strong> Computes screen rectangle of the focused note/event via <code>CoordinateMapper::worldToScreenX/Y</code> intersected with <code>PianoRollComponent::getLocalBounds()</code> (clamped to minimum <code>4&times;4 px</code> inside the canvas so UIA never marks <code>IsOffscreen = true</code>). This even places NVDA's visual Focus Highlight rectangle (when enabled by low-vision users or sighted collaborators!) directly around the active note on the canvas without modifying <code>PianoRollComponent::paint()</code>!</li>
+        <li><strong>Role &amp; Interfaces:</strong> Uses <code>AccessibilityRole::slider</code> (or <code>listItem</code> paired with <code>AccessibilityValueInterface</code>) and <code>AccessibilityActions</code>:
+          <ul>
+            <li><code>getTitle()</code>: <code>"Piano Roll — Note 14 of 86 (C#4, lyric 'la') — Property: Pitch"</code></li>
+            <li><code>ValueInterface::getCurrentValueAsString()</code>: <code>"C#4 +14 cents, Bar 4 Beat 2.00, duration 380 ms"</code> (or the active property's formatted value when editing another property).</li>
+            <li><code>getHelp()</code>: <code>"Left and Right select notes. Comma and Period switch property. Up and Down adjust value. Press I for full note info."</code></li>
+            <li><code>AccessibilityActionType::press</code>: Triggers Context Audition (<code>triggerPreviewForNote</code>).</li>
+            <li><code>AccessibilityActionType::showMenu</code>: Opens the Restore Original / Context <code>PopupMenu</code> anchored to the note's screen bounds.</li>
+          </ul>
+        </li>
+      </ul>
+    </section>
+
+    <!-- =================================================================== -->
+    <!-- SECTION 7 -->
+    <!-- =================================================================== -->
+    <section id="sec-7" class="doc-section" aria-labelledby="h-sec-7">
+      <h2 id="h-sec-7">7. Proposed Keyboard Interaction and Navigation Design</h2>
+
+      <p>
+        The keyboard design satisfies three strict rules: (1) <strong>Zero conflicts</strong> with existing PitchNet shortcuts (<kbd>1</kbd>–<kbd>4</kbd>, <kbd>Space</kbd>, <kbd>Esc</kbd>, <kbd>Home</kbd>/<kbd>End</kbd>, <kbd>Ctrl+Z/Y/A/X/C/V/O/S/E/,</kbd>); (2) <strong>No <kbd>Tab</kbd> focus trap</strong> (WCAG 2.1 SC 2.1.2); and (3) <strong>Predictable two-axis model</strong> where horizontal keys navigate time/notes, comma/period select <em>what</em> property to edit, and vertical keys adjust that property at coarse, normal, or fine resolution.
+      </p>
+
+      <h3>7.1 Global Window &amp; Landmark Navigation</h3>
+      <div class="table-wrap">
+        <table>
+          <caption>Table 4: Global landmark and focus traversal commands</caption>
+          <thead>
+            <tr>
+              <th scope="col">Keybinding</th>
+              <th scope="col">Action</th>
+              <th scope="col">Spoken Feedback Example</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><kbd>F6</kbd> / <kbd>Shift+F6</kbd></td>
+              <td>Cycle keyboard focus across major UI landmarks: <strong>Toolbar</strong> &rarr; <strong>Tracks Panel</strong> (if visible in ARA) &rarr; <strong>Piano Roll Workspace</strong> &rarr; <strong>Parameters Panel</strong> (if open).</td>
+              <td><em>"Piano Roll Workspace, Vocal mode, 86 notes. Note 14 C#4 selected."</em></td>
+            </tr>
+            <tr>
+              <td><kbd>Tab</kbd> / <kbd>Shift+Tab</kbd></td>
+              <td>Standard linear control traversal. The entire Piano Roll acts as a single <kbd>Tab</kbd> stop (never trapping <kbd>Tab</kbd> across hundreds of notes).</td>
+              <td>Standard JUCE / UIA control name, role, and current state/value.</td>
+            </tr>
+            <tr>
+              <td><kbd>Ctrl+Shift+P</kbd></td>
+              <td>Toggle Parameters side panel open/closed (mirrors <code>parametersButton</code>).</td>
+              <td><em>"Parameters panel opened"</em> / <em>"Parameters panel closed"</em></td>
+            </tr>
+            <tr>
+              <td><kbd>Ctrl+Shift+T</kbd></td>
+              <td>Toggle ARA Tracks left panel open/closed (when in ARA mode).</td>
+              <td><em>"Tracks panel opened, 4 tracks"</em></td>
+            </tr>
+            <tr>
+              <td><kbd>F1</kbd> or <kbd>Ctrl+/</kbd></td>
+              <td>Open accessible Keyboard Shortcuts &amp; Screen Reader Quick Reference dialog.</td>
+              <td><em>"Keyboard Shortcuts dialog"</em></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>7.2 Timeline, Note Navigation, and Selection (Inside Piano Roll)</h3>
+      <div class="table-wrap">
+        <table>
+          <caption>Table 5: Note traversal, timeline navigation, and selection bindings</caption>
+          <thead>
+            <tr>
+              <th scope="col">Keybinding</th>
+              <th scope="col">Operation</th>
+              <th scope="col">Details &amp; Spoken Feedback</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><kbd>Left</kbd> / <kbd>Right</kbd></td>
+              <td>Select Previous / Next Note</td>
+              <td>Moves single selection chronologically (sorted by <code>startFrame</code>, then ascending MIDI for polyphonic chords), auto-scrolls viewport horizontally &amp; vertically, and speaks: <em>"C#4 +14 ct, Bar 4 Beat 2, 380 ms"</em> (plus lyric if present, or <em>"Muted"</em> in polyphonic). If Live Audition is on, plays short note preview.</td>
+            </tr>
+            <tr>
+              <td><kbd>Shift+Left</kbd> / <kbd>Shift+Right</kbd></td>
+              <td>Extend / Shrink Multi-Note Selection</td>
+              <td>Adds or removes adjacent note to/from contiguous selection. Speaks added note and count: <em>"Added D4, 3 notes selected (Bar 4 Beat 1 to Bar 4 Beat 4)"</em>.</td>
+            </tr>
+            <tr>
+              <td><kbd>Ctrl+Alt+Left</kbd> / <kbd>Ctrl+Alt+Right</kbd></td>
+              <td>Move Focus Cursor Without Changing Selection</td>
+              <td>Allows non-contiguous multi-selection when paired with <kbd>Ctrl+Space</kbd> (Toggle focused note selection).</td>
+            </tr>
+            <tr>
+              <td><kbd>Ctrl+Home</kbd> / <kbd>Ctrl+End</kbd></td>
+              <td>Select First / Last Note in Take</td>
+              <td>Preserves unmodified <kbd>Home</kbd> / <kbd>End</kbd> for Transport Go to Start / Go to End.</td>
+            </tr>
+            <tr>
+              <td><kbd>[</kbd> / <kbd>]</kbd> (or <kbd>PageUp</kbd> / <kbd>PageDown</kbd>)</td>
+              <td>Step Playhead Backward / Forward by Grid</td>
+              <td>Moves cursor by active Grid division (<code>1/4</code>, <code>1/8</code>, <code>1/16</code> in Beats mode, or <code>100 ms</code> in Time mode) via <code>seek()</code>. Speaks: <em>"Bar 4 Beat 3, sounding C#4"</em> (or <em>"rest"</em>).</td>
+            </tr>
+            <tr>
+              <td><kbd>Shift+[</kbd> / <kbd>Shift+]</kbd></td>
+              <td>Step Playhead Backward / Forward by 1 Bar</td>
+              <td>Moves cursor by 1 full bar (or <code>1.0 s</code> in Time mode). Speaks bar number and first note in bar.</td>
+            </tr>
+            <tr>
+              <td><kbd>G</kbd> / <kbd>Shift+G</kbd></td>
+              <td>Playhead &harr; Note Sync</td>
+              <td><kbd>G</kbd>: Move playhead to start of focused note. <kbd>Shift+G</kbd>: Select the note under (or nearest to) the current playhead — ideal right after stopping playback on a phrase that needs fixing.</td>
+            </tr>
+            <tr>
+              <td><kbd>B</kbd></td>
+              <td>Toggle Breath Note Traversal (Vocal) / Candidate Traversal (Polyphonic Assignment)</td>
+              <td>When toggled on in Vocal mode, <kbd>Left</kbd>/<kbd>Right</kbd> includes <code>breathnotes::Placement</code> items so breath gain can be edited with <kbd>Up</kbd>/<kbd>Down</kbd>. In Polyphonic Assignment mode, includes inactive candidate notes.</td>
+            </tr>
+            <tr>
+              <td><kbd>C</kbd> (Polyphonic)</td>
+              <td>Toggle Chord Track Navigation Mode</td>
+              <td>When active on polyphonic takes with Chord Track enabled, <kbd>Left</kbd>/<kbd>Right</kbd> steps detected chords and <kbd>Enter</kbd> opens the existing <code>chordEditor</code> text box to type a replacement chord (e.g., <code>Cm7</code>).</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>7.3 Property Cycling &amp; Multi-Resolution Value Adjustment</h3>
+      <p>
+        Pressing <kbd>,</kbd> (Comma) and <kbd>.</kbd> (Period) cycles the <strong>Active Editing Property</strong> on the selected note(s) without moving focus away from the Piano Roll, while <kbd>Alt+1</kbd> through <kbd>Alt+9</kbd> jump directly to a property. Once a property is active, <kbd>Up</kbd> / <kbd>Down</kbd> adjusts it at three precision tiers:
+      </p>
+
+      <div class="table-wrap">
+        <table>
+          <caption>Table 6: Editing properties, precision tiers, and underlying PitchNet undo actions</caption>
+          <thead>
+            <tr>
+              <th scope="col">Shortcut</th>
+              <th scope="col">Property Name</th>
+              <th scope="col">Normal (<kbd>Up</kbd>/<kbd>Down</kbd>)</th>
+              <th scope="col">Coarse (<kbd>Shift+Up</kbd>/<kbd>Down</kbd>)</th>
+              <th scope="col">Fine (<kbd>Alt+Up</kbd>/<kbd>Down</kbd>)</th>
+              <th scope="col">Underlying UI / Undo Mechanism</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><kbd>Alt+1</kbd> (Default)</td>
+              <td><strong>Pitch</strong> (Vocal &amp; Poly)</td>
+              <td>&plusmn;1 semitone (or next scale degree if Scale Snap on)</td>
+              <td>&plusmn;12 semitones (1 octave)</td>
+              <td>&plusmn;10 cents (<kbd>Alt+Shift</kbd>: &plusmn;1 ct)</td>
+              <td><code>MultiNoteMidiNudgeAction</code> (vocal) / <code>PolyphonicNoteLayer::shiftSelectionSemitones</code> (poly)</td>
+            </tr>
+            <tr>
+              <td><kbd>Alt+2</kbd></td>
+              <td><strong>Note Start Position</strong></td>
+              <td>&plusmn;1 grid unit (Snap on) or &plusmn;1 frame (~11.6 ms)</td>
+              <td>&plusmn;1 beat / &plusmn;10 frames (~116 ms)</td>
+              <td>&plusmn;1 frame (~11.6 ms, bypasses grid)</td>
+              <td><code>TimingHandler</code> left-boundary constraint solver + <code>TimingAction</code> (vocal) / left-edge stretch (poly)</td>
+            </tr>
+            <tr>
+              <td><kbd>Alt+3</kbd></td>
+              <td><strong>Note End Position</strong></td>
+              <td>&plusmn;1 grid unit (Snap on) or &plusmn;1 frame (~11.6 ms)</td>
+              <td>&plusmn;1 beat / &plusmn;10 frames (~116 ms)</td>
+              <td>&plusmn;1 frame (~11.6 ms, bypasses grid)</td>
+              <td><code>TimingHandler</code> right-boundary constraint solver + <code>TimingAction</code> (vocal) / right-edge stretch (poly)</td>
+            </tr>
+            <tr>
+              <td><kbd>Alt+4</kbd></td>
+              <td><strong>Note Duration / Move</strong></td>
+              <td>Stretch end by &plusmn;1 grid/frame (<kbd>Ctrl+Up/Down</kbd> moves start &amp; end together)</td>
+              <td>&plusmn;1 beat / &plusmn;10 frames</td>
+              <td>&plusmn;1 frame</td>
+              <td><code>TimingAction</code> paired boundary move/stretch (vocal) / <code>NoteEdit::offset</code> or stretch (poly)</td>
+            </tr>
+            <tr>
+              <td><kbd>Alt+5</kbd></td>
+              <td><strong>Pitch Drift</strong> (Vocal)</td>
+              <td>&plusmn;5%</td>
+              <td>&plusmn;20%</td>
+              <td>&plusmn;1%</td>
+              <td><code>Note::setPitchDrift</code> + <code>PitchCurveProcessor::rebuildDeltaForNotes</code> + <code>PitchToolAction</code></td>
+            </tr>
+            <tr>
+              <td><kbd>Alt+6</kbd></td>
+              <td><strong>Pitch Modulation / Vibrato</strong> (Vocal)</td>
+              <td>&plusmn;5%</td>
+              <td>&plusmn;20%</td>
+              <td>&plusmn;1%</td>
+              <td><code>Note::setVibrato</code> + <code>PitchToolAction</code></td>
+            </tr>
+            <tr>
+              <td><kbd>Alt+7</kbd></td>
+              <td><strong>Formant Shift</strong> (Vocal)</td>
+              <td>&plusmn;0.5 st</td>
+              <td>&plusmn;2.0 st</td>
+              <td>&plusmn;0.1 st</td>
+              <td><code>Note::setFormantShift</code> + <code>PitchToolAction</code></td>
+            </tr>
+            <tr>
+              <td><kbd>Alt+8</kbd></td>
+              <td><strong>Amplitude / Level</strong> (Vocal, Breath &amp; Poly)</td>
+              <td>&plusmn;0.5 dB</td>
+              <td>&plusmn;3.0 dB</td>
+              <td>&plusmn;0.1 dB</td>
+              <td><code>AmplitudeAction</code> (vocal), <code>gainedit</code> (breath), <code>setSelectionGainDb</code> (poly)</td>
+            </tr>
+            <tr>
+              <td><kbd>Alt+9</kbd></td>
+              <td><strong>Sibilant Balance</strong> (Vocal)</td>
+              <td>&plusmn;5%</td>
+              <td>&plusmn;20%</td>
+              <td>&plusmn;1%</td>
+              <td><code>Note::setSibilantBalance</code> + <code>gainedit::noteGains</code></td>
+            </tr>
+            <tr>
+              <td>Via <kbd>,</kbd> / <kbd>.</kbd></td>
+              <td><strong>Left/Right Slope &amp; Boundary Smoothing</strong> (Vocal)</td>
+              <td>Slope: &plusmn;0.25 st; Smooth: &plusmn;2 frames</td>
+              <td>Slope: &plusmn;1.0 st; Smooth: &plusmn;10 frames</td>
+              <td>Slope: &plusmn;0.05 st; Smooth: &plusmn;1 frame</td>
+              <td><code>Note::setTiltLeft/Right</code>, <code>setSmoothLeft/RightFrames</code> + <code>PitchToolAction</code></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>7.4 Direct Musical Editing &amp; Spoken Readout Shortcuts (Implemented)</h3>
+      <ul>
+        <li><kbd>S</kbd>: <strong>Speak Note Pitch &amp; Cents</strong> — announces the selected note's pitch and signed cents offset (e.g., <em>"D3 +1 cents"</em>, <em>"D3 -1 cents"</em>, or <em>"D3 0 cents"</em>).</li>
+        <li><kbd>F</kbd>: <strong>Toggle Fine Pitch (Cents) Mode</strong> — switches <kbd>Up</kbd>/<kbd>Down</kbd> directly between 1-cent fine pitch adjustment (<kbd>Shift+Up/Down</kbd>: &plusmn;10 cents) and 1-semitone pitch adjustment (<kbd>Shift+Up/Down</kbd>: &plusmn;12 semitones). You can also hold <kbd>Alt+Up/Down</kbd> or <kbd>Ctrl+Up/Down</kbd> at any time for &plusmn;1 cent fine pitch.</li>
+        <li><kbd>,</kbd> / <kbd>.</kbd> (and <kbd>Alt+1..9</kbd>, <kbd>Alt+0</kbd>): <strong>Cycle or Jump to Editing Property</strong> — Pitch (<kbd>Alt+1</kbd>), Fine Pitch (<kbd>Alt+2</kbd>), Note Start (<kbd>Alt+3</kbd> or <kbd>Alt+Left/Right</kbd>), Note End (<kbd>Alt+4</kbd> or <kbd>Alt+Shift+Left/Right</kbd>), Note Duration (<kbd>Alt+5</kbd>), Pitch Drift (<kbd>Alt+6</kbd>), Pitch Modulation (<kbd>Alt+7</kbd>), Formant Shift (<kbd>Alt+8</kbd>), Amplitude (<kbd>Alt+9</kbd>), Sibilant Balance (<kbd>Alt+0</kbd>), Left/Right Slope, and Boundary Smoothing.</li>
+        <li><kbd>P</kbd> (or <kbd>Enter</kbd>): <strong>Context Audition Selected Note</strong> — calls <code>PianoRollComponent::triggerPreviewForNote(*note)</code>, playing the note in phrase context and announcing <em>"Preview D3 +1 cents"</em>.</li>
+        <li><kbd>Q</kbd>: <strong>Quick Pitch Snap</strong> — performs the keyboard equivalent of sighted double-click on selected note(s), snapping to Pitch Center, Scale, or MIDI Reference per <code>DoubleClickSnapMode</code> and announcing e.g. <em>"Snapped, D3 0 cents"</em>.</li>
+        <li><kbd>Shift+Q</kbd>: <strong>Open Correct Pitch Macro Popup</strong> — opens <code>QuantizePitchDialog</code> with accessible sliders for Pitch Center %, Pitch Drift %, and Snap to Scale.</li>
+        <li><kbd>K</kbd> / <kbd>Shift+K</kbd>: <strong>Split / Merge Note</strong> — <kbd>K</kbd> splits the selected note at the playhead (if the playhead lies inside the note) or at the note's midpoint via <code>NoteSplitter::splitNoteAtFrame()</code>; <kbd>Shift+K</kbd> merges two selected adjacent split segments via <code>NoteSplitter::mergeNotes()</code>.</li>
+        <li><kbd>R</kbd> / <kbd>Shift+R</kbd>: <strong>Reset Active Property / Restore All Edits</strong> — <kbd>R</kbd> resets the active property on selected notes; <kbd>Shift+R</kbd> restores all edits.</li>
+        <li><kbd>Shift+F10</kbd> / <kbd>Applications</kbd> (or <kbd>Ctrl+R</kbd>): <strong>Open Restore Original / Context Menu</strong> — opens <code>showResetMenu(*note)</code> or <code>showPolyphonicMenu()</code>.</li>
+        <li><kbd>I</kbd>: <strong>Speak Detailed Note Inspector Summary</strong> — reads note index/total, pitch &amp; cents, original detected pitch, start bar/beat &amp; duration, active edits, and lyric.</li>
+        <li><kbd>T</kbd>: <strong>Speak Transport &amp; Project Summary</strong> — reads playhead bar/beat &amp; timecode, tempo BPM, time signature, active scale/key, active property, and note count.</li>
+        <li><kbd>H</kbd> (or <kbd>F1</kbd> / <kbd>Ctrl+/</kbd>): <strong>Speak Concise Shortcut Help</strong>.</li>
+      </ul>
+    </section>
+
+    <!-- =================================================================== -->
+    <!-- SECTION 8 -->
+    <!-- =================================================================== -->
+    <section id="sec-8" class="doc-section" aria-labelledby="h-sec-8">
+      <h2 id="h-sec-8">8. NVDA and Screen Reader Compatibility Considerations</h2>
+
+      <h3>8.1 NVDA Focus Mode vs. Browse Mode on Windows UIA</h3>
+      <p>
+        On Windows, JUCE 9.0.4 exposes accessibility via Microsoft UI Automation (<code>IRawElementProviderSimple</code>, <code>IRawElementProviderFragment</code>, <code>IRawElementProviderFragmentRoot</code>, <code>IValueProvider</code>, <code>IInvokeProvider</code>, <code>IToggleProvider</code>). When NVDA encounters an element with <code>UIA_GroupControlTypeId</code> or <code>UIA_CustomControlTypeId</code> lacking interactive patterns, NVDA may allow Browse Mode or Object Navigation to intercept arrow keys and single-letter quick-navigation keys (<kbd>B</kbd> button, <kbd>E</kbd> edit, <kbd>T</kbd> table, <kbd>1</kbd>–<kbd>4</kbd> headings).
+      </p>
+      <p>
+        By giving <code>PianoRollAccessibilityCursor</code> an interactive UIA control role (<code>AccessibilityRole::slider</code> with <code>AccessibilityValueInterface</code> and <code>setWantsKeyboardFocus(true)</code>), UIA reports <code>UIA_SliderControlTypeId</code> with <code>IsKeyboardFocusable = true</code> and <code>IValueProvider</code>. NVDA automatically switches into <strong>Focus Mode</strong> upon focusing the Piano Roll, forwarding arrow keys and unmodified shortcuts directly to PitchNet.
+      </p>
+
+      <h3>8.2 Coordinating UIA Events vs. <code>postAnnouncement()</code> (Avoiding Double Speech &amp; Stale Reads)</h3>
+      <ul>
+        <li>
+          <strong>Avoiding Double Announcements:</strong> If code simultaneously updates <code>ValueInterface</code> + calls <code>notifyAccessibilityEvent(AccessibilityEvent::valueChanged)</code> <em>and</em> calls <code>AccessibilityHandler::postAnnouncement()</code>, NVDA on Windows 10/11 will speak both the UIA notification and the UIA property-change event back-to-back. Our <code>SpeechAnnouncementCoordinator</code> uses a strict rule:
+          <ul>
+            <li>When <code>PianoRollAccessibilityCursor</code> itself has UIA focus and a property value changes, fire <code>notifyAccessibilityEvent(AccessibilityEvent::valueChanged)</code> (which updates both NVDA speech and Braille cleanly via <code>IValueProvider</code>).</li>
+            <li>Use <code>AccessibilityHandler::postAnnouncement(msg, AnnouncementPriority::high)</code> exclusively for <strong>global/non-value events</strong> (e.g., <kbd>Ctrl+Z</kbd> Undo action name, <kbd>1</kbd>–<kbd>4</kbd> tool switch, <kbd>I</kbd> inspector readout, <kbd>T</kbd> timeline readout, background analysis completion <em>"Analysis complete, 86 vocal notes detected"</em>).</li>
+          </ul>
+        </li>
+        <li>
+          <strong>Preventing Stale UIA Cache Reads:</strong> As documented in JUCE/UIA integration behavior, NVDA queries UIA properties asynchronously out-of-process over COM. All internal state updates (selected note index, modified MIDI/cents/frame values) must complete <em>before</em> invoking <code>notifyAccessibilityEvent()</code> or <code>grabFocus()</code> so NVDA never reads stale pre-edit strings.
+        </li>
+        <li>
+          <strong>Key-Repeat Speech Brevity:</strong> When a user holds <kbd>Up</kbd> or presses <kbd>Alt+Up</kbd> repeatedly within 400 ms, <code>ValueInterface::getCurrentValueAsString()</code> switches to terse delta formatting (e.g., <em>"C#4 +20 ct"</em> instead of repeating note index, bar/beat, and duration on every tick), keeping speech responsive and interruptible.
+        </li>
+      </ul>
+
+      <h3>8.3 DAW Host Keyboard Forwarding on Windows (REAPER + OSARA, Pro Tools, Cubase, Studio One)</h3>
+      <ul>
+        <li>
+          <strong>REAPER + OSARA Compatibility:</strong> The majority of blind audio engineers on Windows use REAPER with the OSARA extension. In REAPER's FX chain window, host shortcuts intercept <kbd>Space</kbd>, arrows, and letter keys unless either the child plugin <code>HWND</code> holds Win32 keyboard focus or REAPER's <em>"Send all keyboard input to plug-in"</em> option is active. PitchNet already calls <code>peer-&gt;grabFocus()</code> in <code>PitchNetAudioProcessorEditor::requestMainViewKeyboardFocus()</code> (<code>PluginEditor.cpp:1747</code>) and sets <code>EDITOR_WANTS_KEYBOARD_FOCUS TRUE</code>. We must preserve <code>MainComponent.cpp:5321</code>'s behavior of leaving <kbd>Space</kbd> unbound in Windows plugin mode so <kbd>Space</kbd> continues to drive the DAW host transport seamlessly even when PitchNet holds focus.
+        </li>
+        <li>
+          <strong>Popup Menus &amp; Modal Dialogs:</strong> JUCE's <code>PopupMenu</code> (used by Scale selection, Restore Original, Language, Beat/Grid selectors) requires <code>PopupMenu::Options().withTargetComponent(...)</code> and keyboard focus handoff so NVDA announces menu items on <kbd>Up</kbd>/<kbd>Down</kbd>. Where custom buttons open <code>PopupMenu</code>s (e.g., <code>ParameterPanel</code>'s <code>ComboSelectionButton</code> and <code>ScaleSelectionControl</code>), passing explicit parent/target options ensures reliable focus return when <kbd>Esc</kbd> or <kbd>Enter</kbd> closes the menu.
+        </li>
+        <li>
+          <strong>Localization Support:</strong> PitchNet ships 8 languages (<code>Resources/lang/*.json</code>). All accessibility titles, property names, and announcement templates should route through <code>Localization.h</code> (<code>TR(...)</code>) and refresh via <code>LocalisationWatcher</code> so NVDA automatically speaks in the user's selected language.
+        </li>
+      </ul>
+    </section>
+
+    <!-- =================================================================== -->
+    <!-- SECTION 9 -->
+    <!-- =================================================================== -->
+    <section id="sec-9" class="doc-section" aria-labelledby="h-sec-9">
+      <h2 id="h-sec-9">9. Potential Technical Challenges and Risks</h2>
+
+      <div class="table-wrap">
+        <table>
+          <caption>Table 7: Technical risks, root causes in PitchNet, and planned mitigations</caption>
+          <thead>
+            <tr>
+              <th scope="col">Risk / Challenge</th>
+              <th scope="col">Root Cause in Codebase</th>
+              <th scope="col">Mitigation Strategy</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>1. Vocoder / Polyphonic Render Thrashing on Rapid Key Nudges</strong></td>
+              <td><code>nudgeSelectedNotesBySemitones()</code> (<code>PianoRollComponent.cpp:3850</code>) fires <code>onPitchEditFinished()</code> immediately on every key press, queueing background neural vocoder or polyphonic NMF renders and creating one undo entry per tick.</td>
+              <td>Introduce <code>EditCommitCoalescer</code> (UI timer, ~300 ms debounce): apply cheap curve/pitch previews immediately on each keypress (with <code>ResampledLoopAudition</code> if Live Audition is active), then commit a single coalesced <code>UndoableAction</code> and fire <code>onPitchEditFinished()</code> once nudging pauses — matching mouse-drag &rarr; mouse-up semantics with zero DSP changes.</td>
+            </tr>
+            <tr>
+              <td><strong>2. Dangling <code>Note*</code> Pointers Across Edits</strong></td>
+              <td><code>Project::notes</code> is a contiguous <code>std::vector&lt;Note&gt;</code> (<code>Project.h:211</code>). Splitting, merging, ARA region switching, or re-analysis reallocates the vector and invalidates raw <code>Note*</code> pointers.</td>
+              <td>Store accessibility focus by <strong>chronological note index + start-frame anchor</strong> rather than raw <code>Note*</code>, resolving pointers lazily from <code>PianoRollComponent::getProject()</code> on each event and clamping safely when note count changes.</td>
+            </tr>
+            <tr>
+              <td><strong>3. Vocal Timing Boundary Constraints</strong></td>
+              <td>Directly mutating <code>Note::setStartFrame()</code> / <code>setEndFrame()</code> without checking adjacent notes, 1-frame rest minimums, or consonant lead-ins corrupts incremental synthesis dirty spans (<code>TimingHandler.cpp:149-257, 514-532</code>).</td>
+              <td>Reuse <code>TimingHandler</code>'s exact boundary constraint solver (<code>getGroupDeltaRange</code> + <code>applyNoteTimingStates</code> + <code>TimingAction</code>) via a clean non-visual public helper on <code>TimingHandler</code> rather than duplicating timing math.</td>
+            </tr>
+            <tr>
+              <td><strong>4. ARA Region &amp; Track Switching</strong></td>
+              <td>In ARA plugin mode, <code>PitchNetAudioProcessorEditor::onNewSelection</code> swaps the active <code>Project*</code> dynamically when the user switches clips in the DAW or <code>TrackListPanel</code>.</td>
+              <td>Hook <code>PianoRollComponent::setProject()</code> in the accessibility layer to reset/re-anchor the virtual cursor, fire <code>AccessibilityEvent::structureChanged</code> / <code>titleChanged</code>, and announce the newly active clip/track name and note count.</td>
+            </tr>
+            <tr>
+              <td><strong>5. Sighted User Regression Risk</strong></td>
+              <td>Overlay components or new single-key shortcuts could intercept mouse clicks or interfere with text entry in <code>SliderBox</code> / <code>chordEditor</code>.</td>
+              <td>Enforce <code>setInterceptsMouseClicks(false, false)</code> on all accessibility proxy components; guard all single-key Piano Roll shortcuts behind <code>PianoRollComponent</code> / <code>PianoRollAccessibilityCursor</code> focus ownership (automatically bypassed whenever a <code>juce::TextEditor</code> holds focus).</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- =================================================================== -->
+    <!-- SECTION 10 -->
+    <!-- =================================================================== -->
+    <section id="sec-10" class="doc-section" aria-labelledby="h-sec-10">
+      <h2 id="h-sec-10">10. Implementation Roadmap</h2>
+
+      <p>
+        Implementation is structured into five incremental, independently testable UI-only phases. Every phase preserves 100% of existing visual rendering and leaves <code>Source/Audio/</code> and DSP pipelines untouched.
+      </p>
+
+      <h3>Phase 1: Non-Visual Widget Labelling &amp; Landmark Traversal (Foundation)</h3>
+      <ul>
+        <li>Create <code>Source/UI/Accessibility/WidgetAccessibilityEnricher</code>.</li>
+        <li>Add localized <code>setTitle(...)</code> metadata to all 18 sprite buttons in <code>ToolbarComponent</code>, floating zoom/overview controls in <code>PianoRollWorkspaceView</code>, <code>SliderBox</code> instances in <code>ParameterPanel</code> and <code>PolyphonicSelectionBar</code>, and <code>WindowButton</code>s in <code>CustomTitleBar</code> (fixing the <code>Component::setTitle</code> name-shadowing in <code>CustomTitleBar</code>).</li>
+        <li>Mark purely decorative backdrop components (<code>FloatingControlBackground</code>, decorative card frames) with <code>setAccessible(false)</code>.</li>
+        <li>Add <kbd>F6</kbd> / <kbd>Shift+F6</kbd> landmark cycling across Toolbar, Tracks Panel, Piano Roll, and Parameters Panel, plus accessible row proxies for <code>TrackListPanel</code> and dual-handle proxies for <code>NoteAssignmentSlider</code>.</li>
+        <li><strong>Verification:</strong> NVDA <kbd>Tab</kbd> and <kbd>F6</kbd> walkthrough of standalone and VST3 plugin verifying zero unlabeled buttons or sliders.</li>
+      </ul>
+
+      <h3>Phase 2: Piano-Roll UIA Focus Proxy, Speech Formatter &amp; Read-Only Navigation</h3>
+      <ul>
+        <li>Implement <code>MusicalSpeechFormatter</code> (MIDI-to-note+cents, frame-to-bar/beat/ms respecting <code>CoordinateMapper</code> display offsets and <code>TimelineDisplayMode</code>, localized property strings) and <code>SpeechAnnouncementCoordinator</code>.</li>
+        <li>Implement <code>PianoRollAccessibilityCursor</code> (mouse-transparent child component with custom <code>AccessibilityHandler</code>, <code>AccessibilityValueInterface</code>, and dynamic note/playhead bounds tracking).</li>
+        <li>Implement chronological note navigation (<kbd>Left</kbd>/<kbd>Right</kbd>, <kbd>Shift+Left</kbd>/<kbd>Right</kbd>, <kbd>Ctrl+Home</kbd>/<kbd>End</kbd>), timeline stepping (<kbd>[</kbd>/<kbd>]</kbd>, <kbd>Shift+[</kbd>/<kbd>]</kbd>, <kbd>G</kbd>/<kbd>Shift+G</kbd>), Context Audition (<kbd>P</kbd>/<kbd>Enter</kbd>), and Inspector/Transport readouts (<kbd>I</kbd>, <kbd>T</kbd>) for both Vocal and Polyphonic takes, plus progress announcements for audio analysis.</li>
+        <li><strong>Verification:</strong> Blindfolded NVDA test loading a vocal and polyphonic file, navigating every note and bar, auditioning notes in context, and verifying Braille + <kbd>NVDA+Tab</kbd> focus reporting.</li>
+      </ul>
+
+      <h3>Phase 3: Vocal Pitch, Snap, Handle Properties &amp; Coalesced Undo/Resynthesis</h3>
+      <ul>
+        <li>Implement <code>EditCommitCoalescer</code> so rapid keyboard nudges preview smoothly and commit atomic undo/resynthesis steps.</li>
+        <li>Implement Property Cycling (<kbd>,</kbd> / <kbd>.</kbd> and <kbd>Alt+1..9</kbd>) and 3-tier <kbd>Up</kbd>/<kbd>Down</kbd> editing for Vocal Pitch (semitones, octaves, cents, scale-aware snap), Quick Snap (<kbd>Q</kbd>), Correct Pitch Macro shortcut (<kbd>Shift+Q</kbd>), Pitch Drift, Vibrato, Formant Shift, Amplitude, Sibilant Balance, Slopes, Boundary Smoothing, Breath Note gain (<kbd>B</kbd>), and Property/Note Restore (<kbd>R</kbd>, <kbd>Shift+F10</kbd>).</li>
+        <li><strong>Verification:</strong> End-to-end NVDA vocal pitch-correction session comparing resulting <code>Project</code> JSON and undo history against equivalent mouse edits.</li>
+      </ul>
+
+      <h3>Phase 4: Timing Boundaries, Duration Editing, Split/Merge &amp; Full Polyphonic Support</h3>
+      <ul>
+        <li>Expose non-visual programmatic boundary nudge helpers on <code>TimingHandler</code> and wire Note Start (<kbd>Alt+2</kbd>), Note End (<kbd>Alt+3</kbd>), and Note Duration/Move (<kbd>Alt+4</kbd>) keyboard editing with grid-snap support.</li>
+        <li>Wire keyboard Split at Playhead/Midpoint (<kbd>K</kbd>) and Merge Selected Segments (<kbd>Shift+K</kbd>) via <code>NoteSplitter</code>.</li>
+        <li>Complete full parity for Polyphonic takes: keyboard pitch transpose/cents, time offset, start/end stretch, level dB, mute toggle announcements, Note Assignment candidate activation/splitting, and Chord Track (<kbd>C</kbd>) navigation + chord text retuning.</li>
+        <li><strong>Verification:</strong> Automated CTest unit tests for boundary clamping, split/merge index stability, and coalescer undo invariants, plus NVDA polyphonic editing verification.</li>
+      </ul>
+
+      <h3>Phase 5: DAW Host Hardening, Localization &amp; Documentation</h3>
+      <ul>
+        <li>Test and tune focus handoff and key forwarding with NVDA on Windows across Standalone, REAPER (VST3 + ARA with OSARA), Studio One (ARA), Cubase (ARA), and Pro Tools (AAX).</li>
+        <li>Add accessibility translation keys to all 8 language files in <code>Resources/lang/*.json</code> (with English fallback).</li>
+        <li>Implement the <kbd>F1</kbd> / <kbd>Ctrl+/</kbd> Accessible Keyboard Reference dialog and add a dedicated Screen Reader &amp; Keyboard Accessibility guide to <code>docs/manual/pages.py</code>.</li>
+      </ul>
+    </section>
+  </main>
+
+  <footer>
+    <div class="container">
+      PitchNet UI Accessibility Research Document &bull; Prepared for Architecture Review (No Code Modified)
+    </div>
+  </footer>
+</body>
+</html>

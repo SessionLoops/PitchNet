@@ -232,6 +232,25 @@ public:
   void selectAll();
   void clearSelection();
 
+  // ---- non-visual keyboard accessibility queries & edits ----
+  struct AccessiblePolyNoteInfo
+  {
+    int key = -1;
+    float midi = 60.0f;
+    float originalMidi = 60.0f;
+    float gainDb = 0.0f;
+    double startSeconds = 0.0;
+    double endSeconds = 0.0;
+    bool muted = false;
+    bool isCopy = false;
+  };
+  /** Drawn notes sorted chronologically by played start time, then ascending pitch. */
+  std::vector<AccessiblePolyNoteInfo> getOrderedNotesForNavigation() const;
+  std::optional<AccessiblePolyNoteInfo> getNoteInfo(int key) const;
+  bool shiftSelectionTimeSeconds(double deltaSeconds);
+  bool stretchSelectionEdgeSeconds(bool startEdge, double deltaSeconds);
+  bool snapSelectionPitch();
+
   /** A gesture or command changed the edits: before, after, undo name. */
   std::function<void(const Edits &, const Edits &, const juce::String &)> onEditsCommitted;
   /** A drag changed the working edits (repaint, live audition). */

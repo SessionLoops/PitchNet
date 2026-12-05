@@ -1473,3 +1473,147 @@ void PolyphonicNoteLayer::selectionChanged()
   if (onSelectionChanged)
     onSelectionChanged();
 }
+
+std::optional<PolyphonicNoteLayer::AccessiblePolyNoteInfo>
+PolyphonicNoteLayer::getNoteInfo(int key) const
+{
+  if (builtFor == nullptr)
+    return std::nullopt;
+
+  const auto *shape = shapeFor(key);
+  const int source = sourceOf(key);
+  if (shape == nullptr || source < 0 || source >= static_cast<int>(builtFor->notes.size()))
+    return std::nullopt;
+
+  const auto &n = builtFor->notes[static_cast<size_t>(source)];
+  const auto edit = editOf(key);
+
+  AccessiblePolyNoteInfo info;
+  info.key = key;
+  info.originalMidi = shape->medianMidi;
+  info.midi = shape->medianMidi + edit.semitones;
+  info.gainDb = edit.gainDb;
+  info.startSeconds = playedAt(key, edit, n.startFrame);
+  info.endSeconds = playedAt(key, edit, n.endFrame);
+  info.muted = edit.mute;
+  info.isCopy = polyphonic::isCopyKey(key);
+  return info;
+}
+
+std::vector<PolyphonicNoteLayer::AccessiblePolyNoteInfo>
+PolyphonicNoteLayer::getOrderedNotesForNavigation() const
+{
+  const_cast<PolyphonicNoteLayer *>(this)->rebuildIfNeeded();
+  std::vector<AccessiblePolyNoteInfo> notes;
+  if (builtFor == nullptr)
+    return notes;
+
+  for (const auto &[key, shape] : drawnNotes())
+  {
+    juce::ignoreUnused(shape);
+    if (assignmentMode && polyphonic::isCopyKey(key))
+      continue;
+    if (auto info = getNoteInfo(key))
+      notes.push_back(*info);
+  }
+
+  std::stable_sort(notes.begin(), notes.end(),
+                   [](const AccessiblePolyNoteInfo &a, const AccessiblePolyNoteInfo &b)
+                   {
+                     if (std::abs(a.startSeconds - b.startSeconds) > 1.0e-4)
+                       return a.startSeconds < b.startSeconds;
+                     if (std::abs(a.midi - b.midi) > 1.0e-4f)
+                       return a.midi < b.midi;
+                     return a.key < b.key;
+                   });
+  return notes;
+}
+
+bool PolyphonicNoteLayer::shiftSelectionTimeSeconds(double deltaSeconds)
+{
+  if (assignmentMode || project == nullptr || builtFor == nullptr ||
+      selection.empty() || drag != Drag::none || std::abs(deltaSeconds) < 1.0e-6)
+    return false;
+
+  before = project->getPolyphonicEdits();
+  working = before;
+  bool changed = false;
+  for (int key : selection)
+  {
+    const auto base = editOf(key);
+    if (base.mute)
+      continue;
+    const double nextOffset = clampOffset(key, base.timeOffsetSeconds + deltaSeconds);
+    if (std::abs(nextOffset - base.timeOffsetSeconds) > 1.0e-6)
+    {
+      working[key].timeOffsetSeconds = nextOffset;
+      changed = true;
+    }
+  }
+  if (!changed)
+  {
+    working.clear();
+    return false;
+  }
+  commit("Move Notes");
+  working.clear();
+  return true;
+}
+
+bool PolyphonicNoteLayer::stretchSelectionEdgeSeconds(bool startEdge, double deltaSeconds)
+{
+  if (assignmentMode || project == nullptr || builtFor == nullptr ||
+      selection.empty() || drag != Drag::none || std::abs(deltaSeconds) < 1.0e-6)
+    return false;
+
+  before = project->getPolyphonicEdits();
+  working = before;
+  stretchFromStart = startEdge;
+  bool changed = false;
+  for (int key : selection)
+  {
+    if (canStretch(key, editOf(key)))
+      changed = stretchNoteBy(key, deltaSeconds) || changed;
+  }
+  if (!changed)
+  {
+    working.clear();
+    return false;
+  }
+  commit(selection.size() > 1 ? "Stretch Notes" : "Stretch Note");
+  working.clear();
+  return true;
+}
+
+bool PolyphonicNoteLayer::snapSelectionPitch()
+{
+  if (assignmentMode || project == nullptr || builtFor == nullptr ||
+      selection.empty() || drag != Drag::none || !doubleClickTarget)
+    return false;
+
+  before = project->getPolyphonicEdits();
+  working = before;
+  bool changed = false;
+  for (int key : selection)
+  {
+    const auto info = getNoteInfo(key);
+    if (!info || info->muted)
+      continue;
+    const float target = doubleClickTarget(info->midi, info->startSeconds, info->endSeconds);
+    const float newSemis = juce::jlimit(-kMaxSemitones, kMaxSemitones,
+                                        working[key].semitones + (target - info->midi));
+    if (std::abs(newSemis - working[key].semitones) > 1.0e-5f)
+    {
+      working[key].semitones = newSemis;
+      changed = true;
+    }
+  }
+  if (!changed)
+  {
+    working.clear();
+    return false;
+  }
+  commit("Snap Note Pitch");
+  working.clear();
+  return true;
+}

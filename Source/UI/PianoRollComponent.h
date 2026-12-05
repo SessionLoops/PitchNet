@@ -32,6 +32,7 @@
 
 class PitchUndoManager;
 class PianoRollInteractionContext;
+namespace AccessibilityUI { class PianoRollAccessibilityController; }
 
 // Interaction handler forward declarations
 class InteractionHandler;
@@ -52,6 +53,7 @@ class PianoRollComponent : public juce::Component,
                            public juce::TooltipClient
 {
   friend class PianoRollInteractionContext;
+  friend class AccessibilityUI::PianoRollAccessibilityController;
 
 public:
   using juce::Component::keyPressed;
@@ -93,10 +95,16 @@ public:
   void focusLost(FocusChangeType cause) override;
   void focusGained(FocusChangeType cause) override;
 
-  // KeyListener
+  // KeyListener & Accessibility
   bool keyPressed(const juce::KeyPress &key) override;
   bool keyPressed(const juce::KeyPress &key,
                   juce::Component *originatingComponent) override;
+  std::unique_ptr<juce::AccessibilityHandler> createAccessibilityHandler() override;
+  AccessibilityUI::PianoRollAccessibilityController *getAccessibilityController()
+  {
+    return accessibilityController.get();
+  }
+  void flushPendingAccessibilityCommit();
 
   void requestCanvasKeyboardFocus();
 
@@ -739,6 +747,7 @@ private:
   InteractionHandler *currentHandler_ = nullptr;
 
   std::unique_ptr<PitchDrawingConfirmationPanel> pitchDrawingConfirmationPanel;
+  std::unique_ptr<AccessibilityUI::PianoRollAccessibilityController> accessibilityController;
 
   // Scrollbars
   juce::ScrollBar horizontalScrollBar{false};

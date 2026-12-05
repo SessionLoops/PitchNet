@@ -66,6 +66,7 @@ SliderBoxLookAndFeel& getSliderBoxLookAndFeel()
 
 SliderBox::SliderBox(juce::String helpText)
 {
+    setTitle(helpText);
     setHelpText(helpText);
     setSliderStyle(juce::Slider::LinearBarVertical);
     setSliderSnapsToMousePosition(false);

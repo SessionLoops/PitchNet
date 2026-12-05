@@ -103,6 +103,7 @@ public:
   void timerCallback() override;
 
   // KeyListener
+  bool keyPressed(const juce::KeyPress &key) override;
   bool keyPressed(const juce::KeyPress &key,
                   juce::Component *originatingComponent) override;
 
@@ -480,6 +481,7 @@ private:
   void afterHistoryChange(bool requiresResynthesis);
   void setEditMode(EditMode mode);
   void setToolGroupEnabled(bool enabled);
+  void cycleLandmarkFocus(bool reverse);
 
   std::unique_ptr<EditorController> ownedEditorController;
   EditorController *editorController = nullptr;

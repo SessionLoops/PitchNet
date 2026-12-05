@@ -1,4 +1,6 @@
 #include "MainComponent.h"
+#include "Accessibility/PianoRollAccessibilityController.h"
+#include "Accessibility/ScreenReaderAnnouncer.h"
 #include "GpuDeviceList.h"
 #include "Main/ExportHelper.h"
 #include "Main/MacMenuIconHelper.h"
@@ -1149,6 +1151,12 @@ MainComponent::MainComponent(bool enableAudioDevice)
   };
   pianoRoll.onSeek = [this](double time)
   { seek(time); };
+  if (auto *acc = pianoRoll.getAccessibilityController())
+  {
+    acc->onRequestSeek = [this](double time) { seek(time); };
+    acc->onRequestPitchMacroPopup = [this]() { pianoRollView.showPitchCenterPopup(); };
+    acc->onCycleLandmarkFocus = [this](bool reverse) { cycleLandmarkFocus(reverse); };
+  }
   pianoRoll.onCanvasEmptyDoubleClick = [this](double time)
   {
     seek(time);
@@ -1427,6 +1435,7 @@ MainComponent::MainComponent(bool enableAudioDevice)
   // Add command manager key mappings as a KeyListener
   // This enables automatic keyboard shortcut dispatch
   addKeyListener(commandManager->getKeyMappings());
+  addKeyListener(this);
   setWantsKeyboardFocus(true);
 
   // Load config
@@ -1952,13 +1961,159 @@ void MainComponent::timerCallback()
   }
 }
 
-bool MainComponent::keyPressed(const juce::KeyPress &key,
-                               juce::Component * /*originatingComponent*/)
+bool MainComponent::keyPressed(const juce::KeyPress &key)
 {
-  // All keyboard shortcuts are now handled by ApplicationCommandManager
-  // This method is kept for potential future non-command keyboard handling
-  juce::ignoreUnused(key);
+  const auto mods = key.getModifiers();
+  const bool ctrl = mods.isCommandDown() || mods.isCtrlDown();
+  const bool alt = mods.isAltDown();
+  const bool shift = mods.isShiftDown();
+
+  if (key.getKeyCode() == juce::KeyPress::F6Key && !ctrl && !alt)
+  {
+    cycleLandmarkFocus(shift);
+    return true;
+  }
+
+  if (ctrl && shift && !alt)
+  {
+    const auto upper = juce::CharacterFunctions::toUpperCase(key.getTextCharacter());
+    if (upper == 'P' || key.getKeyCode() == 'P' || key.getKeyCode() == 'p')
+    {
+      const bool nextVisible = !workspace.isPanelVisible("parameters");
+      workspace.showPanel("parameters", nextVisible);
+      toolbar.setParametersVisible(nextVisible);
+      AccessibilityUI::ScreenReaderAnnouncer::announce(
+          pianoRoll, TR("panel.parameters") + (nextVisible ? " opened" : " closed"));
+      return true;
+    }
+  }
+
+  auto *focused = juce::Component::getCurrentlyFocusedComponent();
+  if (dynamic_cast<juce::TextEditor *>(focused) != nullptr)
+    return false;
+  if (settingsOverlay != nullptr && settingsOverlay->isVisible())
+    return false;
+
+  const int keyCode = key.getKeyCode();
+  const bool isArrowKey = keyCode == juce::KeyPress::leftKey ||
+                          keyCode == juce::KeyPress::rightKey ||
+                          keyCode == juce::KeyPress::upKey ||
+                          keyCode == juce::KeyPress::downKey;
+  if (isArrowKey && (dynamic_cast<juce::Slider *>(focused) != nullptr ||
+                     dynamic_cast<juce::ComboBox *>(focused) != nullptr))
+    return false;
+
+  if (focused != &pianoRoll && !pianoRoll.isParentOf(focused))
+  {
+    if (pianoRoll.keyPressed(key))
+    {
+      pianoRoll.grabKeyboardFocus();
+      return true;
+    }
+  }
+
   return false;
+}
+
+bool MainComponent::keyPressed(const juce::KeyPress &key,
+                               juce::Component *originatingComponent)
+{
+  const auto mods = key.getModifiers();
+  if (key.getKeyCode() == juce::KeyPress::F6Key &&
+      !mods.isCommandDown() && !mods.isCtrlDown() && !mods.isAltDown())
+  {
+    cycleLandmarkFocus(mods.isShiftDown());
+    return true;
+  }
+
+  if (dynamic_cast<juce::TextEditor *>(originatingComponent) != nullptr ||
+      dynamic_cast<juce::TextEditor *>(juce::Component::getCurrentlyFocusedComponent()) != nullptr)
+    return false;
+  if (settingsOverlay != nullptr && settingsOverlay->isVisible())
+    return false;
+
+  if (originatingComponent != &pianoRoll &&
+      (originatingComponent == nullptr || !pianoRoll.isParentOf(originatingComponent)))
+  {
+    const int keyCode = key.getKeyCode();
+    const bool isArrowKey = keyCode == juce::KeyPress::leftKey ||
+                            keyCode == juce::KeyPress::rightKey ||
+                            keyCode == juce::KeyPress::upKey ||
+                            keyCode == juce::KeyPress::downKey;
+    if (isArrowKey && (dynamic_cast<juce::Slider *>(originatingComponent) != nullptr ||
+                       dynamic_cast<juce::ComboBox *>(originatingComponent) != nullptr))
+      return false;
+
+    if (pianoRoll.keyPressed(key))
+    {
+      pianoRoll.grabKeyboardFocus();
+      return true;
+    }
+  }
+  return false;
+}
+
+void MainComponent::cycleLandmarkFocus(bool reverse)
+{
+  pianoRoll.flushPendingAccessibilityCommit();
+
+  struct Landmark
+  {
+    juce::Component *container;
+    juce::String label;
+    bool focusSelf;
+  };
+
+  std::vector<Landmark> landmarks;
+  landmarks.push_back({&pianoRoll, TR("titlebar.pitch_editor"), true});
+  landmarks.push_back({&toolbar, "Toolbar", false});
+  if (workspace.isLeftPanelVisible() && trackListPanel.isShowing())
+    landmarks.push_back({&trackListPanel, TR("panel.tracks"), false});
+  if (workspace.isPanelVisible("parameters") && parameterPanel.isShowing())
+    landmarks.push_back({&parameterPanel, TR("panel.parameters"), false});
+
+  auto *focused = juce::Component::getCurrentlyFocusedComponent();
+  int currentIdx = -1;
+  if (focused != nullptr)
+  {
+    for (size_t i = 0; i < landmarks.size(); ++i)
+    {
+      if (focused == landmarks[i].container ||
+          landmarks[i].container->isParentOf(focused))
+      {
+        currentIdx = static_cast<int>(i);
+        break;
+      }
+    }
+  }
+
+  const int count = static_cast<int>(landmarks.size());
+  const int step = reverse ? -1 : 1;
+  const int nextIdx = currentIdx < 0
+                          ? 0
+                          : ((currentIdx + step) % count + count) % count;
+
+  const auto &target = landmarks[static_cast<size_t>(nextIdx)];
+  if (target.focusSelf)
+  {
+    target.container->grabKeyboardFocus();
+  }
+  else
+  {
+    bool moved = false;
+    if (auto traverser = target.container->createFocusTraverser())
+    {
+      if (auto *firstChild = traverser->getDefaultComponent(target.container))
+      {
+        firstChild->grabKeyboardFocus();
+        moved = true;
+      }
+    }
+    if (!moved)
+      target.container->grabKeyboardFocus();
+  }
+
+  AccessibilityUI::ScreenReaderAnnouncer::announce(pianoRoll, target.label);
 }
 
 juce::String MainComponent::projectSaveSnapshot() const
@@ -4323,25 +4478,33 @@ void MainComponent::notifyProjectDataChanged()
 
 void MainComponent::undo()
 {
+  pianoRoll.flushPendingAccessibilityCommit();
   // Restore any transient anchor preview before changing history.
   pianoRoll.cancelPitchDrawingPreview();
 
   if (undoManager && undoManager->canUndo())
   {
-    LOG("history: undo " + undoManager->getUndoName());
+    const auto actionName = undoManager->getUndoName();
+    LOG("history: undo " + actionName);
     afterHistoryChange(undoManager->undo());
+    AccessibilityUI::ScreenReaderAnnouncer::announce(
+        pianoRoll, TR("command.undo") + ": " + actionName);
   }
 }
 
 void MainComponent::redo()
 {
+  pianoRoll.flushPendingAccessibilityCommit();
   // Restore any transient anchor preview before changing history.
   pianoRoll.cancelPitchDrawingPreview();
 
   if (undoManager && undoManager->canRedo())
   {
-    LOG("history: redo " + undoManager->getRedoName());
+    const auto actionName = undoManager->getRedoName();
+    LOG("history: redo " + actionName);
     afterHistoryChange(undoManager->redo());
+    AccessibilityUI::ScreenReaderAnnouncer::announce(
+        pianoRoll, TR("command.redo") + ": " + actionName);
   }
 }
 
@@ -4372,6 +4535,17 @@ void MainComponent::setEditMode(EditMode mode)
   // Update command states (draw mode toggle state changed)
   if (commandManager)
     commandManager->commandStatusChanged();
+
+  juce::String modeLabel;
+  switch (mode)
+  {
+    case EditMode::Select:       modeLabel = TR("command.main_tool"); break;
+    case EditMode::Split:        modeLabel = TR("command.split_tool"); break;
+    case EditMode::PitchDrawing: modeLabel = TR("command.pitch_drawing_tool"); break;
+    case EditMode::Timing:       modeLabel = TR("command.timing_tool"); break;
+  }
+  if (modeLabel.isNotEmpty())
+    AccessibilityUI::ScreenReaderAnnouncer::announce(pianoRoll, modeLabel);
 }
 
 void MainComponent::setToolGroupEnabled(bool enabled)
@@ -4437,10 +4611,32 @@ void MainComponent::showAnalysisProgress(double progress)
 
 void MainComponent::hideAnalysisProgress()
 {
+  const bool wasShowing = analysisProgressPopup.isVisible();
   if (analysisProgressPopup.isVisible())
     analysisProgressPopup.setVisible(false);
   if (analysisBackdrop.isVisible())
     analysisBackdrop.setVisible(false);
+
+  if (wasShowing)
+  {
+    if (auto *project = getProject())
+    {
+      int count = 0;
+      if (pianoRoll.isPolyphonicActive())
+      {
+        count = static_cast<int>(
+            pianoRoll.getPolyphonicLayer().getOrderedNotesForNavigation().size());
+      }
+      else
+      {
+        for (const auto &n : project->getNotes())
+          if (!n.isRest())
+            ++count;
+      }
+      AccessibilityUI::ScreenReaderAnnouncer::announce(
+          pianoRoll, TR("progress.ready") + ", " + juce::String(count) + " notes", false);
+    }
+  }
 }
 
 void MainComponent::finishBackendRender(bool success)
@@ -5514,12 +5710,22 @@ bool MainComponent::perform(const ApplicationCommandTarget::InvocationInfo &info
     return true;
 
   case CommandIDs::selectAll:
+    pianoRoll.flushPendingAccessibilityCommit();
     if (pianoRoll.isPolyphonicActive())
+    {
       pianoRoll.selectAllPolyphonicNotes();
+      AccessibilityUI::ScreenReaderAnnouncer::announce(
+          pianoRoll,
+          juce::String(pianoRoll.getPolyphonicLayer().getSelection().size()) +
+              " notes selected");
+    }
     else if (auto *project = getProject())
     {
       project->selectAllNotes();
       pianoRoll.repaint();
+      AccessibilityUI::ScreenReaderAnnouncer::announce(
+          pianoRoll,
+          juce::String(project->getSelectedNotes().size()) + " notes selected");
     }
     return true;
 
