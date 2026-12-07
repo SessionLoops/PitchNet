@@ -17,6 +17,15 @@ bool near(float a, float b) { return std::abs(a - b) < 0.5f; }
 
 std::vector<float> held(size_t n, float hz) { return std::vector<float>(n, hz); }
 
+// n frames gliding geometrically from `from` to `to` Hz.
+std::vector<float> glide(size_t n, float from, float to)
+{
+  std::vector<float> v(n);
+  for (size_t i = 0; i < n; ++i)
+    v[i] = from * std::pow(to / from, n > 1 ? static_cast<float>(i) / (n - 1) : 0.0f);
+  return v;
+}
+
 void append(std::vector<float> &a, const std::vector<float> &b)
 {
   a.insert(a.end(), b.begin(), b.end());
@@ -114,6 +123,74 @@ void foldsOnsetThenExcursion()
   for (float v : f0)
     CHECK(near(v, 440.0f));
 }
+
+// vocadito 33 at 8.48 s: the detector drops to the sub-octave while the
+// singer glides up and leaves it while gliding down, so the leaps in and out
+// are about 10.5 and 9.8 semitones - the glide adds to the octave.
+void foldsExcursionDuringGlide()
+{
+  auto f0 = glide(20, 200.0f, 226.0f);
+  append(f0, glide(13, 123.0f, 110.0f));  // ~-10.5 st in
+  append(f0, glide(10, 194.7f, 180.0f));  // ~+9.8 st out
+  octaverepair::repairOctaveJumps(f0, kHop);
+  for (size_t i = 20; i < 33; ++i)
+    CHECK(f0[i] > 200.0f);
+}
+
+// A tail still sounding the previous note hides the entry leap (15 st), but
+// the exit is an octave and folding makes both sides continuous.
+void foldsExcursionAfterTail()
+{
+  auto f0 = held(20, 245.0f);
+  append(f0, held(10, 102.0f)); // -15.2 st in, +12.7 st out
+  append(f0, held(20, 211.0f));
+  octaverepair::repairOctaveJumps(f0, kHop);
+  for (size_t i = 20; i < 30; ++i)
+    CHECK(near(f0[i], 204.0f));
+}
+
+// vocadito 15 at 16.13 s: a 3-frame fragment between two consonant gaps,
+// mostly an octave low. The edge rule alone would pull its one right frame
+// down to the wrong majority; the island step puts all three on the notes
+// around it.
+void foldsIsland()
+{
+  auto f0 = held(30, 195.0f);
+  append(f0, held(6, 0.0f));
+  append(f0, {108.4f, 107.6f, 215.8f});
+  append(f0, held(2, 0.0f));
+  append(f0, held(30, 205.0f));
+  octaverepair::repairOctaveJumps(f0, kHop);
+  CHECK(near(f0[36], 216.8f) && near(f0[37], 215.2f) && near(f0[38], 215.8f));
+  CHECK(near(f0[0], 195.0f) && near(f0[70], 205.0f));
+}
+
+// The same fragment with a note on one side only is left alone.
+void keepsOneSidedIsland()
+{
+  auto f0 = held(30, 0.0f);
+  append(f0, held(3, 108.0f));
+  append(f0, held(2, 0.0f));
+  append(f0, held(30, 205.0f));
+  const auto before = f0;
+  CHECK(octaverepair::repairOctaveJumps(f0, kHop) == 0);
+  CHECK(f0 == before);
+}
+
+// A fragment longer than kMaxIslandSeconds is a note: left alone.
+void keepsLongFragment()
+{
+  const size_t n =
+      static_cast<size_t>(octaverepair::kMaxIslandSeconds / kHop) + 2;
+  auto f0 = held(30, 220.0f);
+  append(f0, held(3, 0.0f));
+  append(f0, held(n, 110.0f));
+  append(f0, held(3, 0.0f));
+  append(f0, held(30, 220.0f));
+  const auto before = f0;
+  CHECK(octaverepair::repairOctaveJumps(f0, kHop) == 0);
+  CHECK(f0 == before);
+}
 } // namespace
 
 int main()
@@ -126,6 +203,11 @@ int main()
   keepsLongExcursion();
   keepsNonOctaveSteps();
   foldsOnsetThenExcursion();
+  foldsExcursionDuringGlide();
+  foldsExcursionAfterTail();
+  foldsIsland();
+  keepsOneSidedIsland();
+  keepsLongFragment();
   std::puts("OctaveErrorRepairTests passed");
   return 0;
 }
