@@ -357,7 +357,7 @@ page("piano-roll", "Piano Roll", f"""
 Turn on {ico('cycle')} <b>Loop</b> in the toolbar to repeat the range during playback.</p>
 
 <h2 id="keys">Piano keys</h2>
-<p>The note names down the left side. Rows of notes that are in the current <a href="correct-pitch.html#scale">scale</a>
+<p>The note names down the left side, from C1 at the bottom to C7 at the top. Rows of notes that are in the current <a href="correct-pitch.html#scale">scale</a>
 are shaded lighter. Scroll over the keys to zoom vertically.</p>
 
 <h2 id="canvas">Note canvas</h2>
@@ -445,6 +445,8 @@ Use it for things the note handles cannot do: a custom scoop, a specific fall-of
 <li>Click the tick in the <i>Apply new pitch curve?</i> panel to keep it, or the cross to discard it.</li>
 </ol>
 <p>While points are being placed, the line is dashed over breaths and sibilants: those frames keep the original recording.</p>
+<p>Applying a drawing moves each note's pitch only as far as the drawing changed its curve. A note you redraw completely takes the pitch you drew;
+a note you only partly redraw moves part of the way; a note you drew over at the same pitch, or barely touched, keeps its pitch.</p>
 
 <div class="note"><b>Note:</b> Applying a drawing is one undo step. Cancelling restores the previous curves exactly, including the
 pitch of frames between notes.</div>
@@ -495,6 +497,8 @@ lower values keep some of the original intonation.</td></tr>
 <p>Click the scale selector in the toolbar (it shows, for example, <b>C Major</b>) to choose a <b>Root</b> and a <b>Mode</b>:</p>
 <p>Major, Minor, Harmonic Minor, Melodic Minor, Dorian, Phrygian, Phrygian Dominant, Lydian, Mixolydian, Locrian,
 Major Pentatonic, Minor Pentatonic, Blues and Whole Tone.</p>
+<p>After analysis PitchNet detects the key and sets the scale to it, as a starting point you can change. In the standalone app, a key written in the
+audio file's name is used instead of detection (see <a href="analysis.html#filename">Key and tempo from the file name</a>).</p>
 <p>In the plug-in with ARA, <b>Use Project Key</b> follows the key set in the host.</p>
 <p>The scale is used by:</p>
 <ul>
@@ -562,12 +566,32 @@ page("analysis", "How Analysis Works", """
 <ol>
 <li><b>Input type.</b> A classifier decides whether the recording is a solo voice or several instruments (polyphonic).
 You can override it with <b>Input</b> in <a href="parameters.html#analysis">Parameters &rsaquo; Rendering</a>: <i>Automatic</i>, <i>Vocal</i> or <i>Polyphonic</i>.</li>
-<li><b>Pitch detection.</b> A neural pitch detector, SwiftF0, estimates the pitch (F0) of every 512-sample frame.</li>
+<li><b>Pitch detection.</b> A neural pitch detector, SwiftF0, estimates the pitch (F0) of every 512-sample frame.
+Where the detector briefly jumps exactly an octave up or down inside a held note and then jumps back (up to 0.75&nbsp;s), or at a note's
+first or last moment (up to 0.15&nbsp;s), PitchNet moves those frames back to the note's octave. This also works during a fast glide.
+A very short voiced fragment (80&nbsp;ms or less) between consonants that sits an octave from the notes on both sides of it is moved onto their octave too.
+Other octave leaps across a breath or consonant are left alone.</li>
 <li><b>Voicing and breath/sibilance labels.</b> Each frame is marked voiced or unvoiced, and unvoiced frames are labelled breath or sibilance.</li>
 <li><b>Note segmentation.</b> The GAME model splits the pitch into notes; PitchNet then moves note edges so that consonants join the note they lead into.</li>
 <li><b>Mel spectrogram.</b> Prepared for the neural vocoder, so that edits can be previewed instantly.</li>
 </ol>
 <p>For polyphonic input, analysis instead runs the <a href="polyphonic.html">polyphonic engine</a>.</p>
+
+<h2 id="filename">Key and tempo from the file name</h2>
+<p>In the standalone app, if the name of the file you open contains a key or a tempo, PitchNet uses it instead of detecting one.
+Sample packs and DAW exports often name files this way:</p>
+<table><tr><th>File name</th><th>Key</th><th>Tempo</th></tr>
+<tr><td><code>Pad_Am_120bpm.wav</code></td><td>A Minor</td><td>120 BPM</td></tr>
+<tr><td><code>Guitar Loop - F# minor - 92.5 BPM.wav</code></td><td>F# Minor</td><td>92.5 BPM</td></tr>
+<tr><td><code>Keys_Ebmaj_bpm140.wav</code></td><td>Eb Major</td><td>140 BPM</td></tr>
+</table>
+<ul>
+<li>A key is a note letter with an optional <code>#</code>, <code>b</code>, &ldquo;sharp&rdquo; or &ldquo;flat&rdquo;, followed by <code>m</code>, <code>min</code>/<code>minor</code> or <code>maj</code>/<code>major</code>
+(<code>Am</code>, <code>Ebm</code>, <code>C major</code>). A lone letter only counts after the word &ldquo;key&rdquo; (<code>key C</code>), so a name like &ldquo;Vocal A&rdquo; is not read as a key. A capital letter with a sharp or flat (<code>F#</code>, <code>Bb</code>) counts as major.</li>
+<li>A tempo is a number next to &ldquo;bpm&rdquo; (<code>120bpm</code>, <code>120 BPM</code>, <code>bpm140</code>), between 40 and 300.</li>
+<li>The key sets the <a href="correct-pitch.html#scale">scale</a>. The tempo is used for <a href="polyphonic.html">polyphonic</a> takes, with bar 1 at the start of the file.</li>
+<li>The plug-in always detects, since it reads audio from the host rather than from a file.</li>
+</ul>
 
 <h2 id="reanalyze">Analysing again</h2>
 <p>Changing the <b>Input</b> type, or choosing <b>Re-analyze</b> when PitchNet offers it, analyses the audio again.
@@ -592,7 +616,9 @@ To force it, set <b>Input</b> to <i>Polyphonic</i> in <a href="parameters.html#a
 <li>Each note is drawn as a thin blob on its pitch; its thickness follows the note's level, so you can see each note decay.</li>
 <li>The <a href="chord-track.html">Chord Track</a> names the chords the notes play.</li>
 <li>If the project still has the default tempo, PitchNet <b>detects the tempo and the first downbeat</b> from the notes and switches the timeline to bars and beats,
-so timing edits can snap to the music's own grid. In the plug-in, the host's tempo is used instead.</li>
+so timing edits can snap to the music's own grid. In the plug-in, the host's tempo is used instead. In the standalone app, a tempo in the file name
+(for example <code>Pad_Am_120bpm.wav</code>) is used instead of detection, with bar 1 at the start of the file; see
+<a href="analysis.html#filename">Key and tempo from the file name</a>.</li>
 <li>The toolbar shows the <b>Note</b>, <b>Cent</b> and <b>Level</b> fields for the selected notes and the
 <b>Note Assignment Mode</b> button in place of the vocal edit tools.</li>
 </ul>
@@ -639,7 +665,8 @@ page("rendering", "Rendering Engines", """
 <p>Every edit is rendered in the background as you work. Choose how in <a href="parameters.html#rendering">Parameters &rsaquo; Rendering</a>.</p>
 
 <table><tr><th>Engine</th><th>How it works</th><th>Best for</th></tr>
-<tr><td><b>AI Resynthesis</b></td><td>Neural vocoder (PC-NSF-HiFiGAN). Rebuilds the voice from its spectrum, and reshapes tone across the whole edited region.</td>
+<tr><td><b>AI Resynthesis</b></td><td>Neural vocoder (PC-NSF-HiFiGAN). Rebuilds the voice from its spectrum, and reshapes tone across the whole edited region.
+An edit re-renders its whole voiced phrase, out to the breaths or consonants around it, so there is no join inside a vowel; unedited notes in that phrase keep their pitch.</td>
 <td>Large pitch moves and formant changes. Available on macOS, and on Windows with DirectML.</td></tr>
 <tr><td><b>Classic</b></td><td>Classic DSP (time-domain PSOLA). Shifts the original recording itself. Untouched audio stays identical and no model is needed.</td>
 <td>Small corrections; much faster on the CPU. Large pitch moves sound rougher.</td></tr>
@@ -649,6 +676,9 @@ page("rendering", "Rendering Engines", """
 <p>The <b>Device</b> menu in the Rendering section chooses where neural inference runs: the CPU, or a GPU / Neural Engine
 (CoreML on macOS, DirectML or CUDA on Windows). It is shown when there is more than one choice.
 You cannot switch device while inference is running.</p>
+<p>Until you choose a device, PitchNet uses the GPU when one is available: DirectML on Windows, on the GPU with the most dedicated video memory
+(the discrete card on computers that also have integrated graphics), and CUDA in Linux CUDA builds. The plug-in uses the same default.
+Once you pick a device or GPU yourself, PitchNet keeps your choice.</p>
 
 <h2>Global controls</h2>
 <ul>
@@ -813,6 +843,7 @@ follow the clips when you move, copy or trim them.</p>
 </ul>
 
 <h2 id="capture">Capture mode (hosts without ARA)</h2>
+<p>This includes Pro Tools versions before 2024.6, where PitchNet appears as a regular AAX insert.</p>
 <ol>
 <li>Insert PitchNet as an effect on the audio track.</li>
 <li>Click {ico('record')} <b>Capture</b> and play the part in the host. PitchNet records what it hears.</li>
@@ -958,7 +989,14 @@ page("troubleshooting", "FAQ and Troubleshooting", """
 <h3>Large pitch changes sound rough.</h3>
 <p>Switch the engine to <b>AI Resynthesis</b> in <a href="parameters.html#rendering">Parameters &rsaquo; Rendering</a>.</p>
 <h3>Editing is slow.</h3>
-<p>Choose a GPU device (CoreML, DirectML or CUDA) in <a href="parameters.html#rendering">Parameters &rsaquo; Rendering</a>, or use the <b>Classic</b> engine, which needs no model.</p>
+<p>Choose a GPU device (CoreML, DirectML or CUDA) in <a href="parameters.html#rendering">Parameters &rsaquo; Rendering</a>, or use the <b>Classic</b> engine, which needs no model.
+On Windows, PitchNet uses the GPU by default unless you chose the CPU; if editing is slow, check that <b>Device</b> is not set to CPU.</p>
+<h3>Part of a note shows an octave too high or too low.</h3>
+<p>PitchNet already corrects short octave jumps in the detected pitch (see <a href="analysis.html">How analysis works</a>). For a longer one, redraw that part
+with the <a href="pitch-drawing.html">Pitch Drawing Tool</a> (<kbd>3</kbd>).</p>
+<h3>PitchNet does not appear in Pro Tools.</h3>
+<p>In Pro Tools versions before 2024.6, which do not host third-party ARA plug-ins, PitchNet appears as a regular AAX insert; use
+<a href="plugin.html#capture">Capture mode</a>. Builds before 1.0.1 did not appear in those versions at all, so update PitchNet. AAX is only included in builds made with the AAX SDK.</p>
 
 <h2>Error messages</h2>
 <table><tr><th>Message</th><th>What to do</th></tr>
