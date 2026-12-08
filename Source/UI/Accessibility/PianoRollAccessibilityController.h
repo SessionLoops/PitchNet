@@ -19,7 +19,7 @@ namespace AccessibilityUI
  *
  * Provides keyboard-only navigation, note selection, multi-property pitch/timing/expression
  * editing, coalesced undo/resynthesis commits, and live screen-reader announcements
- * (NVDA via UIA Notification events on Windows, VoiceOver via postAnnouncement on macOS)
+ * (via ScreenReaderAnnouncer without stealing keyboard focus)
  * with zero visual changes to the existing interface.
  */
 class PianoRollAccessibilityController final : private juce::Timer

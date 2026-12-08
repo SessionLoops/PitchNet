@@ -1,5 +1,6 @@
 #include "PianoRollComponent.h"
 #include "Accessibility/PianoRollAccessibilityController.h"
+#include "Accessibility/ScreenReaderAnnouncer.h"
 #include <map>
 #include "../Utils/PitchMacroScope.h"
 #include "../Utils/AppLogger.h"
@@ -586,8 +587,11 @@ PianoRollComponent::PianoRollComponent()
   addAndMakeVisible(*pitchDrawingConfirmationPanel);
   pitchDrawingConfirmationPanel->setVisible(false);
 
-  accessibilityController =
-      std::make_unique<AccessibilityUI::PianoRollAccessibilityController>(*this);
+  if (AccessibilityUI::ScreenReaderAnnouncer::isScreenReaderActive())
+  {
+    accessibilityController =
+        std::make_unique<AccessibilityUI::PianoRollAccessibilityController>(*this);
+  }
 }
 
 PianoRollComponent::~PianoRollComponent()
@@ -3908,7 +3912,9 @@ void PianoRollComponent::flushPendingAccessibilityCommit()
 
 bool PianoRollComponent::keyPressed(const juce::KeyPress &key)
 {
-  if (accessibilityController && accessibilityController->handleKeyPress(key))
+  if (accessibilityController &&
+      AccessibilityUI::ScreenReaderAnnouncer::isScreenReaderActive() &&
+      accessibilityController->handleKeyPress(key))
     return true;
 
   const auto mods = key.getModifiers();

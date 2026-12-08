@@ -8,10 +8,83 @@
     #define NOMINMAX
   #endif
   #include <windows.h>
+#elif JUCE_MAC
+  #include <CoreFoundation/CoreFoundation.h>
 #endif
 
 namespace AccessibilityUI
 {
+
+#if JUCE_WINDOWS
+namespace
+{
+bool areWindowsAccessibilityClientsActive() noexcept
+{
+    using UiaClientsAreListeningFn = BOOL(WINAPI*)();
+    static const auto uiaClientsAreListening = []() -> UiaClientsAreListeningFn
+    {
+        if (HMODULE uiaMod = ::GetModuleHandleW(L"UIAutomationCore.dll"))
+            return reinterpret_cast<UiaClientsAreListeningFn>(
+                ::GetProcAddress(uiaMod, "UiaClientsAreListening"));
+        return nullptr;
+    }();
+
+    if (uiaClientsAreListening != nullptr && uiaClientsAreListening() != FALSE)
+        return true;
+
+    BOOL screenReaderRunning = FALSE;
+    ::SystemParametersInfoW(SPI_GETSCREENREADER, 0, &screenReaderRunning, 0);
+    return screenReaderRunning != FALSE;
+}
+} // namespace
+#endif
+
+bool ScreenReaderAnnouncer::isScreenReaderActive() noexcept
+{
+#if JUCE_WINDOWS
+    // 1. OS screen-reader flag (Narrator, JAWS, installed NVDA, ZoomText, etc.).
+    BOOL screenReaderFlag = FALSE;
+    if (::SystemParametersInfoW(SPI_GETSCREENREADER, 0, &screenReaderFlag, 0) != FALSE &&
+        screenReaderFlag != FALSE)
+    {
+        return true;
+    }
+
+    // 2. In-process NVDA controller client (e.g. REAPER + OSARA).
+    using TestIfRunningFn = unsigned long(__stdcall*)();
+    HMODULE nvdaMod = ::GetModuleHandleW(L"nvdaControllerClient64.dll");
+    if (nvdaMod == nullptr)
+        nvdaMod = ::GetModuleHandleW(L"nvdaControllerClient.dll");
+    if (nvdaMod == nullptr)
+        nvdaMod = ::GetModuleHandleW(L"nvdaControllerClient32.dll");
+    if (nvdaMod != nullptr)
+    {
+        if (auto testIfRunning = reinterpret_cast<TestIfRunningFn>(
+                ::GetProcAddress(nvdaMod, "nvdaController_testIfRunning")))
+        {
+            if (testIfRunning() == 0)
+                return true;
+        }
+    }
+
+    // 3. Known screen-reader top-level windows (covers portable NVDA, JAWS, Narrator).
+    if (::FindWindowW(L"wxWindowNR", L"NVDA") != nullptr ||
+        ::FindWindowW(L"JFWUI2", nullptr) != nullptr ||
+        ::FindWindowW(L"NarratorHelperWindow", nullptr) != nullptr)
+    {
+        return true;
+    }
+
+    return false;
+#elif JUCE_MAC
+    Boolean valid = false;
+    const Boolean enabled = CFPreferencesGetAppBooleanValue(
+        CFSTR("voiceOverOnOffKey"), CFSTR("com.apple.universalaccess"), &valid);
+    return valid && enabled;
+#else
+    return false;
+#endif
+}
 
 juce::String& ScreenReaderAnnouncer::lastAnnouncementStorage()
 {
@@ -84,6 +157,9 @@ void ScreenReaderAnnouncer::announce(juce::Component& contextComponent,
                                      const juce::String& message,
                                      bool interrupt)
 {
+    if (!isScreenReaderActive())
+        return;
+
     const auto trimmed = message.trim();
     if (trimmed.isEmpty())
         return;
@@ -100,20 +176,25 @@ void ScreenReaderAnnouncer::announce(juce::Component& contextComponent,
     if (trySpeakViaNvdaController(trimmed, interrupt))
         return;
 
-    // 2. Native JUCE UIA ValueChanged event on the component's registered AccessibilityHandler.
-    //    This uses JUCE's real IRawElementProviderSimple* and routes directly through NVDA / JAWS /
-    //    Narrator without invoking SAPI5.
+    // 2. Do nothing when no accessibility client / screen reader is active on Windows.
+    if (!areWindowsAccessibilityClientsActive())
+        return;
+
+    // 3. When the component's AccessibilityHandler already holds focus, raise JUCE's native
+    //    UIA ValueChanged event (never stealing focus from other controls or text fields).
     if (auto* handler = contextComponent.getAccessibilityHandler())
     {
-        if (contextComponent.isShowing() && !handler->hasFocus(false))
-            handler->grabFocus();
-        handler->notifyAccessibilityEvent(juce::AccessibilityEvent::valueChanged);
-        return;
+        if (handler->hasFocus(false))
+        {
+            handler->notifyAccessibilityEvent(juce::AccessibilityEvent::valueChanged);
+            return;
+        }
     }
 #else
     juce::ignoreUnused(contextComponent);
 #endif
 
+    // 4. Fallback when unfocused on Windows (with an active client) or on macOS/Linux.
     juce::AccessibilityHandler::postAnnouncement(
         trimmed,
         interrupt ? juce::AccessibilityHandler::AnnouncementPriority::high

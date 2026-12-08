@@ -1962,6 +1962,10 @@ void MainComponent::timerCallback()
 
 bool MainComponent::keyPressed(const juce::KeyPress &key)
 {
+  if (pianoRoll.getAccessibilityController() == nullptr ||
+      !AccessibilityUI::ScreenReaderAnnouncer::isScreenReaderActive())
+    return false;
+
   const auto mods = key.getModifiers();
   const bool ctrl = mods.isCommandDown() || mods.isCtrlDown();
   const bool alt = mods.isAltDown();
@@ -4448,8 +4452,9 @@ void MainComponent::undo()
     const auto actionName = undoManager->getUndoName();
     LOG("history: undo " + actionName);
     afterHistoryChange(undoManager->undo());
-    AccessibilityUI::ScreenReaderAnnouncer::announce(
-        pianoRoll, TR("command.undo") + ": " + actionName);
+    if (pianoRoll.getAccessibilityController() != nullptr)
+      AccessibilityUI::ScreenReaderAnnouncer::announce(
+          pianoRoll, TR("command.undo") + ": " + actionName);
   }
 }
 
@@ -4464,8 +4469,9 @@ void MainComponent::redo()
     const auto actionName = undoManager->getRedoName();
     LOG("history: redo " + actionName);
     afterHistoryChange(undoManager->redo());
-    AccessibilityUI::ScreenReaderAnnouncer::announce(
-        pianoRoll, TR("command.redo") + ": " + actionName);
+    if (pianoRoll.getAccessibilityController() != nullptr)
+      AccessibilityUI::ScreenReaderAnnouncer::announce(
+          pianoRoll, TR("command.redo") + ": " + actionName);
   }
 }
 
@@ -4505,7 +4511,7 @@ void MainComponent::setEditMode(EditMode mode)
     case EditMode::PitchDrawing: modeLabel = TR("command.pitch_drawing_tool"); break;
     case EditMode::Timing:       modeLabel = TR("command.timing_tool"); break;
   }
-  if (modeLabel.isNotEmpty())
+  if (pianoRoll.getAccessibilityController() != nullptr && modeLabel.isNotEmpty())
     AccessibilityUI::ScreenReaderAnnouncer::announce(pianoRoll, modeLabel);
 }
 
@@ -4578,7 +4584,7 @@ void MainComponent::hideAnalysisProgress()
   if (analysisBackdrop.isVisible())
     analysisBackdrop.setVisible(false);
 
-  if (wasShowing)
+  if (wasShowing && pianoRoll.getAccessibilityController() != nullptr)
   {
     if (auto *project = getProject())
     {
@@ -5675,18 +5681,20 @@ bool MainComponent::perform(const ApplicationCommandTarget::InvocationInfo &info
     if (pianoRoll.isPolyphonicActive())
     {
       pianoRoll.selectAllPolyphonicNotes();
-      AccessibilityUI::ScreenReaderAnnouncer::announce(
-          pianoRoll,
-          juce::String(pianoRoll.getPolyphonicLayer().getSelection().size()) +
-              " notes selected");
+      if (pianoRoll.getAccessibilityController() != nullptr)
+        AccessibilityUI::ScreenReaderAnnouncer::announce(
+            pianoRoll,
+            juce::String(pianoRoll.getPolyphonicLayer().getSelection().size()) +
+                " notes selected");
     }
     else if (auto *project = getProject())
     {
       project->selectAllNotes();
       pianoRoll.repaint();
-      AccessibilityUI::ScreenReaderAnnouncer::announce(
-          pianoRoll,
-          juce::String(project->getSelectedNotes().size()) + " notes selected");
+      if (pianoRoll.getAccessibilityController() != nullptr)
+        AccessibilityUI::ScreenReaderAnnouncer::announce(
+            pianoRoll,
+            juce::String(project->getSelectedNotes().size()) + " notes selected");
     }
     return true;
 
