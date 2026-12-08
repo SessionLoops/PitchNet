@@ -2443,6 +2443,7 @@ void PianoRollComponent::finishTrackGesture()
 
 void PianoRollComponent::mouseDown(const juce::MouseEvent &e)
 {
+  flushPendingAccessibilityCommit();
   swallowGestureUntilMouseUp = false;
 
   if (!project)
@@ -3223,6 +3224,7 @@ juce::String PianoRollComponent::getTooltip()
 
 void PianoRollComponent::mouseDoubleClick(const juce::MouseEvent &e)
 {
+  flushPendingAccessibilityCommit();
   // JUCE dispatches double-clicks after mouseUp clears the scrub state.
   // Keep repeated middle clicks from triggering transport or edit actions.
   if (e.mods.isMiddleButtonDown() || e.mods.isPopupMenu())
@@ -3955,6 +3957,7 @@ bool PianoRollComponent::keyPressed(const juce::KeyPress &key,
 void PianoRollComponent::focusLost(FocusChangeType cause)
 {
   juce::ignoreUnused(cause);
+  flushPendingAccessibilityCommit();
   // Don't automatically re-grab focus - let the host manage focus normally
   // Focus will be re-acquired when user clicks on the piano roll
 }
@@ -4297,6 +4300,7 @@ void PianoRollComponent::fitPitchRangeToView(float minMidi, float maxMidi)
 
 void PianoRollComponent::setEditMode(EditMode mode)
 {
+  flushPendingAccessibilityCommit();
   const EditMode previousMode = editMode;
   if (previousMode == EditMode::PitchDrawing && mode != EditMode::PitchDrawing &&
       pitchDrawingHandler_)

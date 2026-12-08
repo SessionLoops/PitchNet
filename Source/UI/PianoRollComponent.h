@@ -527,14 +527,20 @@ public:
   {
     return isPolyphonicActive() && polyphonicLayer->canPaste();
   }
-  void copyPolyphonicNotes() { polyphonicLayer->copySelection(); }
+  void copyPolyphonicNotes()
+  {
+    flushPendingAccessibilityCommit();
+    polyphonicLayer->copySelection();
+  }
   void cutPolyphonicNotes()
   {
+    flushPendingAccessibilityCommit();
     polyphonicLayer->cutSelection();
     repaint();
   }
   void pastePolyphonicNotes()
   {
+    flushPendingAccessibilityCommit();
     polyphonicLayer->pasteAt(polyphonicPasteTime());
     repaint();
   }
@@ -547,6 +553,7 @@ public:
   /** Select All for a polyphonic take (its notes are not Project notes). */
   void selectAllPolyphonicNotes()
   {
+    flushPendingAccessibilityCommit();
     polyphonicLayer->selectAll();
     repaint();
   }
@@ -555,6 +562,7 @@ public:
    *  analysed, with its candidates, and gestures that edit the detection. */
   void setPolyphonicAssignmentMode(bool enabled)
   {
+    flushPendingAccessibilityCommit();
     polyphonicLayer->setAssignmentMode(enabled);
     repaint();
   }

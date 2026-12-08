@@ -5628,6 +5628,7 @@ void MainComponent::getCommandInfo(juce::CommandID commandID,
 
 bool MainComponent::perform(const ApplicationCommandTarget::InvocationInfo &info)
 {
+  pianoRoll.flushPendingAccessibilityCommit();
   switch (info.commandID)
   {
   // File commands

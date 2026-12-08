@@ -155,6 +155,7 @@ void PianoRollAccessibilityController::onProjectChanged()
     pendingVocalStartFrames_.clear();
     pendingOldMidis_.clear();
     pendingOldParams_.clear();
+    pendingPolySelection_.clear();
     pendingPolySemitoneDelta_ = 0.0f;
     pendingPolyTargetGainDb_ = 0.0f;
 
@@ -189,15 +190,22 @@ void PianoRollAccessibilityController::flushPendingCommit()
         pendingVocalStartFrames_.clear();
         pendingOldMidis_.clear();
         pendingOldParams_.clear();
+        pendingPolySelection_.clear();
+        pendingPolySemitoneDelta_ = 0.0f;
+        pendingPolyTargetGainDb_ = 0.0f;
         return;
     }
 
     if (kind == PendingKind::VocalMidiNudge || kind == PendingKind::VocalPitchTool)
     {
         std::vector<Note*> notes;
+        std::vector<float> matchedOldMidis;
+        std::vector<TransformParams> matchedOldParams;
         notes.reserve(pendingVocalStartFrames_.size());
-        for (int startFrame : pendingVocalStartFrames_)
+
+        for (size_t i = 0; i < pendingVocalStartFrames_.size(); ++i)
         {
+            const int startFrame = pendingVocalStartFrames_[i];
             Note* matched = nullptr;
             for (auto& n : proj->getNotes())
             {
@@ -208,10 +216,16 @@ void PianoRollAccessibilityController::flushPendingCommit()
                 }
             }
             if (matched != nullptr)
+            {
                 notes.push_back(matched);
+                if (kind == PendingKind::VocalMidiNudge && i < pendingOldMidis_.size())
+                    matchedOldMidis.push_back(pendingOldMidis_[i]);
+                else if (kind == PendingKind::VocalPitchTool && i < pendingOldParams_.size())
+                    matchedOldParams.push_back(pendingOldParams_[i]);
+            }
         }
 
-        if (!notes.empty() && notes.size() == pendingVocalStartFrames_.size())
+        if (!notes.empty())
         {
             int dirtyStart = std::numeric_limits<int>::max();
             int dirtyEnd = std::numeric_limits<int>::min();
@@ -230,7 +244,7 @@ void PianoRollAccessibilityController::flushPendingCommit()
             if (owner_.undoManager != nullptr)
             {
                 if (kind == PendingKind::VocalMidiNudge &&
-                    pendingOldMidis_.size() == notes.size())
+                    matchedOldMidis.size() == notes.size())
                 {
                     std::vector<float> newMidis;
                     newMidis.reserve(notes.size());
@@ -238,14 +252,14 @@ void PianoRollAccessibilityController::flushPendingCommit()
                     for (size_t i = 0; i < notes.size(); ++i)
                     {
                         newMidis.push_back(notes[i]->getMidiNote());
-                        if (std::abs(newMidis[i] - pendingOldMidis_[i]) > 1.0e-5f)
+                        if (std::abs(newMidis[i] - matchedOldMidis[i]) > 1.0e-5f)
                             anyChanged = true;
                     }
 
                     if (anyChanged)
                     {
                         auto action = std::make_unique<MultiNoteMidiNudgeAction>(
-                            notes, pendingOldMidis_, newMidis,
+                            notes, matchedOldMidis, newMidis,
                             [proj, dirtyStart, dirtyEnd](const std::vector<Note*>& changedNotes)
                             {
                                 PitchCurveProcessor::rebuildBaseFromNotes(*proj);
@@ -258,7 +272,7 @@ void PianoRollAccessibilityController::flushPendingCommit()
                     }
                 }
                 else if (kind == PendingKind::VocalPitchTool &&
-                         pendingOldParams_.size() == notes.size())
+                         matchedOldParams.size() == notes.size())
                 {
                     std::vector<TransformParams> newParams;
                     newParams.reserve(notes.size());
@@ -266,19 +280,47 @@ void PianoRollAccessibilityController::flushPendingCommit()
                     for (size_t i = 0; i < notes.size(); ++i)
                     {
                         newParams.push_back(TransformParams::fromNote(*notes[i]));
-                        if (newParams[i] != pendingOldParams_[i])
+                        if (newParams[i] != matchedOldParams[i])
                             anyChanged = true;
                     }
 
                     if (anyChanged)
                     {
                         auto action = std::make_unique<PitchToolAction>(
-                            proj, notes, pendingOldParams_, newParams, nullptr);
+                            proj, notes, matchedOldParams, newParams, nullptr);
                         owner_.undoManager->addAction(std::move(action));
                     }
                 }
             }
 
+            if (owner_.onNoteDragAuditionFinished)
+                owner_.onNoteDragAuditionFinished();
+            if (owner_.onPitchEdited)
+                owner_.onPitchEdited();
+            if (owner_.onPitchEditFinished)
+                owner_.onPitchEditFinished();
+            owner_.repaint();
+        }
+        else if (!pendingVocalStartFrames_.empty())
+        {
+            // Fallback: if start frames changed before flush, still mark synth dirty
+            // and notify listeners so audio resynthesis is never silently skipped.
+            int dirtyStart = std::numeric_limits<int>::max();
+            int dirtyEnd = std::numeric_limits<int>::min();
+            for (auto& n : proj->getNotes())
+            {
+                if (!n.isRest())
+                {
+                    n.markDirty();
+                    n.markSynthDirty();
+                    dirtyStart = std::min(dirtyStart, n.getStartFrame());
+                    dirtyEnd = std::max(dirtyEnd, n.getEndFrame());
+                }
+            }
+            PitchCurveProcessor::rebuildBaseFromNotes(*proj);
+            owner_.invalidateBasePitchCache();
+            if (dirtyStart <= dirtyEnd)
+                proj->markNoteEditDirtyRange(dirtyStart, dirtyEnd);
             if (owner_.onNoteDragAuditionFinished)
                 owner_.onNoteDragAuditionFinished();
             if (owner_.onPitchEdited)
@@ -298,9 +340,13 @@ void PianoRollAccessibilityController::flushPendingCommit()
     {
         auto& layer = owner_.getPolyphonicLayer();
         const float delta = pendingPolySemitoneDelta_;
+        const auto targetSelection = std::move(pendingPolySelection_);
+        pendingPolySelection_.clear();
         pendingPolySemitoneDelta_ = 0.0f;
         layer.endPreview();
-        if (std::abs(delta) > 1.0e-5f)
+        if (std::abs(delta) > 1.0e-5f &&
+            !targetSelection.empty() &&
+            layer.getSelection() == targetSelection)
         {
             const bool isFine = std::abs(delta - std::round(delta)) > 1.0e-4f;
             layer.shiftSelectionSemitones(delta, isFine ? "Detune Notes" : "Transpose Notes");
@@ -315,9 +361,12 @@ void PianoRollAccessibilityController::flushPendingCommit()
     {
         auto& layer = owner_.getPolyphonicLayer();
         const float targetDb = pendingPolyTargetGainDb_;
+        const auto targetSelection = std::move(pendingPolySelection_);
+        pendingPolySelection_.clear();
         pendingPolyTargetGainDb_ = 0.0f;
         layer.endPreview();
-        layer.setSelectionGainDb(targetDb);
+        if (!targetSelection.empty() && layer.getSelection() == targetSelection)
+            layer.setSelectionGainDb(targetDb);
         if (owner_.onPolyphonicDragFinished)
             owner_.onPolyphonicDragFinished();
         owner_.repaint();
@@ -2097,11 +2146,14 @@ bool PianoRollAccessibilityController::adjustPolyphonicProperty(PropertyMode mod
             deltaSemis = static_cast<float>(direction * (coarse ? 12 : 1));
         }
 
-        if (pendingKind_ != PendingKind::PolyPitchShift || pendingProject_ != proj)
+        if (pendingKind_ != PendingKind::PolyPitchShift ||
+            pendingProject_ != proj ||
+            pendingPolySelection_ != layer.getSelection())
         {
             flushPendingCommit();
             pendingKind_ = PendingKind::PolyPitchShift;
             pendingProject_ = proj;
+            pendingPolySelection_ = layer.getSelection();
             pendingPolySemitoneDelta_ = 0.0f;
         }
 
@@ -2121,11 +2173,14 @@ bool PianoRollAccessibilityController::adjustPolyphonicProperty(PropertyMode mod
     if (mode == PropertyMode::Amplitude)
     {
         const float stepDb = fine ? 0.1f : (coarse ? 3.0f : 0.5f);
-        if (pendingKind_ != PendingKind::PolyGain || pendingProject_ != proj)
+        if (pendingKind_ != PendingKind::PolyGain ||
+            pendingProject_ != proj ||
+            pendingPolySelection_ != layer.getSelection())
         {
             flushPendingCommit();
             pendingKind_ = PendingKind::PolyGain;
             pendingProject_ = proj;
+            pendingPolySelection_ = layer.getSelection();
             const auto currentDb = layer.getSelectionGainDb();
             pendingPolyTargetGainDb_ = (currentDb && std::isfinite(*currentDb)) ? *currentDb : 0.0f;
         }

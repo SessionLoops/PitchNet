@@ -7,6 +7,7 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <set>
 #include <vector>
 
 class PianoRollComponent;
@@ -150,6 +151,7 @@ private:
     std::vector<int> pendingVocalStartFrames_;
     std::vector<float> pendingOldMidis_;
     std::vector<TransformParams> pendingOldParams_;
+    std::set<int> pendingPolySelection_;
     float pendingPolySemitoneDelta_ = 0.0f;
     float pendingPolyTargetGainDb_ = 0.0f;
 };
