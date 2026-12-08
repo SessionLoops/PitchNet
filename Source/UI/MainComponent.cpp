@@ -1435,7 +1435,6 @@ MainComponent::MainComponent(bool enableAudioDevice)
   // Add command manager key mappings as a KeyListener
   // This enables automatic keyboard shortcut dispatch
   addKeyListener(commandManager->getKeyMappings());
-  addKeyListener(this);
   setWantsKeyboardFocus(true);
 
   // Load config
@@ -1989,21 +1988,14 @@ bool MainComponent::keyPressed(const juce::KeyPress &key)
   }
 
   auto *focused = juce::Component::getCurrentlyFocusedComponent();
-  if (dynamic_cast<juce::TextEditor *>(focused) != nullptr)
-    return false;
   if (settingsOverlay != nullptr && settingsOverlay->isVisible())
     return false;
 
-  const int keyCode = key.getKeyCode();
-  const bool isArrowKey = keyCode == juce::KeyPress::leftKey ||
-                          keyCode == juce::KeyPress::rightKey ||
-                          keyCode == juce::KeyPress::upKey ||
-                          keyCode == juce::KeyPress::downKey;
-  if (isArrowKey && (dynamic_cast<juce::Slider *>(focused) != nullptr ||
-                     dynamic_cast<juce::ComboBox *>(focused) != nullptr))
-    return false;
-
-  if (focused != &pianoRoll && !pianoRoll.isParentOf(focused))
+  // Only forward keys to the piano roll when focus is on MainComponent itself,
+  // its AudioProcessorEditor wrapper, or nothing (initial plugin-open state).
+  // Keys pressed while focus is on toolbar buttons, TrackListPanel, or
+  // ParameterPanel controls must never be hijacked into the piano roll.
+  if (focused == nullptr || focused == this || focused == getParentComponent())
   {
     if (pianoRoll.keyPressed(key))
     {
@@ -2018,38 +2010,7 @@ bool MainComponent::keyPressed(const juce::KeyPress &key)
 bool MainComponent::keyPressed(const juce::KeyPress &key,
                                juce::Component *originatingComponent)
 {
-  const auto mods = key.getModifiers();
-  if (key.getKeyCode() == juce::KeyPress::F6Key &&
-      !mods.isCommandDown() && !mods.isCtrlDown() && !mods.isAltDown())
-  {
-    cycleLandmarkFocus(mods.isShiftDown());
-    return true;
-  }
-
-  if (dynamic_cast<juce::TextEditor *>(originatingComponent) != nullptr ||
-      dynamic_cast<juce::TextEditor *>(juce::Component::getCurrentlyFocusedComponent()) != nullptr)
-    return false;
-  if (settingsOverlay != nullptr && settingsOverlay->isVisible())
-    return false;
-
-  if (originatingComponent != &pianoRoll &&
-      (originatingComponent == nullptr || !pianoRoll.isParentOf(originatingComponent)))
-  {
-    const int keyCode = key.getKeyCode();
-    const bool isArrowKey = keyCode == juce::KeyPress::leftKey ||
-                            keyCode == juce::KeyPress::rightKey ||
-                            keyCode == juce::KeyPress::upKey ||
-                            keyCode == juce::KeyPress::downKey;
-    if (isArrowKey && (dynamic_cast<juce::Slider *>(originatingComponent) != nullptr ||
-                       dynamic_cast<juce::ComboBox *>(originatingComponent) != nullptr))
-      return false;
-
-    if (pianoRoll.keyPressed(key))
-    {
-      pianoRoll.grabKeyboardFocus();
-      return true;
-    }
-  }
+  juce::ignoreUnused(key, originatingComponent);
   return false;
 }
 
