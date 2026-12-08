@@ -3801,9 +3801,39 @@ void PianoRollComponent::setUndoManager(PitchUndoManager *manager)
   noteSplitter->setUndoManager(manager);
 }
 
-bool PianoRollComponent::nudgeSelectedNotesBySemitones(int semitoneDelta)
+namespace
 {
-  if (project == nullptr || semitoneDelta == 0)
+float stepMidiInScale(float currentMidi, int stepDirection, ScaleMode mode,
+                      int rootNote, int referenceHz)
+{
+  if (mode == ScaleMode::Chromatic || mode == ScaleMode::None || stepDirection == 0)
+    return currentMidi + static_cast<float>(stepDirection);
+
+  const float refOffset = ScaleUtils::getReferenceOffsetSemitones(referenceHz);
+  const int currentNearest = static_cast<int>(std::lround(currentMidi - refOffset));
+  const float fractionalRemainder =
+      (currentMidi - refOffset) - static_cast<float>(currentNearest);
+
+  const int sign = stepDirection > 0 ? 1 : -1;
+  int remainingSteps = std::abs(stepDirection);
+  int candidate = currentNearest;
+
+  for (int guard = 0; guard < 48 && remainingSteps > 0; ++guard)
+  {
+    candidate += sign;
+    if (ScaleUtils::isPitchClassInScale(mode, candidate, rootNote))
+      --remainingSteps;
+  }
+
+  return static_cast<float>(candidate) + fractionalRemainder + refOffset;
+}
+} // namespace
+
+bool PianoRollComponent::nudgeSelectedNotesBySemitones(float semitoneDelta,
+                                                       bool useScaleSteps,
+                                                       bool commitNow)
+{
+  if (project == nullptr || std::abs(semitoneDelta) < 1.0e-6f)
     return false;
 
   auto selectedNotes = project->getSelectedNotes();
@@ -3812,6 +3842,7 @@ bool PianoRollComponent::nudgeSelectedNotesBySemitones(int semitoneDelta)
 
   constexpr float minMidi = static_cast<float>(MIN_MIDI_NOTE);
   constexpr float maxMidi = static_cast<float>(MAX_MIDI_NOTE);
+  const int refHz = project->getPitchReferenceHz();
 
   std::vector<Note *> notesToMove;
   std::vector<float> oldMidis;
@@ -3831,9 +3862,13 @@ bool PianoRollComponent::nudgeSelectedNotesBySemitones(int semitoneDelta)
     const float oldMidi = note->getMidiNote();
     const float offset = note->getPitchOffset();
     const float oldAdjustedMidi = oldMidi + offset;
+    const float targetAdjustedMidi =
+        useScaleSteps
+            ? stepMidiInScale(oldAdjustedMidi, semitoneDelta > 0.0f ? 1 : -1,
+                              selectedScaleMode, selectedScaleRootNote, refHz)
+            : (oldAdjustedMidi + semitoneDelta);
     const float movedAdjustedMidi =
-        juce::jlimit(minMidi, maxMidi,
-                     oldAdjustedMidi + static_cast<float>(semitoneDelta));
+        juce::jlimit(minMidi, maxMidi, targetAdjustedMidi);
     const float movedMidi = movedAdjustedMidi - offset;
 
     if (std::abs(movedMidi - oldMidi) <= 1.0e-6f)
@@ -3849,26 +3884,7 @@ bool PianoRollComponent::nudgeSelectedNotesBySemitones(int semitoneDelta)
   if (notesToMove.empty())
     return false;
 
-  auto rebuildAndNotify =
-      [this, dirtyStartFrame, dirtyEndFrame](const std::vector<Note *> &)
-  {
-    if (project == nullptr)
-      return;
-
-    PitchCurveProcessor::rebuildBaseFromNotes(*project);
-    invalidateBasePitchCache();
-
-    project->markNoteEditDirtyRange(dirtyStartFrame, dirtyEndFrame);
-
-    if (onPitchEdited)
-      onPitchEdited();
-    if (onPitchEditFinished)
-      onPitchEditFinished();
-
-    repaint();
-  };
-
-  if (undoManager)
+  if (commitNow && undoManager)
   {
     auto *projectPtr = project;
     auto action = std::make_unique<MultiNoteMidiNudgeAction>(
@@ -3891,10 +3907,22 @@ bool PianoRollComponent::nudgeSelectedNotesBySemitones(int semitoneDelta)
   {
     notesToMove[i]->setMidiNote(newMidis[i]);
     notesToMove[i]->markDirty();
-    notesToMove[i]->markSynthDirty();
+    if (commitNow)
+      notesToMove[i]->markSynthDirty();
   }
 
-  rebuildAndNotify(notesToMove);
+  PitchCurveProcessor::rebuildBaseFromNotes(*project);
+  invalidateBasePitchCache();
+  project->markNoteEditDirtyRange(dirtyStartFrame, dirtyEndFrame);
+  updatePitchToolHandlesFromSelection();
+  updatePreviewButtonBounds();
+
+  if (onPitchEdited)
+    onPitchEdited();
+  if (commitNow && onPitchEditFinished)
+    onPitchEditFinished();
+
+  repaint();
   return true;
 }
 
@@ -3942,7 +3970,7 @@ bool PianoRollComponent::keyPressed(const juce::KeyPress &key)
   {
     const int direction = keyCode == juce::KeyPress::upKey ? 1 : -1;
     const int step = mods.isShiftDown() ? 12 : 1;
-    return nudgeSelectedNotesBySemitones(direction * step);
+    return nudgeSelectedNotesBySemitones(static_cast<float>(direction * step));
   }
 
   return false;

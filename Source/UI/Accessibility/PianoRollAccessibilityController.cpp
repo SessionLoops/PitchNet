@@ -82,29 +82,6 @@ private:
     }
 };
 
-float stepInScale(float currentMidi, int stepDirection, ScaleMode mode, int rootNote, int referenceHz)
-{
-    if (mode == ScaleMode::Chromatic || mode == ScaleMode::None || stepDirection == 0)
-        return currentMidi + static_cast<float>(stepDirection);
-
-    const float refOffset = ScaleUtils::getReferenceOffsetSemitones(referenceHz);
-    const int currentNearest = static_cast<int>(std::lround(currentMidi - refOffset));
-    const float fractionalRemainder = (currentMidi - refOffset) - static_cast<float>(currentNearest);
-
-    const int sign = stepDirection > 0 ? 1 : -1;
-    int remainingSteps = std::abs(stepDirection);
-    int candidate = currentNearest;
-
-    for (int guard = 0; guard < 48 && remainingSteps > 0; ++guard)
-    {
-        candidate += sign;
-        if (ScaleUtils::isPitchClassInScale(mode, candidate, rootNote))
-            --remainingSteps;
-    }
-
-    return static_cast<float>(candidate) + fractionalRemainder + refOffset;
-}
-
 std::vector<breathnotes::Placement> collectDrawnBreathNotes(const Project& project)
 {
     std::vector<breathnotes::Placement> out;
@@ -1757,8 +1734,6 @@ bool PianoRollAccessibilityController::adjustVocalPitchSemitones(float deltaSemi
 
     beginVocalMidiCoalesce(selected);
 
-    constexpr float minMidi = static_cast<float>(MIN_MIDI_NOTE);
-    constexpr float maxMidi = static_cast<float>(MAX_MIDI_NOTE);
     const int refHz = proj->getPitchReferenceHz();
     const bool useScaleSteps = !fineCents &&
                                std::abs(std::abs(deltaSemitones) - 1.0f) < 1.0e-4f &&
@@ -1767,37 +1742,8 @@ bool PianoRollAccessibilityController::adjustVocalPitchSemitones(float deltaSemi
                                owner_.selectedScaleMode != ScaleMode::Chromatic &&
                                owner_.selectedScaleMode != ScaleMode::None;
 
-    bool anyMoved = false;
-    int minFrame = std::numeric_limits<int>::max();
-    int maxFrame = std::numeric_limits<int>::min();
-
-    for (auto* note : selected)
-    {
-        if (!note || note->isRest())
-            continue;
-
-        const float oldMidi = note->getMidiNote();
-        const float offset = note->getPitchOffset();
-        const float oldAdjusted = oldMidi + offset;
-        const float targetAdjusted = useScaleSteps
-                                         ? stepInScale(oldAdjusted,
-                                                       deltaSemitones > 0.0f ? 1 : -1,
-                                                       owner_.selectedScaleMode,
-                                                       owner_.selectedScaleRootNote,
-                                                       refHz)
-                                         : (oldAdjusted + deltaSemitones);
-        const float clampedAdjusted = juce::jlimit(minMidi, maxMidi, targetAdjusted);
-        const float newMidi = clampedAdjusted - offset;
-
-        if (std::abs(newMidi - oldMidi) > 1.0e-6f)
-        {
-            note->setMidiNote(newMidi);
-            note->markDirty();
-            anyMoved = true;
-            minFrame = std::min(minFrame, note->getStartFrame());
-            maxFrame = std::max(maxFrame, note->getEndFrame());
-        }
-    }
+    const bool anyMoved = owner_.nudgeSelectedNotesBySemitones(
+        deltaSemitones, useScaleSteps, /*commitNow=*/false);
 
     if (!anyMoved)
     {
@@ -1806,17 +1752,8 @@ bool PianoRollAccessibilityController::adjustVocalPitchSemitones(float deltaSemi
         return true;
     }
 
-    PitchCurveProcessor::rebuildBaseFromNotes(*proj);
-    owner_.invalidateBasePitchCache();
-    proj->markNoteEditDirtyRange(minFrame, maxFrame);
-    owner_.updatePitchToolHandlesFromSelection();
-    owner_.updatePreviewButtonBounds();
-
     if (owner_.onNoteDragAudition)
         owner_.onNoteDragAudition(*selected.front());
-    if (owner_.onPitchEdited)
-        owner_.onPitchEdited();
-    owner_.repaint();
 
     startTimer(kCoalesceDelayMs);
 
