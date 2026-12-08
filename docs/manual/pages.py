@@ -2,7 +2,7 @@
 # Each page body is an HTML fragment. [[fig:file|caption]] inserts a screenshot
 # from images/ when that file exists.
 
-VERSION = "1.0.2"
+VERSION = "1.0.3"
 
 def ico(name, alt=""):
     return f'<span class="ico"><img src="images/icons/btn-{name}.png" alt="{alt}"></span>'
