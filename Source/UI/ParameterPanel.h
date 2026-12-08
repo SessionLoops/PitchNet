@@ -152,6 +152,7 @@ private:
     MidiFileButton midiReferenceFileButton;
     ComboSelectionButton midiReferenceTrackButton;
     StyledToggleButton midiReferenceVisibilityToggle;
+    StyledToggleButton midiReferenceAlignToSongToggle;
     unsigned midiReferenceRevision = 0;
 
     // Interface language. "auto" follows the system language; anything else is

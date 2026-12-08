@@ -94,6 +94,44 @@ int main()
         checkRestoredReference(restored, false);
     }
 
+    // A new reference aligns to the song start; the choice is saved, and a
+    // guide saved before it existed reads back at the clip start.
+    CHECK(MidiReference::State{}.alignToSongStart);
+    CHECK(reopened.getMidiReference().alignToSongStart);
+    CHECK(saved.setMidiReference({ midiGuide, 1, true, false }));
+    {
+        Project clipAligned;
+        CHECK(ProjectSerializer::fromJson(clipAligned,
+            juce::JSON::parse(juce::JSON::toString(ProjectSerializer::toJson(saved)))));
+        CHECK(!clipAligned.getMidiReference().alignToSongStart);
+        checkRestoredReference(clipAligned, true);
+
+        auto legacy = juce::JSON::parse(juce::JSON::toString(ProjectSerializer::toJson(saved)));
+        auto reference = legacy.getProperty("midiReference", {});
+        CHECK(reference.getDynamicObject() != nullptr);
+        reference.getDynamicObject()->removeProperty("alignment");
+        Project old;
+        CHECK(ProjectSerializer::fromJson(old, legacy));
+        CHECK(!old.getMidiReference().alignToSongStart);
+    }
+
+    // Placement: aligned to the song, time zero is the song start and the
+    // guide runs past the clip; aligned to the clip, it starts and ends there.
+    {
+        const auto song = MidiReference::place(true, -12.0, 3.0, 8.0);
+        CHECK(song.origin == -12.0);
+        CHECK(std::isinf(song.start) && song.start < 0.0);
+        CHECK(std::isinf(song.end) && song.end > 0.0);
+        const auto clip = MidiReference::place(false, -12.0, 3.0, 8.0);
+        CHECK(clip.origin == 3.0 && clip.start == 3.0 && clip.end == 8.0);
+
+        // With the song starting 12 s before project zero, a note at 13-14 s
+        // of the song sits at 1-2 s of project time.
+        const std::vector<MidiReference::Note> notes{{13.0, 14.0, 62}};
+        CHECK(MidiReference::findPitchWithGreatestOverlap(
+                  notes, 1.2 - song.origin, 1.8 - song.origin) == 62);
+    }
+
     // Older project state has no guide and must clear one in a reused Project.
     CHECK(ProjectSerializer::fromJson(reopened, ProjectSerializer::toJson(Project{})));
     CHECK(!reopened.getMidiReference().guide);

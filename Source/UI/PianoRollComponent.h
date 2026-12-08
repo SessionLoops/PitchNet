@@ -384,7 +384,7 @@ private:
   void drawGameChunksDebugOverlay(juce::Graphics &g);
   void drawBreathNotes(juce::Graphics &g);
   void drawMidiReference(juce::Graphics &g) const;
-  std::pair<double, double> getMidiReferenceSpan() const;
+  MidiReference::Placement getMidiReferencePlacement() const;
   float getDoubleClickSnapTarget(const Note& note) const;
   // The same for any pitch sounding from startSeconds to endSeconds (project
   // time); polyphonic notes use it.

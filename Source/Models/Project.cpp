@@ -408,7 +408,8 @@ bool Project::setMidiReference(MidiReference::State state)
 
     auto& current = macroParameters->midiReference;
     if (current.guide == state.guide && current.selectedTrack == state.selectedTrack
-        && current.visible == state.visible)
+        && current.visible == state.visible
+        && current.alignToSongStart == state.alignToSongStart)
         return false;
 
     current = std::move(state);

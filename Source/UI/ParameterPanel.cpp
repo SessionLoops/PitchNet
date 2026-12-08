@@ -55,7 +55,7 @@ constexpr int kLanguageCardHeight =
     kInnerPadY + kSectionLabelHeight + kSectionLabelGap + kLanguageRowHeight + kInnerPadY;
 constexpr int kMidiReferenceCardHeight =
     kInnerPadY * 2 + kSectionLabelHeight + kSectionLabelGap +
-    kMidiButtonHeight * 2 + kControlRowHeight + kMidiExportRowGap + kRowGap;
+    kMidiButtonHeight * 2 + kControlRowHeight * 2 + kMidiExportRowGap + kRowGap * 2;
 
 // Six cards with a gap between each.
 constexpr int kPreferredPanelHeight =
@@ -310,6 +310,17 @@ ParameterPanel::ParameterPanel()
             return;
         auto state = project->getMidiReference();
         state.visible = midiReferenceVisibilityToggle.getToggleState();
+        editMidiReference(std::move(state));
+    };
+    addAndMakeVisible(midiReferenceAlignToSongToggle);
+    midiReferenceAlignToSongToggle.setClickingTogglesState(true);
+    midiReferenceAlignToSongToggle.setToggleState(true, juce::dontSendNotification);
+    midiReferenceAlignToSongToggle.onClick = [this]
+    {
+        if (!project)
+            return;
+        auto state = project->getMidiReference();
+        state.alignToSongStart = midiReferenceAlignToSongToggle.getToggleState();
         editMidiReference(std::move(state));
     };
 
@@ -789,6 +800,8 @@ void ParameterPanel::resized()
 
     bounds.removeFromTop(rowGap);
     midiReferenceVisibilityToggle.setBounds(bounds.removeFromTop(kControlRowHeight));
+    bounds.removeFromTop(rowGap);
+    midiReferenceAlignToSongToggle.setBounds(bounds.removeFromTop(kControlRowHeight));
 
     // =========================================================================
     // UI CARD
@@ -1012,6 +1025,8 @@ void ParameterPanel::refreshLocalisedText()
     midiDragButton.setTooltip(TR("tooltip.midi_drag"));
     midiReferenceSectionLabel.setText(TR("panel.midi"), juce::dontSendNotification);
     midiReferenceVisibilityToggle.setButtonText(TR("param.show_midi_reference"));
+    midiReferenceAlignToSongToggle.setButtonText(TR("param.midi_reference_align_song"));
+    midiReferenceAlignToSongToggle.setTooltip(TR("tooltip.midi_reference_align_song"));
     refreshMidiReferenceControls();
 
     chromaticToggle.setButtonText(TR("param.chromatic"));
@@ -1057,7 +1072,11 @@ void ParameterPanel::setMidiReference(juce::String filename,
 {
     auto guide = std::make_shared<MidiReference::Guide>(
         MidiReference::Guide{ std::move(filename), std::move(tracks) });
-    editMidiReference({ std::move(guide), 0, true });
+    // A new file keeps the alignment chosen for the one it replaces.
+    const bool alignToSongStart = project && project->getMidiReference().guide
+        ? project->getMidiReference().alignToSongStart
+        : true;
+    editMidiReference({ std::move(guide), 0, true, alignToSongStart });
 }
 
 void ParameterPanel::editMidiReference(MidiReference::State state)
@@ -1081,6 +1100,8 @@ void ParameterPanel::refreshMidiReferenceControls()
     midiReferenceTrackButton.setEnabled(loaded);
     midiReferenceVisibilityToggle.setEnabled(loaded);
     midiReferenceVisibilityToggle.setToggleState(state.visible, juce::dontSendNotification);
+    midiReferenceAlignToSongToggle.setEnabled(loaded);
+    midiReferenceAlignToSongToggle.setToggleState(state.alignToSongStart, juce::dontSendNotification);
 
     const auto trackName = loaded
         ? getMidiReferenceTrackLabel(state.guide->tracks[state.selectedTrack])

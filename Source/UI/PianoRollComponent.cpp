@@ -1410,18 +1410,23 @@ void PianoRollComponent::setMidiReferenceNotes(const std::vector<MidiReference::
   repaint();
 }
 
-std::pair<double, double> PianoRollComponent::getMidiReferenceSpan() const
+MidiReference::Placement PianoRollComponent::getMidiReferencePlacement() const
 {
   const auto& audio = project->getAudioData();
-  double origin = audio.timelineOffsetSeconds;
-  double end = audio.getDuration();
+  double clipStart = audio.timelineOffsetSeconds;
+  double clipEnd = audio.getDuration();
   if (!audio.playbackRegionRanges.empty())
   {
     // A trimmed ARA region begins inside its audio modification.
-    origin = audio.playbackRegionRanges.front().first;
-    end = std::min(end, audio.playbackRegionRanges.front().second);
+    clipStart = audio.playbackRegionRanges.front().first;
+    clipEnd = std::min(clipEnd, audio.playbackRegionRanges.front().second);
   }
-  return {origin, end};
+  // Host timeline = project time + display offset, so the song start (host
+  // time 0) is at minus the offset: 0 in the standalone app and non-ARA
+  // captures, the active region's own mapping in ARA (as for the chord lane).
+  const double songStart = coordMapper ? -coordMapper->getTimelineDisplayOffset() : 0.0;
+  return MidiReference::place(project->getMidiReference().alignToSongStart, songStart,
+                              clipStart, clipEnd);
 }
 
 float PianoRollComponent::getDoubleClickSnapTarget(const Note& note) const
@@ -1441,11 +1446,11 @@ float PianoRollComponent::getDoubleClickSnapTarget(float pitch, double noteStart
                                        project->getScaleRootNote(), pitchReferenceHz);
     case DoubleClickSnapMode::MidiReference:
     {
-      const auto [origin, end] = getMidiReferenceSpan();
-      const double startSeconds = std::max<double>(origin, noteStartSeconds);
-      const double endSeconds = std::min<double>(end, noteEndSeconds);
+      const auto placement = getMidiReferencePlacement();
+      const double startSeconds = std::max<double>(placement.start, noteStartSeconds);
+      const double endSeconds = std::min<double>(placement.end, noteEndSeconds);
       const auto target = MidiReference::findPitchWithGreatestOverlap(
-          midiReferenceNotes, startSeconds - origin, endSeconds - origin);
+          midiReferenceNotes, startSeconds - placement.origin, endSeconds - placement.origin);
       return target ? static_cast<float>(*target) + ScaleUtils::getReferenceOffsetSemitones(pitchReferenceHz)
                     : pitch;
     }
@@ -1460,9 +1465,9 @@ void PianoRollComponent::drawMidiReference(juce::Graphics &g) const
   if (!midiReferenceVisible || midiReferenceNotes.empty() || project == nullptr)
     return;
 
-  const auto [origin, end] = getMidiReferenceSpan();
+  const auto [origin, start, end] = getMidiReferencePlacement();
   const auto clip = g.getClipBounds();
-  const double visibleStart = std::max(origin, xToTime(static_cast<float>(clip.getX())));
+  const double visibleStart = std::max(start, xToTime(static_cast<float>(clip.getX())));
   const double visibleEnd = std::min(end, xToTime(static_cast<float>(clip.getRight())));
   const float referenceOffset = ScaleUtils::getReferenceOffsetSemitones(pitchReferenceHz);
   const auto referenceColour = juce::Colour(0xFF73D3E8u);
@@ -1471,12 +1476,12 @@ void PianoRollComponent::drawMidiReference(juce::Graphics &g) const
   constexpr float borderWidth = 1.0f;
   for (const auto& note : midiReferenceNotes)
   {
-    const double start = origin + note.startSeconds;
+    const double noteStart = std::max(start, origin + note.startSeconds);
     const double stop = std::min(end, origin + note.endSeconds);
-    if (stop <= visibleStart || start >= visibleEnd || stop <= start)
+    if (stop <= visibleStart || noteStart >= visibleEnd || stop <= noteStart)
       continue;
 
-    const float x = timeToX(start);
+    const float x = timeToX(noteStart);
     const float y = midiToY(static_cast<float>(note.midiPitch) + referenceOffset);
     const juce::Rectangle<float> bounds(x, y, timeToX(stop) - x, pixelsPerSemitone);
     if (!clip.toFloat().intersects(bounds))

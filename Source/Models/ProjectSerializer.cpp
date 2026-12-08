@@ -23,6 +23,7 @@ juce::var writeMidiReference(const MidiReference::State& state)
     auto* guide = new juce::DynamicObject();
     guide->setProperty("filename", state.guide->filename);
     guide->setProperty("visible", state.visible);
+    guide->setProperty("alignment", state.alignToSongStart ? "song" : "clip");
     guide->setProperty("selectedTrack", state.guide->tracks[state.selectedTrack].number);
 
     juce::Array<juce::var> tracks;
@@ -96,7 +97,10 @@ MidiReference::State readMidiReference(const juce::var& value)
     if (guide->tracks.empty())
         return {};
 
-    return { std::move(guide), selectedTrack, static_cast<bool>(value.getProperty("visible", false)) };
+    // No "alignment": saved before the choice, when the guide began at the clip.
+    const bool alignToSongStart = value.getProperty("alignment", "clip").toString() == "song";
+    return { std::move(guide), selectedTrack, static_cast<bool>(value.getProperty("visible", false)),
+             alignToSongStart };
 }
 
 bool writeString(juce::OutputStream& out, const juce::String& text)
