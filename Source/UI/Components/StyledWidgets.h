@@ -477,6 +477,38 @@ public:
 };
 
 /**
+ * A side-panel button that opens something (a popup, a dialog), drawn like
+ * ComboSelectionButton without its chevron so it does not read as a menu.
+ */
+class PanelActionButton : public juce::TextButton
+{
+public:
+    explicit PanelActionButton(const juce::String& buttonText = {})
+        : juce::TextButton(buttonText)
+    {
+        setMouseCursor(juce::MouseCursor::PointingHandCursor);
+    }
+
+    void paintButton(juce::Graphics& g, bool highlighted, bool down) override
+    {
+        auto colour = juce::Colour(0xFF30302Eu);
+        if (down)
+            colour = colour.brighter(0.10f);
+        else if (highlighted)
+            colour = colour.brighter(0.05f);
+
+        g.setColour(colour);
+        g.fillRoundedRectangle(getLocalBounds().toFloat(), 5.0f);
+
+        const float alpha = isEnabled() ? 1.0f : 0.5f;
+        g.setColour(juce::Colour(0xFFE6E6E6u).withMultipliedAlpha(alpha));
+        g.setFont(AppFont::getFont(13.0f));
+        g.drawFittedText(getButtonText(), getLocalBounds().reduced(9, 0),
+                         juce::Justification::centred, 1);
+    }
+};
+
+/**
  * Pre-styled label — muted secondary text.
  */
 class StyledLabel : public juce::Label

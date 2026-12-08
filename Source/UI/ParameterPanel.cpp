@@ -50,7 +50,7 @@ constexpr int kPitchCardHeight =
     ((kRowGap + 1) + kControlRowHeight) * 3 + kInnerPadY;
 constexpr int kUiCardHeight =
     kInnerPadY + kSectionLabelHeight + kSectionLabelGap +
-    kControlRowHeight * 3 + kRowGap * 2 + kInnerPadY;
+    kControlRowHeight * 4 + kRowGap * 3 + kInnerPadY;
 constexpr int kLanguageCardHeight =
     kInnerPadY + kSectionLabelHeight + kSectionLabelGap + kLanguageRowHeight + kInnerPadY;
 constexpr int kMidiReferenceCardHeight =
@@ -497,6 +497,13 @@ ParameterPanel::ParameterPanel()
             onChordTrackVisibilityChanged(showChordTrackToggle.getToggleState());
     };
 
+    addAndMakeVisible(shortcutsButton);
+    shortcutsButton.onClick = [this]()
+    {
+        if (onShortcutsClicked)
+            onShortcutsClicked();
+    };
+
     timelineBeatButton.setButtonText(getTimelineBeatLabel(timelineBeatNumerator, timelineBeatDenominator));
     timelineGridButton.setButtonText(getTimelineGridLabel(timelineGridDivision));
     dragSnapModeButton.setButtonText(getDragSnapModeLabel(dragSnapMode));
@@ -827,6 +834,8 @@ void ParameterPanel::resized()
     brightnessLabel.setBounds(brightnessRow.removeFromLeft(
         juce::jmin(brightnessLabelWidth, labelSpace)));
     brightnessSlider.setBounds(brightnessRow.reduced(0, 2));
+    bounds.removeFromTop(rowGap);
+    shortcutsButton.setBounds(bounds.removeFromTop(kControlRowHeight));
 
     const int uiCardBottom = bounds.getY() + innerPadY;
     uiCardBounds = juce::Rectangle<int>(
@@ -1021,6 +1030,8 @@ void ParameterPanel::refreshLocalisedText()
     brightnessSlider.setName(TR("param.brightness"));
     showBreathsAndSibilanceToggle.setButtonText(TR("param.show_breaths_and_sibilance"));
     showChordTrackToggle.setButtonText(TR("param.show_chord_track"));
+    shortcutsButton.setButtonText(TR("param.navigation_shortcuts"));
+    shortcutsButton.setTooltip(TR("tooltip.navigation_shortcuts"));
     midiDragButton.setButtonText(TR("param.midi_drag"));
     midiDragButton.setTooltip(TR("tooltip.midi_drag"));
     midiReferenceSectionLabel.setText(TR("panel.midi"), juce::dontSendNotification);

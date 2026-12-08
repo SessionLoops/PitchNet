@@ -921,6 +921,7 @@ MainComponent::MainComponent(bool enableAudioDevice)
     pianoRoll.setChordTrackEnabled(show);
     settingsManager->saveConfig();
   };
+  parameterPanel.onShortcutsClicked = [this] { showNavigationShortcuts(); };
   parameterPanel.onCreateMidiDragFile = [this]() { return createMidiDragFile(); };
   parameterPanel.onExportMidiClicked = [this]() { exportMidiFile(); };
   parameterPanel.onOpenMidiReference = [this] { openMidiReference(); };
@@ -1409,6 +1410,7 @@ MainComponent::MainComponent(bool enableAudioDevice)
   // Register commands with the command manager
   commandManager->registerAllCommandsForTarget(this);
   commandManager->setFirstCommandTarget(this);
+  applyStoredKeyMappings();
 
   if (menuHandler)
     menuHandler->setApplicationCommandManagerToWatch(commandManager.get());
@@ -1750,7 +1752,8 @@ void MainComponent::paint(juce::Graphics &g)
 void MainComponent::paintOverChildren(juce::Graphics &g)
 {
   const bool settingsOverlayVisible =
-      settingsOverlay != nullptr && settingsOverlay->isVisible();
+      (settingsOverlay != nullptr && settingsOverlay->isVisible()) ||
+      (shortcutsOverlay != nullptr && shortcutsOverlay->isVisible());
 
   constexpr int scrollBarWidth = 8;
   const int y = toolbar.getBottom();
@@ -1805,6 +1808,8 @@ void MainComponent::resized()
 
   if (settingsOverlay)
     settingsOverlay->setBounds(getLocalBounds());
+  if (shortcutsOverlay)
+    shortcutsOverlay->setBounds(getLocalBounds());
 
   analysisBackdrop.setBounds(getLocalBounds());
   analysisProgressPopup.setBounds(getLocalBounds().withSizeKeepingCentre(399, 98));
@@ -1839,6 +1844,10 @@ void MainComponent::mouseDoubleClick(const juce::MouseEvent &e)
 
 void MainComponent::timerCallback()
 {
+  // Keys changed in another editor window (or loaded with a shortcut set).
+  if (appliedKeyMappingsVersion != NavigationShortcuts::getKeyMappingsVersion())
+    applyStoredKeyMappings();
+
   dispatchPendingDragAudition();
   refreshNoteAuditions();
 
@@ -4550,6 +4559,47 @@ void MainComponent::showSettings()
   settingsOverlay->grabKeyboardFocus();
 }
 
+void MainComponent::applyStoredKeyMappings()
+{
+  appliedKeyMappingsVersion = NavigationShortcuts::getKeyMappingsVersion();
+  if (!commandManager)
+    return;
+  auto *mappings = commandManager->getKeyMappings();
+  const auto &stored = NavigationShortcuts::getKeyMappings();
+  if (stored.isEmpty())
+    mappings->resetToDefaultMappings();
+  else if (const auto xml = juce::parseXML(stored))
+    mappings->restoreFromXml(*xml);
+  commandManager->commandStatusChanged();
+}
+
+void MainComponent::showNavigationShortcuts()
+{
+  if (!shortcutsOverlay)
+  {
+    shortcutsOverlay = std::make_unique<NavigationShortcutsOverlay>();
+    addChildComponent(shortcutsOverlay.get());
+    shortcutsOverlay->onClose = [this]
+    {
+      if (shortcutsOverlay)
+        shortcutsOverlay->setVisible(false);
+      pianoRoll.grabKeyboardFocus();
+    };
+    // The piano roll reads the shortcuts on every gesture; only saving is left.
+    shortcutsOverlay->getPanel().onChanged = [this]
+    {
+      if (settingsManager)
+        settingsManager->saveConfig();
+    };
+  }
+
+  shortcutsOverlay->getPanel().setCommandManager(commandManager.get());
+  shortcutsOverlay->setBounds(getLocalBounds());
+  shortcutsOverlay->setVisible(true);
+  shortcutsOverlay->toFront(true);
+  shortcutsOverlay->grabKeyboardFocus();
+}
+
 bool MainComponent::isInterestedInFileDrag(const juce::StringArray &files)
 {
   if (isPluginMode())
@@ -5381,6 +5431,12 @@ void MainComponent::getCommandInfo(juce::CommandID commandID,
   default:
     break;
   }
+
+  // The View commands are for development (Settings holds debug options and
+  // the pitch overlays have no menu), so the Shortcuts popup leaves them out.
+  if (commandID == CommandIDs::showSettings || commandID == CommandIDs::showAbout ||
+      commandID == CommandIDs::showDeltaPitch || commandID == CommandIDs::showBasePitch)
+    result.flags |= juce::ApplicationCommandInfo::hiddenFromKeyEditor;
 }
 
 bool MainComponent::perform(const ApplicationCommandTarget::InvocationInfo &info)

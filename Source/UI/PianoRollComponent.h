@@ -83,6 +83,10 @@ public:
   void mouseWheelMove(const juce::MouseEvent &e,
                       const juce::MouseWheelDetails &wheel) override;
   void mouseMagnify(const juce::MouseEvent &e, float scaleFactor) override;
+  // The wheel's zooms, keeping what is under the pointer in place. Positions
+  // are relative to the note area's top-left corner.
+  void zoomTimeFromWheel(float zoomFactor, float mouseX);
+  void zoomPitchFromWheel(float zoomFactor, float mouseY);
   void modifierKeysChanged(const juce::ModifierKeys &modifiers) override;
 
   // Focus handling - re-grab focus when lost (important for plugin mode)

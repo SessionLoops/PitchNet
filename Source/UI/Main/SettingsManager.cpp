@@ -1,4 +1,5 @@
 #include "SettingsManager.h"
+#include "../../Utils/NavigationShortcuts.h"
 #include "../../Utils/AppLogger.h"
 #include "../GpuDeviceList.h"
 
@@ -301,6 +302,14 @@ void SettingsManager::loadConfig()
               static_cast<bool>(config.getProperty("showSibilance", true));
         if (configObj->hasProperty("showChordTrack"))
           showChordTrack = static_cast<bool>(configObj->getProperty("showChordTrack"));
+        NavigationShortcuts::savedSetsFromVar(
+            configObj->getProperty("shortcutSets"));
+        // Absent once every key is back on its default.
+        NavigationShortcuts::setKeyMappings(
+            configObj->getProperty("keyMappings").toString());
+        if (configObj->hasProperty("navigationShortcuts"))
+          NavigationShortcuts::set(NavigationShortcuts::fromVar(
+              configObj->getProperty("navigationShortcuts")));
         if (configObj->hasProperty("overviewVisible"))
           overviewVisible =
               static_cast<bool>(configObj->getProperty("overviewVisible"));
@@ -381,6 +390,11 @@ void SettingsManager::saveConfig()
   config->setProperty("uiBrightnessPercent", uiBrightnessPercent);
   config->setProperty("showBreathsAndSibilance", showBreathsAndSibilance);
   config->setProperty("showChordTrack", showChordTrack);
+  config->setProperty("shortcutSets", NavigationShortcuts::savedSetsToVar());
+  if (NavigationShortcuts::getKeyMappings().isNotEmpty())
+    config->setProperty("keyMappings", NavigationShortcuts::getKeyMappings());
+  config->setProperty("navigationShortcuts",
+                      NavigationShortcuts::toVar(NavigationShortcuts::get()));
   config->setProperty("liveAuditionEnabled", liveAuditionEnabled);
   config->setProperty("liveAuditionPolyphonicEnabled", liveAuditionPolyphonicEnabled);
   config->setProperty("followPlayback", followPlayback);

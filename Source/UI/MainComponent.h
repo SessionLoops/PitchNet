@@ -21,6 +21,7 @@
 #include "PianoRollComponent.h"
 #include "PianoRollWorkspaceView.h"
 #include "SettingsOverlay.h"
+#include "NavigationShortcutsOverlay.h"
 #include "ToolbarComponent.h"
 #include "Workspace/WorkspaceComponent.h"
 
@@ -379,6 +380,10 @@ private:
   void jumpTransport(bool forward);
   void resynthesizeIncremental(); // Incremental synthesis on edit
   void showSettings();
+  void showNavigationShortcuts();
+  // Puts the keyboard shortcuts the user set (NavigationShortcuts) into
+  // effect in this editor's command manager.
+  void applyStoredKeyMappings();
   void openRecentFile(const juce::File &file);
   void addRecentFile(const juce::File &file);
   void refreshRecentFilesMenu();
@@ -527,6 +532,8 @@ private:
   std::shared_ptr<juce::TooltipWindow> tooltipWindow;
 
   std::unique_ptr<SettingsOverlay> settingsOverlay;
+  std::unique_ptr<NavigationShortcutsOverlay> shortcutsOverlay;
+  int appliedKeyMappingsVersion = -1;
   // Experimental polyphonic test bench (standalone only), Source/UI/Polyphonic.
 
   std::unique_ptr<juce::FileChooser> fileChooser;

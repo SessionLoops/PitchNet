@@ -82,6 +82,7 @@ public:
     std::function<void(double)> onUiBrightnessChanged;
     std::function<void(bool)> onNoiseVisibilityChanged;
     std::function<void(bool)> onChordTrackVisibilityChanged;
+    std::function<void()> onShortcutsClicked;
     std::function<void(SynthesisEngineType)> onSynthesisEngineChanged;
     std::function<void(int)> onRenderDeviceChanged;
     // The Input menu or the Analysis card asks for another analysis mode or
@@ -218,6 +219,8 @@ private:
     juce::Slider brightnessSlider;
     StyledToggleButton showBreathsAndSibilanceToggle;
     StyledToggleButton showChordTrackToggle;
+    // Opens the Shortcuts popup.
+    PanelActionButton shortcutsButton;
 
     int selectedScaleRootNote = 0;
     ScaleMode selectedScaleMode = ScaleMode::Chromatic;

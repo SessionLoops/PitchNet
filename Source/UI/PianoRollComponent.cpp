@@ -10,6 +10,7 @@
 #include "../Utils/CurveResampler.h"
 #include "../Utils/Constants.h"
 #include "../Utils/Localization.h"
+#include "../Utils/NavigationShortcuts.h"
 #include "../Utils/UI/TimecodeFont.h"
 #include "../Utils/UI/Theme.h"
 #include "../Utils/PitchCurveProcessor.h"
@@ -2505,6 +2506,18 @@ void PianoRollComponent::mouseDown(const juce::MouseEvent &e)
     return;
   }
 
+  // Middle-button drag is the hand tool when the shortcuts ask for it: the
+  // view follows the pointer, over the keys and rulers too.
+  if (e.mods.isMiddleButtonDown() &&
+      NavigationShortcuts::get().middleDrag ==
+          NavigationShortcuts::MiddleDragAction::Pan)
+  {
+    modifierPanDragActive = true;
+    modifierPanLastPosition = e.position;
+    setMouseCursor(juce::MouseCursor::DraggingHandCursor);
+    return;
+  }
+
   // Middle-mouse scrub: click-and-drag anywhere in the timeline/canvas
   // (ruler or note area) to move the playback cursor, mirroring Reaper's
   // own middle-button scrub. Takes priority over every other gesture so
@@ -3300,143 +3313,127 @@ void PianoRollComponent::mouseWheelMove(const juce::MouseEvent &e,
                                         const juce::MouseWheelDetails &wheel)
 {
   closeChordEditor(false); // it would stay over a chord that scrolled away
-  float scrollMultiplier = wheel.isSmooth ? 200.0f : 80.0f;
-  const int visibleHeight = getVisibleContentHeight();
+  const float scrollMultiplier = wheel.isSmooth ? 200.0f : 80.0f;
+  const auto &shortcuts = NavigationShortcuts::get();
+
+  int modifierFlags = NavigationShortcuts::None;
+  if (e.mods.isCommandDown() || e.mods.isCtrlDown())
+    modifierFlags |= NavigationShortcuts::Command;
+  if (e.mods.isShiftDown())
+    modifierFlags |= NavigationShortcuts::Shift;
+  if (e.mods.isAltDown())
+    modifierFlags |= NavigationShortcuts::Alt;
+
+  // A zoom follows the dominant wheel axis: macOS turns Shift+wheel into a
+  // sideways scroll, so a zoom bound to Shift arrives in deltaX.
+  const float zoomDelta =
+      (std::abs(wheel.deltaY) >= std::abs(wheel.deltaX) ? wheel.deltaY
+                                                         : wheel.deltaX) *
+      (shortcuts.invertZoom ? -1.0f : 1.0f);
+  const float zoomFactor = 1.0f + zoomDelta * 0.3f;
+  const float mouseX = static_cast<float>(e.x - pianoKeysWidth);
+  const float mouseY = static_cast<float>(e.y - getHeaderHeight());
+
+  // Hover zoom: a bare wheel over the piano keys zooms pitch, over the time
+  // ruler zooms time.
+  if (modifierFlags == NavigationShortcuts::None &&
+      shortcuts.wheelOverRulersZooms)
+  {
+    if (e.x < pianoKeysWidth)
+    {
+      zoomPitchFromWheel(zoomFactor, mouseY);
+      return;
+    }
+    if (e.y < getHeaderHeight())
+    {
+      zoomTimeFromWheel(zoomFactor, mouseX);
+      return;
+    }
+  }
+
+  const auto action = NavigationShortcuts::resolveWheel(shortcuts, modifierFlags);
+  if (!action)
+    return;
+
+  switch (*action)
+  {
+    case NavigationShortcuts::WheelAction::ScrollVertical:
+    {
+      // A trackpad scrolls both ways at once.
+      if (std::abs(wheel.deltaX) > 0.001f)
+        horizontalScrollBar.setCurrentRangeStart(
+            clampScrollX(scrollX - wheel.deltaX * scrollMultiplier));
+      if (std::abs(wheel.deltaY) > 0.001f)
+        verticalScrollBar.setCurrentRangeStart(
+            scrollY - wheel.deltaY * scrollMultiplier);
+      return;
+    }
+    case NavigationShortcuts::WheelAction::ScrollHorizontal:
+    {
+      const float delta =
+          std::abs(wheel.deltaX) > 0.001f ? wheel.deltaX : wheel.deltaY;
+      if (std::abs(delta) > 0.001f)
+        horizontalScrollBar.setCurrentRangeStart(
+            clampScrollX(scrollX - delta * scrollMultiplier));
+      return;
+    }
+    case NavigationShortcuts::WheelAction::ZoomHorizontal:
+      zoomTimeFromWheel(zoomFactor, mouseX);
+      return;
+    case NavigationShortcuts::WheelAction::ZoomVertical:
+      zoomPitchFromWheel(zoomFactor, mouseY);
+      return;
+    case NavigationShortcuts::WheelAction::Count:
+      return;
+  }
+}
+
+void PianoRollComponent::zoomTimeFromWheel(float zoomFactor, float mouseX)
+{
   const int visibleWidth = getVisibleContentWidth();
   const double totalTime = getTimelineDuration();
-  const float minPpsForFill =
-      visibleHeight > 0
-          ? static_cast<float>(visibleHeight) / (MAX_MIDI_NOTE - MIN_MIDI_NOTE + 1)
-          : MIN_PIXELS_PER_SEMITONE;
-  const float minPps = std::max(MIN_PIXELS_PER_SEMITONE, minPpsForFill);
   const float minPpsX =
       (visibleWidth > 0 && totalTime > 0.0)
           ? std::max(MIN_PIXELS_PER_SECOND,
                      static_cast<float>(visibleWidth / totalTime))
           : MIN_PIXELS_PER_SECOND;
 
-  bool isOverPianoKeys = e.x < pianoKeysWidth;
-  bool isOverTimeline = e.y < getHeaderHeight();
+  // Keep the time under the pointer where it is.
+  const double timeAtMouse = xToTime(mouseX + static_cast<float>(scrollX));
+  const float newPps =
+      juce::jlimit(minPpsX, MAX_PIXELS_PER_SECOND, pixelsPerSecond * zoomFactor);
+  pixelsPerSecond = newPps;
+  coordMapper->setPixelsPerSecond(newPps);
+  scrollX = clampScrollX(static_cast<double>(timeAtMouse * newPps - mouseX));
+  coordMapper->setScrollX(scrollX);
 
-  // Hover-based zoom (no modifier keys needed)
-  if (!e.mods.isCommandDown() && !e.mods.isCtrlDown())
+  updateScrollBars();
+  repaint();
+  if (onZoomChanged)
+    onZoomChanged(pixelsPerSecond);
+}
+
+void PianoRollComponent::zoomPitchFromWheel(float zoomFactor, float mouseY)
+{
+  const int visibleHeight = getVisibleContentHeight();
+  const float minPpsForFill =
+      visibleHeight > 0
+          ? static_cast<float>(visibleHeight) / (MAX_MIDI_NOTE - MIN_MIDI_NOTE + 1)
+          : MIN_PIXELS_PER_SEMITONE;
+  const float minPps = std::max(MIN_PIXELS_PER_SEMITONE, minPpsForFill);
+
+  if (zoomFactor < 1.0f)
   {
-    // Over piano keys: vertical zoom
-    if (isOverPianoKeys)
-    {
-      float mouseY = e.y - getHeaderHeight();
-
-      float zoomFactor = 1.0f + wheel.deltaY * 0.3f;
-      if (zoomFactor < 1.0f)
-      {
-        const float range = minPps * 0.35f;
-        const float t = range > 0.0f ? juce::jlimit(0.0f, 1.0f, (pixelsPerSemitone - minPps) / range) : 0.0f;
-        zoomFactor = 1.0f + (zoomFactor - 1.0f) * t; // elastic resistance near min
-      }
-      float newPps = pixelsPerSemitone * zoomFactor;
-      newPps = juce::jlimit(minPps, MAX_PIXELS_PER_SEMITONE, newPps);
-      setPixelsPerSemitone(newPps, mouseY);
-      return;
-    }
-
-    // Over timeline: horizontal zoom
-    if (isOverTimeline)
-    {
-      // Calculate time at mouse position before zoom
-      float mouseX = e.x - pianoKeysWidth;
-      double timeAtMouse = (mouseX + scrollX) / pixelsPerSecond;
-
-      float zoomFactor = 1.0f + wheel.deltaY * 0.3f;
-      float newPps = pixelsPerSecond * zoomFactor;
-      newPps =
-          juce::jlimit(minPpsX, MAX_PIXELS_PER_SECOND, newPps);
-      pixelsPerSecond = newPps;
-      coordMapper->setPixelsPerSecond(newPps);
-
-      // Adjust scroll position to keep time at mouse position fixed
-      double newScrollX = timeAtMouse * pixelsPerSecond - mouseX;
-      newScrollX = clampScrollX(newScrollX);
-      scrollX = newScrollX;
-      coordMapper->setScrollX(newScrollX);
-
-      updateScrollBars();
-      repaint();
-      if (onZoomChanged)
-        onZoomChanged(pixelsPerSecond);
-      return;
-    }
-
-    // Normal scrolling in grid area
-    float deltaX = wheel.deltaX;
-    float deltaY = wheel.deltaY;
-
-    if (e.mods.isShiftDown() && std::abs(deltaX) < 0.001f)
-    {
-      deltaX = deltaY;
-      deltaY = 0.0f;
-    }
-
-    if (std::abs(deltaX) > 0.001f)
-    {
-      double newScrollX = scrollX - deltaX * scrollMultiplier;
-      newScrollX = clampScrollX(newScrollX);
-      horizontalScrollBar.setCurrentRangeStart(newScrollX);
-    }
-
-    if (std::abs(deltaY) > 0.001f)
-    {
-      double newScrollY = scrollY - deltaY * scrollMultiplier;
-      verticalScrollBar.setCurrentRangeStart(newScrollY);
-    }
-    return;
+    // Elastic resistance near the smallest zoom.
+    const float range = minPps * 0.35f;
+    const float t = range > 0.0f
+        ? juce::jlimit(0.0f, 1.0f, (pixelsPerSemitone - minPps) / range)
+        : 0.0f;
+    zoomFactor = 1.0f + (zoomFactor - 1.0f) * t;
   }
-
-  // Key-based zoom in grid area
-  if (e.mods.isCommandDown() || e.mods.isCtrlDown())
-  {
-    float zoomFactor = 1.0f + wheel.deltaY * 0.3f;
-
-    if (e.mods.isShiftDown())
-    {
-      // Vertical zoom - center on mouse position
-      float mouseY = static_cast<float>(e.y - getHeaderHeight());
-      float midiAtMouse = yToMidi(mouseY + static_cast<float>(scrollY));
-
-      float newPps = pixelsPerSemitone * zoomFactor;
-      if (zoomFactor < 1.0f)
-      {
-        const float range = minPps * 0.35f;
-        const float t = range > 0.0f ? juce::jlimit(0.0f, 1.0f, (pixelsPerSemitone - minPps) / range) : 0.0f;
-        newPps = pixelsPerSemitone * (1.0f + (zoomFactor - 1.0f) * t);
-      }
-      juce::ignoreUnused(midiAtMouse);
-      setPixelsPerSemitone(newPps, mouseY);
-    }
-    else
-    {
-      // Horizontal zoom - center on mouse position
-      float mouseX = static_cast<float>(e.x - pianoKeysWidth);
-      double timeAtMouse = xToTime(mouseX + static_cast<float>(scrollX));
-
-      float newPps = pixelsPerSecond * zoomFactor;
-      newPps =
-          juce::jlimit(minPpsX, MAX_PIXELS_PER_SECOND, newPps);
-
-      // Adjust scroll to keep mouse position stable
-      pixelsPerSecond = newPps;
-      coordMapper->setPixelsPerSecond(newPps);
-      float newMouseX = static_cast<float>(timeAtMouse * newPps);
-      scrollX = clampScrollX(static_cast<double>(newMouseX - mouseX));
-      coordMapper->setScrollX(scrollX);
-
-      coordMapper->setPixelsPerSecond(newPps);
-      updateScrollBars();
-      repaint();
-
-      if (onZoomChanged)
-        onZoomChanged(pixelsPerSecond);
-    }
-  }
+  setPixelsPerSemitone(juce::jlimit(minPps, MAX_PIXELS_PER_SEMITONE,
+                                    pixelsPerSemitone * zoomFactor),
+                       mouseY);
 }
 
 void PianoRollComponent::mouseMagnify(const juce::MouseEvent &e,

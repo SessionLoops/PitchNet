@@ -26,6 +26,7 @@ set(PITCHNET_TEST_SOURCES
     FormantShiftTests.cpp
     HostSyncTempoTests.cpp
     MidiReferenceTests.cpp
+    NavigationShortcutsTests.cpp
     NoteGainCurveTests.cpp
     NonAraLifecycleTests.cpp
     OctaveErrorRepairTests.cpp
