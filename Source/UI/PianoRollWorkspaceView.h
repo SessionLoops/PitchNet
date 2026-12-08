@@ -27,6 +27,9 @@ public:
   void refreshOverview();
   void repaintOverviewViewport();
   void setOverviewVisible(bool visible);
+  // When false (standalone), the overview keeps the app-wide setting and a
+  // newly set project adopts it instead of overriding it.
+  void setOverviewFollowsProject(bool follows) { overviewFollowsProject = follows; }
   std::function<void(bool)> onOverviewVisibilityChanged;
   void setRegionPreviews(MainViewRegionPreviewList previews);
   // Clip / Track mode (ARA only). The toggle itself lives in the toolbar.
@@ -56,6 +59,7 @@ private:
   ToggleButton overviewToggleButton;
   bool trackViewModeAvailable = false;
   bool overviewVisible = false;
+  bool overviewFollowsProject = true;
   bool pitchCenterSnapToScale = false;
 
   FloatingZoomSliderLookAndFeel floatingZoomSliderLookAndFeel;

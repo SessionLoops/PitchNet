@@ -636,6 +636,7 @@ juce::Colour getUiBrightnessOverlayColour(float factor)
 MainComponent::MainComponent(bool enableAudioDevice)
     : enableAudioDeviceFlag(enableAudioDevice), pianoRollView(pianoRoll)
 {
+  pianoRollView.setOverviewFollowsProject(!enableAudioDevice);
   OnnxRuntimeLoader::ensureLoadedFromLocalDirectory();
 
   juce::String onnxRuntimeError;
@@ -5548,7 +5549,11 @@ void MainComponent::restoreProjectPresentation()
     return;
   const int width = project->uiWidth;
   const int height = project->uiHeight;
-  pianoRollView.setOverviewVisible(project->thumbnailVisible);
+  // Standalone: the navigation bar follows the app setting (issue #42).
+  if (isPluginMode())
+    pianoRollView.setOverviewVisible(project->thumbnailVisible);
+  else
+    project->thumbnailVisible = settingsManager->getOverviewVisible();
   if (width <= 0 || height <= 0)
     return;
   auto size = juce::Point<int>(width, height);

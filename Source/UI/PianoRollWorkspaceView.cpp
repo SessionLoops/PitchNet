@@ -264,8 +264,12 @@ void PianoRollWorkspaceView::setProject(Project *project)
 {
   dismissPitchCenterPopup();
   overviewPanel.setProject(project);
-  if (project != nullptr)
+  if (project == nullptr)
+    return;
+  if (overviewFollowsProject)
     setOverviewVisible(project->thumbnailVisible);
+  else
+    project->thumbnailVisible = overviewVisible;
 }
 
 void PianoRollWorkspaceView::dismissPitchCenterPopup()
