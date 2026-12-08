@@ -493,8 +493,8 @@ private:
   std::unique_ptr<ChordLane> chordLane = std::make_unique<ChordLane>();
   bool chordTrackEnabled = true;
   bool chordTrackHostOnly = false;
-  /** Shows the chord track exactly when a polyphonic take is active; the
-   *  canvas moves down by its height. */
+  /** Shows the chord track when the host supplies chords (in any mode) or a
+   *  polyphonic take is active; the canvas moves down by its height. */
   void syncChordLaneVisibility();
   /** The beat grid chords are detected on: the timeline's beat in Beats
    *  mode, none (free time) in Time mode. */

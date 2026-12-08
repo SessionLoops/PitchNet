@@ -602,8 +602,13 @@ int PianoRollComponent::getHeaderHeight() const
 
 void PianoRollComponent::syncChordLaneVisibility()
 {
-  const bool visible = chordTrackEnabled && isPolyphonicActive() &&
-                       (!chordTrackHostOnly || chordLane->showsHostChords());
+  // The host's chord track shows in any mode, so a monophonic vocal can be
+  // tuned against the harmony (#43); it is read-only, edited in the host.
+  // Chords PitchNet detects need a polyphonic take, and the plug-in shows
+  // only the host's.
+  const bool visible = chordTrackEnabled &&
+                       (chordLane->showsHostChords() ||
+                        (isPolyphonicActive() && !chordTrackHostOnly));
   if (coordMapper == nullptr || coordMapper->isChordLaneVisible() == visible)
     return;
   if (!visible)

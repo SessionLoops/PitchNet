@@ -10,8 +10,8 @@
 #include <vector>
 
 /**
- * The chord track of a polyphonic take: a lane under the ruler with the
- * take's chords.
+ * The chord track: a lane under the ruler with the host's chords (in any
+ * mode, so a monophonic vocal shows them too) or a polyphonic take's.
  *
  * In an ARA host that has a chord track (Studio One, for example) the chords
  * are the host's (setHostChords, from kARAContentTypeSheetChords); a plug-in
