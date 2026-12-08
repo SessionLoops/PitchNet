@@ -1986,7 +1986,9 @@ bool MainComponent::keyPressed(const juce::KeyPress &key)
       workspace.showPanel("parameters", nextVisible);
       toolbar.setParametersVisible(nextVisible);
       AccessibilityUI::ScreenReaderAnnouncer::announce(
-          pianoRoll, TR("panel.parameters") + (nextVisible ? " opened" : " closed"));
+          pianoRoll,
+          TR(nextVisible ? "a11y.panel_opened" : "a11y.panel_closed")
+              .replace("{panel}", TR("panel.parameters")));
       return true;
     }
   }
@@ -2031,7 +2033,7 @@ void MainComponent::cycleLandmarkFocus(bool reverse)
 
   std::vector<Landmark> landmarks;
   landmarks.push_back({&pianoRoll, TR("titlebar.pitch_editor"), true});
-  landmarks.push_back({&toolbar, "Toolbar", false});
+  landmarks.push_back({&toolbar, TR("a11y.toolbar"), false});
   if (workspace.isLeftPanelVisible() && trackListPanel.isShowing())
     landmarks.push_back({&trackListPanel, TR("panel.tracks"), false});
   if (workspace.isPanelVisible("parameters") && parameterPanel.isShowing())
@@ -4601,7 +4603,11 @@ void MainComponent::hideAnalysisProgress()
             ++count;
       }
       AccessibilityUI::ScreenReaderAnnouncer::announce(
-          pianoRoll, TR("progress.ready") + ", " + juce::String(count) + " notes", false);
+          pianoRoll,
+          TR("a11y.ready_notes")
+              .replace("{ready}", TR("progress.ready"))
+              .replace("{count}", juce::String(count)),
+          false);
     }
   }
 }
@@ -5685,8 +5691,9 @@ bool MainComponent::perform(const ApplicationCommandTarget::InvocationInfo &info
       if (pianoRoll.getAccessibilityController() != nullptr)
         AccessibilityUI::ScreenReaderAnnouncer::announce(
             pianoRoll,
-            juce::String(pianoRoll.getPolyphonicLayer().getSelection().size()) +
-                " notes selected");
+            TR("a11y.notes_selected")
+                .replace("{count}",
+                         juce::String(pianoRoll.getPolyphonicLayer().getSelection().size())));
     }
     else if (auto *project = getProject())
     {
@@ -5695,7 +5702,8 @@ bool MainComponent::perform(const ApplicationCommandTarget::InvocationInfo &info
       if (pianoRoll.getAccessibilityController() != nullptr)
         AccessibilityUI::ScreenReaderAnnouncer::announce(
             pianoRoll,
-            juce::String(project->getSelectedNotes().size()) + " notes selected");
+            TR("a11y.notes_selected")
+                .replace("{count}", juce::String(project->getSelectedNotes().size())));
     }
     return true;
 

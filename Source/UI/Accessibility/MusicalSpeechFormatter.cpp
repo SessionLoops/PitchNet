@@ -36,13 +36,14 @@ PitchCentsReadout MusicalSpeechFormatter::splitMidiToNoteAndCents(float midi, in
     out.cents = cents;
     out.noteName = midiNoteName(nearestMidi);
 
+    const juce::String centsUnit = TR("a11y.cents");
     juce::String centsText;
     if (cents > 0.0)
-        centsText = "+" + juce::String(cents, 1) + " cents";
+        centsText = "+" + juce::String(cents, 1) + " " + centsUnit;
     else if (cents < 0.0)
-        centsText = juce::String(cents, 1) + " cents";
+        centsText = juce::String(cents, 1) + " " + centsUnit;
     else
-        centsText = "0.0 cents";
+        centsText = "0.0 " + centsUnit;
 
     out.fullText = out.noteName + " " + centsText;
     return out;
@@ -76,7 +77,9 @@ juce::String MusicalSpeechFormatter::formatTimelinePosition(TimelineDisplayMode 
             const juce::String beatStr = wholeBeat
                                              ? juce::String(static_cast<int>(std::lround(roundedBeat)))
                                              : juce::String(roundedBeat, 2);
-            return "Bar " + juce::String(barNumber) + " Beat " + beatStr;
+            return TR("a11y.bar_beat")
+                .replace("{bar}", juce::String(barNumber))
+                .replace("{beat}", beatStr);
         }
     }
 
@@ -141,7 +144,7 @@ juce::String MusicalSpeechFormatter::formatPercent(float ratioOrNormalized, bool
 juce::String MusicalSpeechFormatter::formatScale(ScaleMode mode, int rootNote)
 {
     if (mode == ScaleMode::None)
-        return "None";
+        return TR("a11y.scale_none");
     if (mode == ScaleMode::Chromatic)
         return TR("param.chromatic");
 

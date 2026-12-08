@@ -67,8 +67,7 @@ public:
 
     juce::String getHelp() const override
     {
-        return "Left and Right select notes. Up and Down adjust pitch. F toggles fine cents. "
-               "S speaks pitch and cents. Comma and Period switch editing property. H speaks help.";
+        return TR("a11y.help_short");
     }
 
 private:
@@ -533,9 +532,9 @@ juce::String PianoRollAccessibilityController::propertyName(PropertyMode mode) c
     {
         case PropertyMode::Pitch:           return TR("param.pitch");
         case PropertyMode::FinePitch:       return TR("handle.fine_pitch");
-        case PropertyMode::NoteStart:       return "Note Start";
-        case PropertyMode::NoteEnd:         return "Note End";
-        case PropertyMode::NoteDuration:    return "Note Duration";
+        case PropertyMode::NoteStart:       return TR("a11y.prop.note_start");
+        case PropertyMode::NoteEnd:         return TR("a11y.prop.note_end");
+        case PropertyMode::NoteDuration:    return TR("a11y.prop.note_duration");
         case PropertyMode::PitchDrift:      return TR("handle.pitch_drift");
         case PropertyMode::Vibrato:         return TR("handle.vibrato");
         case PropertyMode::Formant:         return TR("handle.formant");
@@ -543,10 +542,10 @@ juce::String PianoRollAccessibilityController::propertyName(PropertyMode mode) c
         case PropertyMode::SibilantBalance: return TR("handle.sibilant_balance");
         case PropertyMode::TiltLeft:        return TR("handle.tilt_left");
         case PropertyMode::TiltRight:       return TR("handle.tilt_right");
-        case PropertyMode::SmoothLeft:      return "Left Smooth";
-        case PropertyMode::SmoothRight:     return "Right Smooth";
+        case PropertyMode::SmoothLeft:      return TR("a11y.prop.smooth_left");
+        case PropertyMode::SmoothRight:     return TR("a11y.prop.smooth_right");
     }
-    return "Pitch";
+    return TR("param.pitch");
 }
 
 std::vector<PianoRollAccessibilityController::PropertyMode>
@@ -589,7 +588,7 @@ juce::String PianoRollAccessibilityController::currentPropertyValueString(Proper
 {
     auto* proj = owner_.getProject();
     if (proj == nullptr)
-        return "No project";
+        return TR("a11y.no_project");
 
     const int refHz = proj->getPitchReferenceHz();
 
@@ -675,9 +674,9 @@ juce::String PianoRollAccessibilityController::currentPropertyValueString(Proper
         case PropertyMode::TiltRight:
             return MusicalSpeechFormatter::formatSemitones(note->getTiltRight(), 2);
         case PropertyMode::SmoothLeft:
-            return juce::String(note->getSmoothLeftFrames()) + " frames";
+            return TR("a11y.frames").replace("{count}", juce::String(note->getSmoothLeftFrames()));
         case PropertyMode::SmoothRight:
-            return juce::String(note->getSmoothRightFrames()) + " frames";
+            return TR("a11y.frames").replace("{count}", juce::String(note->getSmoothRightFrames()));
     }
     return {};
 }
@@ -686,7 +685,7 @@ juce::String PianoRollAccessibilityController::getFocusSummaryString() const
 {
     auto* proj = owner_.getProject();
     if (proj == nullptr)
-        return "No audio loaded";
+        return TR("a11y.no_audio");
 
     const int refHz = proj->getPitchReferenceHz();
     if (owner_.isPolyphonicActive())
@@ -694,27 +693,29 @@ juce::String PianoRollAccessibilityController::getFocusSummaryString() const
         const auto ordered = owner_.getPolyphonicLayer().getOrderedNotesForNavigation();
         const auto& sel = owner_.getPolyphonicLayer().getSelection();
         if (ordered.empty())
-            return "Polyphonic mode, 0 notes";
+            return TR("a11y.poly_mode_empty");
         if (sel.empty())
-            return "Polyphonic mode, " + juce::String(ordered.size()) + " notes, none selected";
+            return TR("a11y.poly_mode_none_selected").replace("{count}", juce::String(ordered.size()));
 
         const auto info = owner_.getPolyphonicLayer().getNoteInfo(*sel.begin());
         if (!info)
-            return "Polyphonic mode";
+            return TR("a11y.poly_mode");
         return MusicalSpeechFormatter::formatPitchAndCents(info->midi, refHz) +
                ", " + propertyName(activeProperty_);
     }
 
     const auto ordered = getOrderedVocalNotes();
     if (ordered.empty())
-        return "Vocal mode, 0 notes";
+        return TR("a11y.vocal_mode_empty");
 
     const int idx = findFocusedVocalIndex(ordered);
     if (idx < 0)
-        return "Vocal mode, " + juce::String(ordered.size()) + " notes, none selected";
+        return TR("a11y.vocal_mode_none_selected").replace("{count}", juce::String(ordered.size()));
 
     const Note* note = ordered[static_cast<size_t>(idx)];
-    return "Note " + juce::String(idx + 1) + " of " + juce::String(ordered.size()) + ", " +
+    return TR("a11y.note_of")
+               .replace("{index}", juce::String(idx + 1))
+               .replace("{total}", juce::String(ordered.size())) + ", " +
            MusicalSpeechFormatter::formatPitchAndCents(note->getAdjustedMidiNote(), refHz) +
            ", " + propertyName(activeProperty_);
 }
@@ -894,16 +895,16 @@ bool PianoRollAccessibilityController::handleKeyPress(const juce::KeyPress& key)
             owner_.repaint();
             if (layer.isAssignmentMode())
             {
-                announce("Deactivated selected notes");
+                announce(TR("a11y.deactivated_notes"));
             }
             else if (!layer.getSelection().empty())
             {
                 const auto info = layer.getNoteInfo(*layer.getSelection().begin());
-                announce(info && info->muted ? "Muted" : "Unmuted");
+                announce(info && info->muted ? TR("a11y.muted") : TR("a11y.unmuted"));
             }
             else
             {
-                announce("Deleted pasted copy");
+                announce(TR("a11y.deleted_copy"));
             }
             return true;
         }
@@ -961,7 +962,8 @@ bool PianoRollAccessibilityController::handleKeyPress(const juce::KeyPress& key)
             if (shift)
             {
                 autoPreviewOnNavigate_ = !autoPreviewOnNavigate_;
-                announce(autoPreviewOnNavigate_ ? "Auto preview on" : "Auto preview off");
+                announce(autoPreviewOnNavigate_ ? TR("a11y.auto_preview_on")
+                                                : TR("a11y.auto_preview_off"));
                 return true;
             }
             return auditionSelectedNote();
@@ -996,16 +998,15 @@ bool PianoRollAccessibilityController::handleKeyPress(const juce::KeyPress& key)
             flushPendingCommit();
             if (owner_.isPolyphonicActive() && owner_.isPolyphonicAssignmentMode())
             {
-                announce("Candidate notes are included in Left and Right navigation during Note Assignment Mode");
+                announce(TR("a11y.candidates_included"));
                 return true;
             }
             breathNavigationMode_ = !breathNavigationMode_;
             focusedBreathKey_ = -1;
             if (!breathNavigationMode_ && activeProperty_ == PropertyMode::Amplitude)
                 activeProperty_ = PropertyMode::Pitch;
-            announce(breathNavigationMode_
-                         ? "Breath note mode on. Press Left or Right to select breaths, Up or Down to adjust gain."
-                         : "Breath note mode off. Navigating pitched notes.");
+            announce(breathNavigationMode_ ? TR("a11y.breath_mode_on")
+                                           : TR("a11y.breath_mode_off"));
             return true;
 
         case 'C':
@@ -1014,9 +1015,8 @@ bool PianoRollAccessibilityController::handleKeyPress(const juce::KeyPress& key)
             {
                 chordNavigationMode_ = !chordNavigationMode_;
                 focusedChordIndex_ = -1;
-                announce(chordNavigationMode_
-                             ? "Chord track navigation on. Left and Right select chords, Enter edits chord."
-                             : "Chord track navigation off. Navigating notes.");
+                announce(chordNavigationMode_ ? TR("a11y.chord_mode_on")
+                                              : TR("a11y.chord_mode_off"));
                 return true;
             }
             return false;
@@ -1033,7 +1033,7 @@ bool PianoRollAccessibilityController::navigateNotes(int direction, bool extendS
     auto* proj = owner_.getProject();
     if (proj == nullptr)
     {
-        announce("No audio loaded");
+        announce(TR("a11y.no_audio"));
         return true;
     }
 
@@ -1046,7 +1046,7 @@ bool PianoRollAccessibilityController::navigateNotes(int direction, bool extendS
         const auto ordered = layer.getOrderedNotesForNavigation();
         if (ordered.empty())
         {
-            announce("No notes detected");
+            announce(TR("a11y.no_notes"));
             return true;
         }
 
@@ -1134,9 +1134,11 @@ bool PianoRollAccessibilityController::navigateNotes(int direction, bool extendS
 
         juce::String msg = MusicalSpeechFormatter::formatPitchAndCents(target.midi, refHz);
         if (target.muted)
-            msg += ", muted";
+            msg += ", " + TR("a11y.muted");
         if (extendSelection && layer.getSelection().size() > 1)
-            msg = juce::String(layer.getSelection().size()) + " notes, " + msg;
+            msg = TR("a11y.notes_prefix")
+                      .replace("{count}", juce::String(layer.getSelection().size()))
+                      .replace("{info}", msg);
         announce(msg);
         return true;
     }
@@ -1145,7 +1147,7 @@ bool PianoRollAccessibilityController::navigateNotes(int direction, bool extendS
     const auto ordered = getOrderedVocalNotes();
     if (ordered.empty())
     {
-        announce("No notes detected");
+        announce(TR("a11y.no_notes"));
         return true;
     }
 
@@ -1227,7 +1229,9 @@ bool PianoRollAccessibilityController::navigateNotes(int direction, bool extendS
     {
         const int selCount = std::abs(vocalFocusIndex_ - vocalAnchorIndex_) + 1;
         if (selCount > 1)
-            msg = juce::String(selCount) + " notes, " + msg;
+            msg = TR("a11y.notes_prefix")
+                      .replace("{count}", juce::String(selCount))
+                      .replace("{info}", msg);
     }
     announce(msg);
     return true;
@@ -1238,7 +1242,7 @@ bool PianoRollAccessibilityController::navigateFirstOrLast(bool toLast)
     auto* proj = owner_.getProject();
     if (proj == nullptr)
     {
-        announce("No audio loaded");
+        announce(TR("a11y.no_audio"));
         return true;
     }
 
@@ -1249,7 +1253,7 @@ bool PianoRollAccessibilityController::navigateFirstOrLast(bool toLast)
         const auto ordered = layer.getOrderedNotesForNavigation();
         if (ordered.empty())
         {
-            announce("No notes detected");
+            announce(TR("a11y.no_notes"));
             return true;
         }
         const int idx = toLast ? static_cast<int>(ordered.size()) - 1 : 0;
@@ -1266,15 +1270,17 @@ bool PianoRollAccessibilityController::navigateFirstOrLast(bool toLast)
             const int endFrame = std::max(startFrame + 1, secondsToFrames(static_cast<float>(ordered[static_cast<size_t>(idx)].endSeconds)));
             playSingleNoteAutoPreview(startFrame, endFrame);
         }
-        announce((toLast ? "Last note, " : "First note, ") +
-                 MusicalSpeechFormatter::formatPitchAndCents(ordered[static_cast<size_t>(idx)].midi, refHz));
+        announce(TR(toLast ? "a11y.last_note" : "a11y.first_note")
+                     .replace("{info}",
+                              MusicalSpeechFormatter::formatPitchAndCents(
+                                  ordered[static_cast<size_t>(idx)].midi, refHz)));
         return true;
     }
 
     const auto ordered = getOrderedVocalNotes();
     if (ordered.empty())
     {
-        announce("No notes detected");
+        announce(TR("a11y.no_notes"));
         return true;
     }
 
@@ -1296,8 +1302,9 @@ bool PianoRollAccessibilityController::navigateFirstOrLast(bool toLast)
     if (autoPreviewOnNavigate_)
         playSingleNoteAutoPreview(note->getStartFrame(), note->getEndFrame());
 
-    announce((toLast ? "Last note, " : "First note, ") +
-             MusicalSpeechFormatter::formatPitchAndCents(note->getAdjustedMidiNote(), refHz));
+    announce(TR(toLast ? "a11y.last_note" : "a11y.first_note")
+                 .replace("{info}",
+                          MusicalSpeechFormatter::formatPitchAndCents(note->getAdjustedMidiNote(), refHz)));
     return true;
 }
 
@@ -1310,7 +1317,7 @@ bool PianoRollAccessibilityController::navigateBreaths(int direction)
     const auto breaths = collectDrawnBreathNotes(*proj);
     if (breaths.empty())
     {
-        announce("No breath notes detected in this take");
+        announce(TR("a11y.no_breaths"));
         return true;
     }
 
@@ -1340,9 +1347,11 @@ bool PianoRollAccessibilityController::navigateBreaths(int direction)
     ensureNoteVisibleInViewport(startSec, endSec, midi);
 
     const float db = breathnotes::gainDb(proj->getAudioData(), breath);
-    announce("Breath " + juce::String(nextIdx + 1) + " of " + juce::String(breaths.size()) +
-             ", " + MusicalSpeechFormatter::formatDecibels(db) +
-             ", " + formatProjectSeconds(startSec));
+    announce(TR("a11y.breath_of")
+                 .replace("{index}", juce::String(nextIdx + 1))
+                 .replace("{total}", juce::String(breaths.size()))
+                 .replace("{gain}", MusicalSpeechFormatter::formatDecibels(db))
+                 .replace("{time}", formatProjectSeconds(startSec)));
     return true;
 }
 
@@ -1355,7 +1364,7 @@ bool PianoRollAccessibilityController::navigateChords(int direction)
     const auto& spans = owner_.chordLane->getChords(owner_.getChordGrid());
     if (spans.empty())
     {
-        announce("No chords detected");
+        announce(TR("a11y.no_chords"));
         return true;
     }
 
@@ -1372,8 +1381,9 @@ bool PianoRollAccessibilityController::navigateChords(int direction)
     ensureNoteVisibleInViewport(startSec, endSec, 60.0f);
 
     const juce::String chordLabel = polyphonic::chordName(span.chord, owner_.chordLane->prefersFlats());
-    announce("Chord " + (chordLabel.isEmpty() ? juce::String("none") : chordLabel) +
-             ", " + formatProjectSeconds(startSec));
+    announce(TR("a11y.chord_item")
+                 .replace("{chord}", chordLabel.isEmpty() ? TR("a11y.chord_none") : chordLabel)
+                 .replace("{time}", formatProjectSeconds(startSec)));
     return true;
 }
 
@@ -1386,12 +1396,12 @@ bool PianoRollAccessibilityController::activateFocusedChordEditor()
     const auto& spans = owner_.chordLane->getChords(owner_.getChordGrid());
     if (spans.empty())
     {
-        announce("No chords to edit");
+        announce(TR("a11y.no_chords_to_edit"));
         return true;
     }
     if (owner_.chordLane->showsHostChords())
     {
-        announce("Host chord track is read-only");
+        announce(TR("a11y.host_chords_readonly"));
         return true;
     }
 
@@ -1403,7 +1413,7 @@ bool PianoRollAccessibilityController::activateFocusedChordEditor()
     const double endSec = std::isfinite(span.endSeconds) ? span.endSeconds : (startSec + 1.0);
     const double midTime = 0.5 * (startSec + endSec);
     owner_.showChordEditor(midTime);
-    announce("Edit chord, type chord name and press Enter");
+    announce(TR("a11y.edit_chord_prompt"));
     return true;
 }
 
@@ -1457,7 +1467,9 @@ bool PianoRollAccessibilityController::stepPlayhead(int direction, bool fullBar)
             if (soundingCount == 1)
                 msg += ", " + firstPitch;
             else if (soundingCount > 1)
-                msg += ", " + juce::String(soundingCount) + " notes (" + firstPitch + ")";
+                msg += ", " + TR("a11y.playhead_notes")
+                                  .replace("{count}", juce::String(soundingCount))
+                                  .replace("{pitch}", firstPitch);
         }
         else
         {
@@ -1519,7 +1531,9 @@ bool PianoRollAccessibilityController::movePlayheadToSelectedNote()
     else
         owner_.setCursorTime(targetSec);
 
-    announce("Playhead at " + noteDesc + ", " + formatProjectSeconds(targetSec));
+    announce(TR("a11y.playhead_at")
+                 .replace("{note}", noteDesc)
+                 .replace("{time}", formatProjectSeconds(targetSec)));
     return true;
 }
 
@@ -1538,7 +1552,7 @@ bool PianoRollAccessibilityController::selectNoteAtPlayhead()
         const auto ordered = layer.getOrderedNotesForNavigation();
         if (ordered.empty())
         {
-            announce("No notes detected");
+            announce(TR("a11y.no_notes"));
             return true;
         }
 
@@ -1573,7 +1587,7 @@ bool PianoRollAccessibilityController::selectNoteAtPlayhead()
     const auto ordered = getOrderedVocalNotes();
     if (ordered.empty())
     {
-        announce("No notes detected");
+        announce(TR("a11y.no_notes"));
         return true;
     }
 
@@ -1650,7 +1664,7 @@ void PianoRollAccessibilityController::setPropertyMode(PropertyMode mode, bool s
     if (std::find(props.begin(), props.end(), mode) == props.end())
     {
         if (speak)
-            announce(propertyName(mode) + " is not available in this mode");
+            announce(TR("a11y.prop_unavailable").replace("{property}", propertyName(mode)));
         return;
     }
 
@@ -1864,16 +1878,18 @@ bool PianoRollAccessibilityController::adjustVocalTiming(bool moveStart,
 
     juce::String msg;
     if (moveStart && moveEnd)
-        msg = "Start " + formatProjectSeconds(startSec);
+        msg = TR("a11y.timing_start").replace("{time}", formatProjectSeconds(startSec));
     else if (moveStart)
-        msg = "Start " + formatProjectSeconds(startSec) + ", duration " +
-              MusicalSpeechFormatter::formatDuration(endSec - startSec);
+        msg = TR("a11y.timing_start_duration")
+                  .replace("{time}", formatProjectSeconds(startSec))
+                  .replace("{duration}", MusicalSpeechFormatter::formatDuration(endSec - startSec));
     else
-        msg = "End " + formatProjectSeconds(endSec) + ", duration " +
-              MusicalSpeechFormatter::formatDuration(endSec - startSec);
+        msg = TR("a11y.timing_end_duration")
+                  .replace("{time}", formatProjectSeconds(endSec))
+                  .replace("{duration}", MusicalSpeechFormatter::formatDuration(endSec - startSec));
 
     if (!changed)
-        msg += " (limit)";
+        msg += " " + TR("a11y.limit");
     announce(msg);
     return true;
 }
@@ -2077,7 +2093,7 @@ bool PianoRollAccessibilityController::adjustBreathGain(int direction, bool coar
                            [this](const breathnotes::Placement& p) { return p.key() == focusedBreathKey_; });
     if (it == breaths.end())
     {
-        announce("No breath note selected");
+        announce(TR("a11y.no_breath_selected"));
         return true;
     }
 
@@ -2107,7 +2123,8 @@ bool PianoRollAccessibilityController::adjustBreathGain(int direction, bool coar
         owner_.repaint();
     }
 
-    announce("Breath " + MusicalSpeechFormatter::formatDecibels(newDb));
+    announce(TR("a11y.breath_gain")
+                 .replace("{gain}", MusicalSpeechFormatter::formatDecibels(newDb)));
     return true;
 }
 
@@ -2129,7 +2146,7 @@ bool PianoRollAccessibilityController::adjustPolyphonicProperty(PropertyMode mod
 
     if (layer.isAssignmentMode())
     {
-        announce("Leave Note Assignment Mode to edit note pitch, timing, or level");
+        announce(TR("a11y.leave_assignment_mode"));
         return true;
     }
 
@@ -2219,7 +2236,7 @@ bool PianoRollAccessibilityController::adjustPolyphonicProperty(PropertyMode mod
     owner_.repaint();
     juce::String msg = propertyName(mode) + " " + currentPropertyValueString(mode);
     if (!changed)
-        msg += " (limit)";
+        msg += " " + TR("a11y.limit");
     announce(msg);
     return true;
 }
@@ -2247,7 +2264,9 @@ bool PianoRollAccessibilityController::auditionSelectedNote()
             owner_.setPreviewPlaybackState(true, startFrame, endFrame);
             if (owner_.onPreviewRegionRequested)
                 owner_.onPreviewRegionRequested(startFrame, endFrame);
-            announce("Preview " + MusicalSpeechFormatter::formatPitchAndCents(info->midi, refHz));
+            announce(TR("a11y.preview_pitch")
+                         .replace("{pitch}",
+                                  MusicalSpeechFormatter::formatPitchAndCents(info->midi, refHz)));
             return true;
         }
         return false;
@@ -2263,7 +2282,9 @@ bool PianoRollAccessibilityController::auditionSelectedNote()
 
     Note* note = ordered[static_cast<size_t>(idx)];
     owner_.triggerPreviewForNote(*note);
-    announce("Preview " + MusicalSpeechFormatter::formatPitchAndCents(note->getAdjustedMidiNote(), refHz));
+    announce(TR("a11y.preview_pitch")
+                 .replace("{pitch}",
+                          MusicalSpeechFormatter::formatPitchAndCents(note->getAdjustedMidiNote(), refHz)));
     return true;
 }
 
@@ -2285,7 +2306,8 @@ bool PianoRollAccessibilityController::quickSnapSelectedNotes()
         }
         layer.snapSelectionPitch();
         owner_.repaint();
-        announce("Snapped, " + currentPropertyValueString(PropertyMode::Pitch));
+        announce(TR("a11y.snapped")
+                     .replace("{pitch}", currentPropertyValueString(PropertyMode::Pitch)));
         return true;
     }
 
@@ -2356,8 +2378,10 @@ bool PianoRollAccessibilityController::quickSnapSelectedNotes()
         owner_.repaint();
     }
 
-    announce("Snapped, " + MusicalSpeechFormatter::formatPitchAndCents(
-                               selected.front()->getAdjustedMidiNote(), refHz));
+    announce(TR("a11y.snapped")
+                 .replace("{pitch}",
+                          MusicalSpeechFormatter::formatPitchAndCents(
+                              selected.front()->getAdjustedMidiNote(), refHz)));
     return true;
 }
 
@@ -2380,7 +2404,7 @@ bool PianoRollAccessibilityController::splitOrMergeSelectedNotes(bool merge)
     {
         if (selected.size() < 2)
         {
-            announce("Select two adjacent split notes with Shift+Left or Shift+Right to merge");
+            announce(TR("a11y.merge_need_two"));
             return true;
         }
         std::sort(selected.begin(), selected.end(),
@@ -2388,7 +2412,7 @@ bool PianoRollAccessibilityController::splitOrMergeSelectedNotes(bool merge)
 
         if (!owner_.noteSplitter->mergeNotes(selected[0], selected[1]))
         {
-            announce("Cannot merge selected notes");
+            announce(TR("a11y.cannot_merge"));
             return true;
         }
 
@@ -2404,13 +2428,15 @@ bool PianoRollAccessibilityController::splitOrMergeSelectedNotes(bool merge)
                 vocalFocusIndex_ = static_cast<int>(i);
                 owner_.updatePitchToolHandlesFromSelection();
                 owner_.repaint();
-                announce("Merged notes, " + MusicalSpeechFormatter::formatPitchAndCents(
-                                                ordered[i]->getAdjustedMidiNote(), refHz));
+                announce(TR("a11y.merged_notes_pitch")
+                             .replace("{pitch}",
+                                      MusicalSpeechFormatter::formatPitchAndCents(
+                                          ordered[i]->getAdjustedMidiNote(), refHz)));
                 return true;
             }
         }
         owner_.repaint();
-        announce("Merged notes");
+        announce(TR("a11y.merged_notes"));
         return true;
     }
 
@@ -2419,7 +2445,7 @@ bool PianoRollAccessibilityController::splitOrMergeSelectedNotes(bool merge)
     const int endFrame = target->getEndFrame();
     if (endFrame - startFrame < 2)
     {
-        announce("Note is too short to split");
+        announce(TR("a11y.note_too_short_split"));
         return true;
     }
 
@@ -2429,7 +2455,7 @@ bool PianoRollAccessibilityController::splitOrMergeSelectedNotes(bool merge)
 
     if (!owner_.noteSplitter->splitNoteAtFrame(target, splitFrame))
     {
-        announce("Could not split note");
+        announce(TR("a11y.could_not_split"));
         return true;
     }
 
@@ -2444,14 +2470,16 @@ bool PianoRollAccessibilityController::splitOrMergeSelectedNotes(bool merge)
             vocalFocusIndex_ = static_cast<int>(i);
             owner_.updatePitchToolHandlesFromSelection();
             owner_.repaint();
-            announce("Split note, " + MusicalSpeechFormatter::formatPitchAndCents(
-                                          ordered[i]->getAdjustedMidiNote(), refHz));
+            announce(TR("a11y.split_note_pitch")
+                         .replace("{pitch}",
+                                  MusicalSpeechFormatter::formatPitchAndCents(
+                                      ordered[i]->getAdjustedMidiNote(), refHz)));
             return true;
         }
     }
 
     owner_.repaint();
-    announce("Split note");
+    announce(TR("a11y.split_note"));
     return true;
 }
 
@@ -2464,7 +2492,7 @@ bool PianoRollAccessibilityController::resetSelectedNotes(bool restoreAll)
     if (breathNavigationMode_ && focusedBreathKey_ >= 0 && !owner_.isPolyphonicActive())
     {
         owner_.resetBreathLevel(focusedBreathKey_);
-        announce("Reset breath level, 0.0 dB");
+        announce(TR("a11y.reset_breath_level"));
         return true;
     }
 
@@ -2480,7 +2508,7 @@ bool PianoRollAccessibilityController::resetSelectedNotes(bool restoreAll)
         {
             layer.restoreSelection();
             owner_.repaint();
-            announce("Restored all edits");
+            announce(TR("a11y.restored_all"));
             return true;
         }
         if (activeProperty_ == PropertyMode::Amplitude)
@@ -2492,8 +2520,9 @@ bool PianoRollAccessibilityController::resetSelectedNotes(bool restoreAll)
         else
             layer.restoreSelection(PolyphonicNoteLayer::RestoreAspect::pitch);
         owner_.repaint();
-        announce("Restored " + propertyName(activeProperty_) + ", " +
-                 currentPropertyValueString(activeProperty_));
+        announce(TR("a11y.restored_property")
+                     .replace("{property}", propertyName(activeProperty_))
+                     .replace("{value}", currentPropertyValueString(activeProperty_)));
         return true;
     }
 
@@ -2508,7 +2537,8 @@ bool PianoRollAccessibilityController::resetSelectedNotes(bool restoreAll)
     if (restoreAll)
     {
         owner_.resetNoteEdits(*primary, PianoRollComponent::NoteRestoreMode::All);
-        announce("Restored all edits, " + currentPropertyValueString(PropertyMode::Pitch));
+        announce(TR("a11y.restored_all_pitch")
+                     .replace("{pitch}", currentPropertyValueString(PropertyMode::Pitch)));
         return true;
     }
 
@@ -2518,23 +2548,25 @@ bool PianoRollAccessibilityController::resetSelectedNotes(bool restoreAll)
         case PropertyMode::NoteEnd:
         case PropertyMode::NoteDuration:
             owner_.resetNoteTiming(*primary);
-            announce("Restored timing, " + currentPropertyValueString(activeProperty_));
+            announce(TR("a11y.restored_timing")
+                         .replace("{value}", currentPropertyValueString(activeProperty_)));
             return true;
 
         case PropertyMode::Formant:
             owner_.resetNoteEdits(*primary, PianoRollComponent::NoteRestoreMode::Formant);
-            announce("Restored formant, 0.0 st");
+            announce(TR("a11y.restored_formant"));
             return true;
 
         case PropertyMode::Amplitude:
         case PropertyMode::SibilantBalance:
             owner_.resetNoteEdits(*primary, PianoRollComponent::NoteRestoreMode::Amplitude);
-            announce("Restored amplitude, 0.0 dB");
+            announce(TR("a11y.restored_amplitude"));
             return true;
 
         default:
             owner_.resetNoteEdits(*primary, PianoRollComponent::NoteRestoreMode::Pitch);
-            announce("Restored pitch, " + currentPropertyValueString(PropertyMode::Pitch));
+            announce(TR("a11y.restored_pitch")
+                         .replace("{pitch}", currentPropertyValueString(PropertyMode::Pitch)));
             return true;
     }
 }
@@ -2578,7 +2610,7 @@ void PianoRollAccessibilityController::speakSelectedPitchAndCents() const
     auto* proj = owner_.getProject();
     if (proj == nullptr)
     {
-        announce("No audio loaded");
+        announce(TR("a11y.no_audio"));
         return;
     }
 
@@ -2586,8 +2618,10 @@ void PianoRollAccessibilityController::speakSelectedPitchAndCents() const
 
     if (breathNavigationMode_ && focusedBreathKey_ >= 0 && !owner_.isPolyphonicActive())
     {
-        announce("Breath, " + MusicalSpeechFormatter::formatDecibels(
-                                  breathGainDbByKey(*proj, focusedBreathKey_)));
+        announce(TR("a11y.breath_gain")
+                     .replace("{gain}",
+                              MusicalSpeechFormatter::formatDecibels(
+                                  breathGainDbByKey(*proj, focusedBreathKey_))));
         return;
     }
 
@@ -2613,7 +2647,9 @@ void PianoRollAccessibilityController::speakSelectedPitchAndCents() const
                                     : 0.0f;
             juce::String msg = MusicalSpeechFormatter::formatPitchAndCents(info->midi + shift, refHz);
             if (sel.size() > 1)
-                msg = juce::String(sel.size()) + " notes, " + msg;
+                msg = TR("a11y.notes_prefix")
+                          .replace("{count}", juce::String(sel.size()))
+                          .replace("{info}", msg);
             announce(msg);
             return;
         }
@@ -2633,7 +2669,9 @@ void PianoRollAccessibilityController::speakSelectedPitchAndCents() const
     juce::String msg = MusicalSpeechFormatter::formatPitchAndCents(note->getAdjustedMidiNote(), refHz);
     const auto selected = proj->getSelectedNotes();
     if (selected.size() > 1)
-        msg = juce::String(selected.size()) + " notes, " + msg;
+        msg = TR("a11y.notes_prefix")
+                  .replace("{count}", juce::String(selected.size()))
+                  .replace("{info}", msg);
     announce(msg);
 }
 
@@ -2642,7 +2680,7 @@ void PianoRollAccessibilityController::speakFullNoteInspector() const
     auto* proj = owner_.getProject();
     if (proj == nullptr)
     {
-        announce("No audio loaded");
+        announce(TR("a11y.no_audio"));
         return;
     }
 
@@ -2655,7 +2693,8 @@ void PianoRollAccessibilityController::speakFullNoteInspector() const
         const auto& sel = layer.getSelection();
         if (sel.empty() || ordered.empty())
         {
-            announce("Polyphonic take, " + juce::String(ordered.size()) + " notes, none selected");
+            announce(TR("a11y.poly_take_none_selected")
+                         .replace("{count}", juce::String(ordered.size())));
             return;
         }
 
@@ -2675,14 +2714,19 @@ void PianoRollAccessibilityController::speakFullNoteInspector() const
         }
 
         const auto& info = ordered[static_cast<size_t>(orderIdx)];
-        juce::String msg = "Note " + juce::String(orderIdx + 1) + " of " + juce::String(ordered.size()) +
+        juce::String msg = TR("a11y.note_of")
+                               .replace("{index}", juce::String(orderIdx + 1))
+                               .replace("{total}", juce::String(ordered.size())) +
                            ", " + MusicalSpeechFormatter::formatPitchAndCents(info.midi, refHz) +
-                           ", original " + MusicalSpeechFormatter::formatPitchAndCents(info.originalMidi, refHz) +
+                           ", " + TR("a11y.inspector_original")
+                                      .replace("{pitch}", MusicalSpeechFormatter::formatPitchAndCents(info.originalMidi, refHz)) +
                            ", " + formatProjectSeconds(info.startSeconds) +
-                           ", duration " + MusicalSpeechFormatter::formatDuration(info.endSeconds - info.startSeconds) +
-                           ", level " + MusicalSpeechFormatter::formatDecibels(info.gainDb);
+                           ", " + TR("a11y.inspector_duration")
+                                      .replace("{duration}", MusicalSpeechFormatter::formatDuration(info.endSeconds - info.startSeconds)) +
+                           ", " + TR("a11y.inspector_level")
+                                      .replace("{level}", MusicalSpeechFormatter::formatDecibels(info.gainDb));
         if (info.muted)
-            msg += ", muted";
+            msg += ", " + TR("a11y.muted");
         announce(msg);
         return;
     }
@@ -2691,7 +2735,8 @@ void PianoRollAccessibilityController::speakFullNoteInspector() const
     const int idx = findFocusedVocalIndex(ordered);
     if (idx < 0 || ordered.empty())
     {
-        announce("Vocal take, " + juce::String(ordered.size()) + " notes, none selected");
+        announce(TR("a11y.vocal_take_none_selected")
+                     .replace("{count}", juce::String(ordered.size())));
         return;
     }
 
@@ -2699,23 +2744,32 @@ void PianoRollAccessibilityController::speakFullNoteInspector() const
     const double startSec = framesToSeconds(note->getStartFrame());
     const double endSec = framesToSeconds(note->getEndFrame());
 
-    juce::String msg = "Note " + juce::String(idx + 1) + " of " + juce::String(ordered.size()) +
+    juce::String msg = TR("a11y.note_of")
+                           .replace("{index}", juce::String(idx + 1))
+                           .replace("{total}", juce::String(ordered.size())) +
                        ", " + MusicalSpeechFormatter::formatPitchAndCents(note->getAdjustedMidiNote(), refHz) +
-                       ", detected " + MusicalSpeechFormatter::formatPitchAndCents(note->getOriginalMidiNote(), refHz) +
+                       ", " + TR("a11y.inspector_detected")
+                                  .replace("{pitch}", MusicalSpeechFormatter::formatPitchAndCents(note->getOriginalMidiNote(), refHz)) +
                        ", " + formatProjectSeconds(startSec) +
-                       ", duration " + MusicalSpeechFormatter::formatDuration(endSec - startSec);
+                       ", " + TR("a11y.inspector_duration")
+                                  .replace("{duration}", MusicalSpeechFormatter::formatDuration(endSec - startSec));
     if (note->hasLyric())
-        msg += ", lyric " + note->getLyric();
+        msg += ", " + TR("a11y.inspector_lyric").replace("{lyric}", note->getLyric());
     if (std::abs(note->getFormantShift()) > 0.01f)
-        msg += ", formant " + MusicalSpeechFormatter::formatSemitones(note->getFormantShift(), 1);
+        msg += ", " + TR("a11y.inspector_formant")
+                          .replace("{value}", MusicalSpeechFormatter::formatSemitones(note->getFormantShift(), 1));
     if (std::abs(note->getVolumeDb()) > 0.01f)
-        msg += ", gain " + MusicalSpeechFormatter::formatDecibels(note->getVolumeDb());
+        msg += ", " + TR("a11y.inspector_gain")
+                          .replace("{value}", MusicalSpeechFormatter::formatDecibels(note->getVolumeDb()));
     if (std::abs(note->getPitchDrift() - 1.0f) > 0.01f)
-        msg += ", drift " + MusicalSpeechFormatter::formatPercent(note->getPitchDrift());
+        msg += ", " + TR("a11y.inspector_drift")
+                          .replace("{value}", MusicalSpeechFormatter::formatPercent(note->getPitchDrift()));
     if (std::abs(note->getVibrato() - 1.0f) > 0.01f)
-        msg += ", modulation " + MusicalSpeechFormatter::formatPercent(note->getVibrato());
+        msg += ", " + TR("a11y.inspector_modulation")
+                          .replace("{value}", MusicalSpeechFormatter::formatPercent(note->getVibrato()));
     if (std::abs(note->getSibilantBalance()) > 0.01f)
-        msg += ", sibilant " + MusicalSpeechFormatter::formatPercent(note->getSibilantBalance(), true);
+        msg += ", " + TR("a11y.inspector_sibilant")
+                          .replace("{value}", MusicalSpeechFormatter::formatPercent(note->getSibilantBalance(), true));
 
     announce(msg);
 }
@@ -2723,24 +2777,28 @@ void PianoRollAccessibilityController::speakFullNoteInspector() const
 void PianoRollAccessibilityController::speakTimelineStatus() const
 {
     auto* proj = owner_.getProject();
-    juce::String msg = "Playhead " + formatProjectSeconds(owner_.getCursorTime());
+    juce::String msg = TR("a11y.timeline_playhead")
+                           .replace("{time}", formatProjectSeconds(owner_.getCursorTime()));
     msg += ", " + juce::String(owner_.timelineTempoBpm, 1) + " BPM, " +
            juce::String(owner_.timelineBeatNumerator) + "/" +
            juce::String(owner_.timelineBeatDenominator);
-    msg += ", scale " + MusicalSpeechFormatter::formatScale(
-                            owner_.selectedScaleMode, owner_.selectedScaleRootNote);
-    msg += ", property " + propertyName(activeProperty_);
+    msg += ", " + TR("a11y.timeline_scale")
+                      .replace("{scale}", MusicalSpeechFormatter::formatScale(
+                                              owner_.selectedScaleMode, owner_.selectedScaleRootNote));
+    msg += ", " + TR("a11y.timeline_property")
+                      .replace("{property}", propertyName(activeProperty_));
 
     if (proj != nullptr)
     {
         if (owner_.isPolyphonicActive())
         {
             const auto count = owner_.getPolyphonicLayer().getOrderedNotesForNavigation().size();
-            msg += ", polyphonic, " + juce::String(count) + " notes";
+            msg += ", " + TR("a11y.timeline_poly_notes").replace("{count}", juce::String(count));
         }
         else
         {
-            msg += ", vocal, " + juce::String(getOrderedVocalNotes().size()) + " notes";
+            msg += ", " + TR("a11y.timeline_vocal_notes")
+                              .replace("{count}", juce::String(getOrderedVocalNotes().size()));
         }
     }
     announce(msg);
@@ -2748,12 +2806,7 @@ void PianoRollAccessibilityController::speakTimelineStatus() const
 
 void PianoRollAccessibilityController::speakShortcutHelp() const
 {
-    announce("Piano roll shortcuts: Left and Right select notes. "
-             "Up and Down adjust active property. "
-             "F toggles fine pitch in cents, or hold Alt with Up and Down. "
-             "S speaks pitch and cents. I speaks full note info. T speaks timeline. "
-             "Comma and Period switch property. Bracket keys step playhead. "
-             "P previews note. Q snaps pitch. K splits note. R resets property. F6 switches panel.");
+    announce(TR("a11y.help_full"));
 }
 
 } // namespace AccessibilityUI

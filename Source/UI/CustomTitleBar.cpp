@@ -37,8 +37,8 @@ CustomTitleBar::WindowButton::WindowButton(Type type)
     switch (type)
     {
         case Close:    setTitle(TR("dialog.close")); break;
-        case Minimize: setTitle("Minimize"); break;
-        case Maximize: setTitle("Maximize"); break;
+        case Minimize: setTitle(TR("a11y.minimize")); break;
+        case Maximize: setTitle(TR("a11y.maximize")); break;
     }
 }
 
