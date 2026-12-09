@@ -62,6 +62,10 @@ struct Shortcuts
   // Wheel up zooms out instead of in.
   bool invertZoom = false;
   MiddleDragAction middleDrag = MiddleDragAction::Scrub;
+  // Stopping playback with Space or the play button puts the cursor back
+  // where playback started, or where it was last set while playing, so the
+  // same passage can be played again.
+  bool returnToStartOnStop = false;
 
   Binding getBinding(WheelAction action) const
   {
@@ -72,7 +76,8 @@ struct Shortcuts
   {
     return wheel == other.wheel &&
            wheelOverRulersZooms == other.wheelOverRulersZooms &&
-           invertZoom == other.invertZoom && middleDrag == other.middleDrag;
+           invertZoom == other.invertZoom && middleDrag == other.middleDrag &&
+           returnToStartOnStop == other.returnToStartOnStop;
   }
   bool operator!=(const Shortcuts &other) const { return !(*this == other); }
 };

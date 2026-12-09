@@ -381,6 +381,9 @@ private:
   void resynthesizeIncremental(); // Incremental synthesis on edit
   void showSettings();
   void showNavigationShortcuts();
+  // Space and the play button: play, or stop - returning the cursor to
+  // where playback started when Preferences asks for it.
+  void togglePlayback();
   // Puts the keyboard shortcuts the user set (NavigationShortcuts) into
   // effect in this editor's command manager.
   void applyStoredKeyMappings();
@@ -534,6 +537,8 @@ private:
   std::unique_ptr<SettingsOverlay> settingsOverlay;
   std::unique_ptr<NavigationShortcutsOverlay> shortcutsOverlay;
   int appliedKeyMappingsVersion = -1;
+  // Where playback started, or where the cursor was last set while playing.
+  double playbackReturnTime = 0.0;
   // Experimental polyphonic test bench (standalone only), Source/UI/Polyphonic.
 
   std::unique_ptr<juce::FileChooser> fileChooser;

@@ -13,6 +13,7 @@ int main() {
   CHECK(!resolveWheel(pitchNet, Alt));
   CHECK(pitchNet.wheelOverRulersZooms);
   CHECK(pitchNet.middleDrag == MiddleDragAction::Scrub);
+  CHECK(!pitchNet.returnToStartOnStop); // Space just pauses, as before
 
   // Alt can be given to a zoom.
   auto altZoom = pitchNet;
@@ -35,6 +36,7 @@ int main() {
   stored.invertZoom = true;
   stored.wheelOverRulersZooms = false;
   stored.middleDrag = MiddleDragAction::Pan;
+  stored.returnToStartOnStop = true;
   assign(stored, WheelAction::ScrollHorizontal, Binding::ShiftAlt);
   const auto restored =
       fromVar(juce::JSON::parse(juce::JSON::toString(toVar(stored))));

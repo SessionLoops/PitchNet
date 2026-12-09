@@ -471,7 +471,7 @@ NavigationShortcutsPanel::NavigationShortcutsPanel()
   styleCanvasScrollBar(viewport.getVerticalScrollBar());
   addAndMakeVisible(viewport);
 
-  for (auto *heading : {&mouseHeading, &keyboardHeading})
+  for (auto *heading : {&mouseHeading, &playbackHeading, &keyboardHeading})
   {
     heading->setColour(juce::Label::textColourId, APP_COLOR_TEXT_PRIMARY);
     heading->setFont(AppFont::getBoldFont(17.0f));
@@ -497,11 +497,19 @@ NavigationShortcutsPanel::NavigationShortcutsPanel()
     page.addAndMakeVisible(wheelBoxes[i]);
   }
 
-  for (auto *toggle : {&rulerZoomToggle, &invertZoomToggle})
+  for (auto *toggle : {&rulerZoomToggle, &invertZoomToggle, &returnOnStopToggle})
   {
     toggle->setClickingTogglesState(true);
     page.addAndMakeVisible(toggle);
   }
+  returnOnStopToggle.onClick = [this]
+  {
+    if (isRefreshing)
+      return;
+    auto shortcuts = NavigationShortcuts::get();
+    shortcuts.returnToStartOnStop = returnOnStopToggle.getToggleState();
+    apply(shortcuts);
+  };
   rulerZoomToggle.onClick = [this]
   {
     if (isRefreshing)
@@ -618,6 +626,7 @@ void NavigationShortcutsPanel::refreshLocalisedText()
   setNameEditor.setTextToShowWhenEmpty(TR("shortcuts.set_name"),
                                        juce::Colour(0xFF7A7A7Au));
   mouseHeading.setText(TR("shortcuts.tab_mouse"), juce::dontSendNotification);
+  playbackHeading.setText(TR("shortcuts.playback"), juce::dontSendNotification);
   keyboardHeading.setText(TR("shortcuts.tab_keyboard"), juce::dontSendNotification);
 
   wheelSectionLabel.setText(TR("shortcuts.mouse_wheel"), juce::dontSendNotification);
@@ -628,6 +637,8 @@ void NavigationShortcutsPanel::refreshLocalisedText()
   }
   rulerZoomToggle.setButtonText(TR("shortcuts.ruler_zoom"));
   invertZoomToggle.setButtonText(TR("shortcuts.invert_zoom"));
+  returnOnStopToggle.setButtonText(TR("shortcuts.return_on_stop"));
+  returnOnStopToggle.setTooltip(TR("shortcuts.return_on_stop_tooltip"));
 
   middleSectionLabel.setText(TR("shortcuts.middle_button"), juce::dontSendNotification);
   middleDragLabel.setText(TR("shortcuts.middle_drag"), juce::dontSendNotification);
@@ -657,6 +668,8 @@ void NavigationShortcutsPanel::refreshFromShortcuts()
   rulerZoomToggle.setToggleState(shortcuts.wheelOverRulersZooms,
                                  juce::dontSendNotification);
   invertZoomToggle.setToggleState(shortcuts.invertZoom, juce::dontSendNotification);
+  returnOnStopToggle.setToggleState(shortcuts.returnToStartOnStop,
+                                    juce::dontSendNotification);
   middleDragBox.setSelectedId(shortcuts.middleDrag == MiddleDragAction::Pan ? 2 : 1,
                               juce::dontSendNotification);
 }
@@ -966,6 +979,11 @@ void NavigationShortcutsPanel::layoutPage()
   layoutRow(middleDragLabel, middleDragBox);
 
   fixedGesturesLabel.setBounds(content.removeFromTop(40));
+  content.removeFromTop(14);
+
+  playbackHeading.setBounds(content.removeFromTop(28));
+  content.removeFromTop(2);
+  returnOnStopToggle.setBounds(content.removeFromTop(rowHeight - 4));
   content.removeFromTop(14);
 
   keyboardHeading.setBounds(content.removeFromTop(28));

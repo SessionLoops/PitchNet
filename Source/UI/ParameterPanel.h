@@ -219,7 +219,7 @@ private:
     juce::Slider brightnessSlider;
     StyledToggleButton showBreathsAndSibilanceToggle;
     StyledToggleButton showChordTrackToggle;
-    // Opens the Shortcuts popup.
+    // Opens the Preferences popup.
     PanelActionButton shortcutsButton;
 
     int selectedScaleRootNote = 0;

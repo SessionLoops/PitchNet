@@ -979,7 +979,7 @@ MainComponent::MainComponent(bool enableAudioDevice)
   toolbar.onPlay = [this]()
   { play(); };
   toolbar.onPause = [this]()
-  { pause(); };
+  { togglePlayback(); };
   toolbar.onStop = [this]()
   { stop(); };
   toolbar.onZoomChanged = [this](float pps)
@@ -3004,6 +3004,7 @@ void MainComponent::play()
   {
     if (onRequestHostPlayState)
       onRequestHostPlayState(true);
+    playbackReturnTime = pianoRoll.getCursorTime();
     isPlaying = true;
     toolbar.setPlaying(true);
     pianoRoll.setPlaybackActive(true);
@@ -3035,10 +3036,27 @@ void MainComponent::play()
     }
   }
 
+  // After any jump into the loop: where this playback really starts.
+  playbackReturnTime = audioEngine->getPosition();
   isPlaying = true;
   toolbar.setPlaying(true);
   pianoRoll.setPlaybackActive(true);
   audioEngine->play();
+}
+
+void MainComponent::togglePlayback()
+{
+  if (!isPlaying)
+  {
+    play();
+    return;
+  }
+
+  // A region preview has its own end; it is not ordinary playback.
+  const bool wasPreview = previewRegionActive;
+  pause();
+  if (!wasPreview && NavigationShortcuts::get().returnToStartOnStop)
+    seek(playbackReturnTime, toolbar.isFollowPlayback());
 }
 
 void MainComponent::pause()
@@ -3103,6 +3121,9 @@ void MainComponent::stop()
 
 void MainComponent::seek(double time, bool scrollToCursor)
 {
+  // Setting the cursor while playing also sets where a stop returns to.
+  playbackReturnTime = time;
+
   // In plugin mode, request a host seek when the host supports it and update
   // the UI cursor immediately for responsiveness.
   if (isPluginMode())
@@ -4882,6 +4903,9 @@ void MainComponent::updateHostPlaybackState(bool hostIsPlaying)
   if (!isPluginMode())
     return;
 
+  // Playback the host started on its own returns to where it started too.
+  if (hostIsPlaying && !isPlaying)
+    playbackReturnTime = pianoRoll.getCursorTime();
   isPlaying = hostIsPlaying;
   toolbar.setPlaying(hostIsPlaying);
   pianoRoll.setPlaybackActive(hostIsPlaying);
@@ -5550,11 +5574,9 @@ bool MainComponent::perform(const ApplicationCommandTarget::InvocationInfo &info
 
   // Transport commands
   case CommandIDs::playPause:
-    if (isPlaying)
-      pause();
-    else
-      play();
+    togglePlayback();
     return true;
+
 
   case CommandIDs::stop:
     this->stop();

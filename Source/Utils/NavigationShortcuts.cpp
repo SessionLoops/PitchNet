@@ -60,6 +60,7 @@ juce::var toVar(const Shortcuts &shortcuts)
   object->setProperty("invertZoom", shortcuts.invertZoom);
   object->setProperty("middleDrag", shortcuts.middleDrag == MiddleDragAction::Pan
                                         ? "pan" : "scrub");
+  object->setProperty("returnToStartOnStop", shortcuts.returnToStartOnStop);
   return juce::var(object.get());
 }
 
@@ -90,6 +91,9 @@ Shortcuts fromVar(const juce::var &value)
         static_cast<bool>(object->getProperty("wheelOverRulersZooms"));
   if (object->hasProperty("invertZoom"))
     shortcuts.invertZoom = static_cast<bool>(object->getProperty("invertZoom"));
+  if (object->hasProperty("returnToStartOnStop"))
+    shortcuts.returnToStartOnStop =
+        static_cast<bool>(object->getProperty("returnToStartOnStop"));
   if (object->getProperty("middleDrag").toString() == "pan")
     shortcuts.middleDrag = MiddleDragAction::Pan;
   return shortcuts;

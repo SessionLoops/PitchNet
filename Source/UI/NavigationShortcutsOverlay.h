@@ -69,11 +69,12 @@ private:
 };
 
 /**
- * The Shortcuts popup, opened from the side panel: one scrolling page with
+ * The Preferences popup, opened from the side panel: one scrolling page with
  * the mouse settings (which modifier each wheel action takes, whether the
- * wheel zooms over the rulers, what a middle-button drag does) and then the
- * keys of PitchNet's commands. Both are saved together as named shortcut
- * sets, loaded again, exported to a file and imported, as in Melodyne.
+ * wheel zooms over the rulers, what a middle-button drag does), playback
+ * (whether stopping returns to where playback started) and the keys of
+ * PitchNet's commands. All are saved together as named sets, loaded again,
+ * exported to a file and imported, as Melodyne does with its shortcuts.
  *
  * Changes apply at once; onChanged is the owner's cue to save them.
  */
@@ -128,6 +129,7 @@ private:
   juce::Viewport viewport;
   juce::Component page;
   juce::Label mouseHeading;
+  juce::Label playbackHeading;
   juce::Label keyboardHeading;
 
   juce::Label wheelSectionLabel;
@@ -142,6 +144,7 @@ private:
 
   juce::Label fixedGesturesLabel;
 
+  StyledToggleButton returnOnStopToggle;
   KeyShortcutsEditor keyEditor;
 
   juce::Label noteLabel;
