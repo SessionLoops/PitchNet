@@ -1037,10 +1037,57 @@ foreach(OPT_ENTRY ${OPTIONAL_MODELS})
     endif()
 endforeach()
 
+# CoreML vocoder (macOS only): pc_nsf_hifigan.mlmodelc is not in git, so fetch it
+# from this repository's "models" release when missing. It is required, so a failed
+# download or a hash mismatch is a fatal configure error.
+if(APPLE)
+    set(COREML_VOCODER_NAME "pc_nsf_hifigan.mlmodelc")
+    set(COREML_VOCODER_SHA256 "e511eca773fd4fc484da1ee5a5ff2bf745156587194e0dceb90f4b5c6227e341")
+    set(COREML_VOCODER_URL "${PITCHNET_MODELS_RELEASE_URL}/${COREML_VOCODER_NAME}.zip")
+    if(NOT EXISTS "${MODELS_DIR}/${COREML_VOCODER_NAME}")
+        message(STATUS "Downloading required model ${COREML_VOCODER_NAME}...")
+        set(COREML_VOCODER_ZIP "${CMAKE_BINARY_DIR}/${COREML_VOCODER_NAME}.zip")
+        set(COREML_VOCODER_EXTRACT_DIR "${CMAKE_BINARY_DIR}/_coreml_vocoder_extract")
+        file(DOWNLOAD "${COREML_VOCODER_URL}" "${COREML_VOCODER_ZIP}"
+             STATUS COREML_VOCODER_STATUS SHOW_PROGRESS)
+        list(GET COREML_VOCODER_STATUS 0 COREML_VOCODER_CODE)
+        if(NOT COREML_VOCODER_CODE EQUAL 0)
+            file(REMOVE "${COREML_VOCODER_ZIP}")
+            message(FATAL_ERROR "Could not download ${COREML_VOCODER_URL}: ${COREML_VOCODER_STATUS}\n"
+                "Download it manually and unzip it into ${MODELS_DIR}")
+        endif()
+        file(SHA256 "${COREML_VOCODER_ZIP}" COREML_VOCODER_HAVE)
+        if(NOT COREML_VOCODER_HAVE STREQUAL COREML_VOCODER_SHA256)
+            file(REMOVE "${COREML_VOCODER_ZIP}")
+            message(FATAL_ERROR "Downloaded ${COREML_VOCODER_NAME}.zip has SHA-256 ${COREML_VOCODER_HAVE}, "
+                "expected ${COREML_VOCODER_SHA256}")
+        endif()
+        file(REMOVE_RECURSE "${COREML_VOCODER_EXTRACT_DIR}")
+        file(MAKE_DIRECTORY "${COREML_VOCODER_EXTRACT_DIR}")
+        execute_process(
+            COMMAND ${CMAKE_COMMAND} -E tar xf "${COREML_VOCODER_ZIP}"
+            WORKING_DIRECTORY "${COREML_VOCODER_EXTRACT_DIR}"
+            RESULT_VARIABLE COREML_VOCODER_EXTRACT_RESULT)
+        if(NOT COREML_VOCODER_EXTRACT_RESULT EQUAL 0
+           OR NOT EXISTS "${COREML_VOCODER_EXTRACT_DIR}/${COREML_VOCODER_NAME}")
+            message(FATAL_ERROR "Failed to extract ${COREML_VOCODER_NAME}.zip")
+        endif()
+        file(COPY "${COREML_VOCODER_EXTRACT_DIR}/${COREML_VOCODER_NAME}" DESTINATION "${MODELS_DIR}")
+        file(REMOVE "${COREML_VOCODER_ZIP}")
+        file(REMOVE_RECURSE "${COREML_VOCODER_EXTRACT_DIR}")
+        message(STATUS "Downloaded ${COREML_VOCODER_NAME}")
+    endif()
+endif()
+
 # Check required models
 foreach(MODEL ${REQUIRED_MODELS})
     if(NOT EXISTS "${MODELS_DIR}/${MODEL}")
-        message(FATAL_ERROR "Required model not found: ${MODELS_DIR}/${MODEL}")
+        if(MODEL STREQUAL "pc_nsf_hifigan.mlmodelc")
+            message(FATAL_ERROR "Required model not found: ${MODELS_DIR}/${MODEL}\n"
+                "Download ${PITCHNET_MODELS_RELEASE_URL}/${MODEL}.zip and unzip it into ${MODELS_DIR}")
+        else()
+            message(FATAL_ERROR "Required model not found: ${MODELS_DIR}/${MODEL}")
+        endif()
     endif()
 endforeach()
 foreach(GMODEL ${REQUIRED_GAME_MODELS})
