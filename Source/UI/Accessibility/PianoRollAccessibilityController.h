@@ -53,6 +53,9 @@ public:
     /** Handles piano-roll keyboard navigation and editing. Returns true if consumed. */
     bool handleKeyPress(const juce::KeyPress& key);
 
+    /** Executes an accessibility CommandID registered in ApplicationCommandManager. */
+    bool executeCommand(juce::CommandID commandID);
+
     /** Flushes any in-progress coalesced nudge edit (call before undo/redo/project change). */
     void flushPendingCommit();
 

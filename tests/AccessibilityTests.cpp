@@ -125,20 +125,28 @@ static void testControllerNavigationCoalescingAndUndo()
   CHECK(std::abs(project.getNotes()[0].getMidiNote() - 60.0f) < 1.0e-4f);
   CHECK(!history.canUndo());
 
-  // Fine pitch toggle (F) + Up moves by +0.01 semitones (1 cent)
-  CHECK(controller.handleKeyPress(juce::KeyPress('f', 0, 'f')));
+  // Fine pitch toggle (CommandIDs::a11yToggleFinePitch) + Up moves by +0.01 semitones (1 cent)
+  CHECK(controller.executeCommand(CommandIDs::a11yToggleFinePitch));
   CHECK(controller.handleKeyPress(juce::KeyPress(juce::KeyPress::upKey)));
   CHECK(std::abs(project.getNotes()[0].getMidiNote() - 60.01f) < 1.0e-4f);
   controller.flushPendingCommit();
   CHECK(history.canUndo());
   CHECK(pitchEditFinishedCount == 2);
 
-  // Jump to last note (67.25) with Ctrl+End and quick-snap with Q -> 67.0
+  // Jump to last note (67.25) with Ctrl+End and quick-snap with CommandIDs::a11ySnapPitch -> 67.0
   CHECK(controller.handleKeyPress(
       juce::KeyPress(juce::KeyPress::endKey, juce::ModifierKeys::ctrlModifier, 0)));
   CHECK(project.getNotes()[2].isSelected());
-  CHECK(controller.handleKeyPress(juce::KeyPress('q', 0, 'q')));
+  CHECK(controller.executeCommand(CommandIDs::a11ySnapPitch));
   CHECK(std::abs(project.getNotes()[2].getAdjustedMidiNote() - 67.0f) < 1.0e-4f);
+
+  // PianoRollComponent yields mapped keys to ApplicationCommandManager
+  roll.isCommandKeyMapped = [](const juce::KeyPress& k) {
+    return k.getKeyCode() == juce::KeyPress::upKey;
+  };
+  const float beforeMidi = project.getNotes()[2].getMidiNote();
+  CHECK(!roll.keyPressed(juce::KeyPress(juce::KeyPress::upKey)));
+  CHECK(std::abs(project.getNotes()[2].getMidiNote() - beforeMidi) < 1.0e-5f);
 }
 
 int main()

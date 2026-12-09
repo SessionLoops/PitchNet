@@ -2,6 +2,7 @@
 
 #include "MusicalSpeechFormatter.h"
 #include "ScreenReaderAnnouncer.h"
+#include "../Commands.h"
 #include "../PianoRollComponent.h"
 #include "../PianoRoll/States/TimingHandler.h"
 #include "../../Audio/BreathNotes.h"
@@ -697,6 +698,152 @@ juce::String PianoRollAccessibilityController::getFocusSummaryString() const
            ", " + propertyName(activeProperty_);
 }
 
+bool PianoRollAccessibilityController::executeCommand(juce::CommandID commandID)
+{
+    if (dynamic_cast<juce::TextEditor*>(juce::Component::getCurrentlyFocusedComponent()) != nullptr)
+        return false;
+
+    switch (commandID)
+    {
+        case CommandIDs::a11yNextLandmark:
+        case CommandIDs::a11yPrevLandmark:
+            flushPendingCommit();
+            if (onCycleLandmarkFocus)
+            {
+                onCycleLandmarkFocus(commandID == CommandIDs::a11yPrevLandmark);
+                return true;
+            }
+            return false;
+
+        case CommandIDs::a11ySpeakHelp:
+            speakShortcutHelp();
+            return true;
+
+        case CommandIDs::a11yRestoreMenu:
+            flushPendingCommit();
+            return openRestoreContextMenu();
+
+        case CommandIDs::a11yPrevProperty:
+            flushPendingCommit();
+            cycleProperty(-1);
+            return true;
+
+        case CommandIDs::a11yNextProperty:
+            flushPendingCommit();
+            cycleProperty(1);
+            return true;
+
+        case CommandIDs::a11ySpeakPitch:
+            speakSelectedPitchAndCents();
+            return true;
+
+        case CommandIDs::a11yToggleFinePitch:
+            flushPendingCommit();
+            setPropertyMode(activeProperty_ == PropertyMode::FinePitch
+                                ? PropertyMode::Pitch
+                                : PropertyMode::FinePitch);
+            return true;
+
+        case CommandIDs::a11ySpeakInspector:
+            speakFullNoteInspector();
+            return true;
+
+        case CommandIDs::a11ySpeakTimeline:
+            speakTimelineStatus();
+            return true;
+
+        case CommandIDs::a11yPreviewNote:
+            flushPendingCommit();
+            return auditionSelectedNote();
+
+        case CommandIDs::a11yToggleAutoPreview:
+            flushPendingCommit();
+            autoPreviewOnNavigate_ = !autoPreviewOnNavigate_;
+            announce(autoPreviewOnNavigate_ ? TR("a11y.auto_preview_on")
+                                            : TR("a11y.auto_preview_off"));
+            return true;
+
+        case CommandIDs::a11yPlayheadToNote:
+            flushPendingCommit();
+            return movePlayheadToSelectedNote();
+
+        case CommandIDs::a11yNoteAtPlayhead:
+            flushPendingCommit();
+            return selectNoteAtPlayhead();
+
+        case CommandIDs::a11ySnapPitch:
+            flushPendingCommit();
+            return quickSnapSelectedNotes();
+
+        case CommandIDs::a11yCorrectPitchMacro:
+            flushPendingCommit();
+            if (onRequestPitchMacroPopup && !owner_.isPolyphonicActive())
+            {
+                onRequestPitchMacroPopup();
+                announce(TR("tooltip.quantize_macro"));
+                return true;
+            }
+            return false;
+
+        case CommandIDs::a11ySplitNote:
+            flushPendingCommit();
+            return splitOrMergeSelectedNotes(false);
+
+        case CommandIDs::a11yMergeNotes:
+            flushPendingCommit();
+            return splitOrMergeSelectedNotes(true);
+
+        case CommandIDs::a11yResetProperty:
+            flushPendingCommit();
+            return resetSelectedNotes(false);
+
+        case CommandIDs::a11yResetAllEdits:
+            flushPendingCommit();
+            return resetSelectedNotes(true);
+
+        case CommandIDs::a11yToggleBreathMode:
+            flushPendingCommit();
+            if (owner_.isPolyphonicActive() && owner_.isPolyphonicAssignmentMode())
+            {
+                announce(TR("a11y.candidates_included"));
+                return true;
+            }
+            breathNavigationMode_ = !breathNavigationMode_;
+            focusedBreathKey_ = -1;
+            if (!breathNavigationMode_ && activeProperty_ == PropertyMode::Amplitude)
+                activeProperty_ = PropertyMode::Pitch;
+            announce(breathNavigationMode_ ? TR("a11y.breath_mode_on")
+                                           : TR("a11y.breath_mode_off"));
+            return true;
+
+        case CommandIDs::a11yToggleChordMode:
+            flushPendingCommit();
+            if (owner_.isChordLaneVisible())
+            {
+                chordNavigationMode_ = !chordNavigationMode_;
+                focusedChordIndex_ = -1;
+                announce(chordNavigationMode_ ? TR("a11y.chord_mode_on")
+                                              : TR("a11y.chord_mode_off"));
+                return true;
+            }
+            return false;
+
+        case CommandIDs::a11yPropPitch:           setPropertyMode(PropertyMode::Pitch); return true;
+        case CommandIDs::a11yPropFinePitch:       setPropertyMode(PropertyMode::FinePitch); return true;
+        case CommandIDs::a11yPropNoteStart:       setPropertyMode(PropertyMode::NoteStart); return true;
+        case CommandIDs::a11yPropNoteEnd:         setPropertyMode(PropertyMode::NoteEnd); return true;
+        case CommandIDs::a11yPropNoteDuration:    setPropertyMode(PropertyMode::NoteDuration); return true;
+        case CommandIDs::a11yPropPitchDrift:      setPropertyMode(PropertyMode::PitchDrift); return true;
+        case CommandIDs::a11yPropVibrato:         setPropertyMode(PropertyMode::Vibrato); return true;
+        case CommandIDs::a11yPropFormant:         setPropertyMode(PropertyMode::Formant); return true;
+        case CommandIDs::a11yPropAmplitude:       setPropertyMode(PropertyMode::Amplitude); return true;
+        case CommandIDs::a11yPropSibilantBalance: setPropertyMode(PropertyMode::SibilantBalance); return true;
+
+        default:
+            return false;
+    }
+}
+
 bool PianoRollAccessibilityController::handleKeyPress(const juce::KeyPress& key)
 {
     if (dynamic_cast<juce::TextEditor*>(juce::Component::getCurrentlyFocusedComponent()) != nullptr)
@@ -707,33 +854,9 @@ bool PianoRollAccessibilityController::handleKeyPress(const juce::KeyPress& key)
     const bool alt = mods.isAltDown();
     const bool shift = mods.isShiftDown();
     const int keyCode = key.getKeyCode();
-    const juce::juce_wchar textChar = static_cast<juce::juce_wchar>(
-        juce::CharacterFunctions::toUpperCase(key.getTextCharacter()));
 
-    // Landmark focus cycle (F6 / Shift+F6)
-    if (keyCode == juce::KeyPress::F6Key && !ctrl && !alt)
-    {
-        flushPendingCommit();
-        if (onCycleLandmarkFocus)
-        {
-            onCycleLandmarkFocus(shift);
-            return true;
-        }
-    }
-
-    // Help shortcut (F1 or Ctrl+/ or unmodified H)
-    if ((keyCode == juce::KeyPress::F1Key && !ctrl && !alt) ||
-        (ctrl && !alt && (textChar == '/' || textChar == '?')) ||
-        (!ctrl && !alt && !shift && (textChar == 'H' || keyCode == 'H' || keyCode == 'h')))
-    {
-        speakShortcutHelp();
-        return true;
-    }
-
-    // Context / Restore menu (Shift+F10, Applications key 0x5D, or Ctrl+R)
-    if ((!ctrl && !alt && shift && keyCode == juce::KeyPress::F10Key) ||
-        (!ctrl && !alt && keyCode == 0x5D) ||
-        (ctrl && !alt && !shift && (keyCode == 'R' || keyCode == 'r')))
+    // Windows Applications / Menu key (0x5D) for Restore context menu
+    if (!ctrl && !alt && keyCode == 0x5D)
     {
         flushPendingCommit();
         return openRestoreContextMenu();
@@ -779,27 +902,9 @@ bool PianoRollAccessibilityController::handleKeyPress(const juce::KeyPress& key)
         return false;
     }
 
-    // Alt+1..9, Alt+0 direct property jump + Alt+Arrows boundary/fine-pitch shortcuts
+    // Alt+Arrows boundary/fine-pitch shortcuts
     if (alt && !ctrl)
     {
-        if (!shift)
-        {
-            switch (keyCode)
-            {
-                case '1': setPropertyMode(PropertyMode::Pitch); return true;
-                case '2': setPropertyMode(PropertyMode::FinePitch); return true;
-                case '3': setPropertyMode(PropertyMode::NoteStart); return true;
-                case '4': setPropertyMode(PropertyMode::NoteEnd); return true;
-                case '5': setPropertyMode(PropertyMode::NoteDuration); return true;
-                case '6': setPropertyMode(PropertyMode::PitchDrift); return true;
-                case '7': setPropertyMode(PropertyMode::Vibrato); return true;
-                case '8': setPropertyMode(PropertyMode::Formant); return true;
-                case '9': setPropertyMode(PropertyMode::Amplitude); return true;
-                case '0': setPropertyMode(PropertyMode::SibilantBalance); return true;
-                default: break;
-            }
-        }
-
         if (keyCode == juce::KeyPress::leftKey || keyCode == juce::KeyPress::rightKey)
         {
             flushPendingCommit();
@@ -824,7 +929,7 @@ bool PianoRollAccessibilityController::handleKeyPress(const juce::KeyPress& key)
         return false;
     }
 
-    // Unmodified or Shift-only keys inside the Piano Roll:
+    // Unmodified or Shift-only navigation & continuous keys inside the Piano Roll:
     if (keyCode == juce::KeyPress::leftKey || keyCode == juce::KeyPress::rightKey)
     {
         flushPendingCommit();
@@ -888,7 +993,7 @@ bool PianoRollAccessibilityController::handleKeyPress(const juce::KeyPress& key)
         return false;
     }
 
-    // Character-based shortcuts
+    // Bracket keys for playhead stepping
     const juce::juce_wchar rawChar = key.getTextCharacter();
     if (rawChar == '[' || rawChar == '{')
     {
@@ -899,107 +1004,6 @@ bool PianoRollAccessibilityController::handleKeyPress(const juce::KeyPress& key)
     {
         flushPendingCommit();
         return stepPlayhead(1, shift || rawChar == '}');
-    }
-    if (rawChar == ',' || rawChar == '<')
-    {
-        flushPendingCommit();
-        cycleProperty(-1);
-        return true;
-    }
-    if (rawChar == '.' || rawChar == '>')
-    {
-        flushPendingCommit();
-        cycleProperty(1);
-        return true;
-    }
-
-    switch (textChar)
-    {
-        case 'S':
-            speakSelectedPitchAndCents();
-            return true;
-
-        case 'F':
-            flushPendingCommit();
-            setPropertyMode(activeProperty_ == PropertyMode::FinePitch
-                                ? PropertyMode::Pitch
-                                : PropertyMode::FinePitch);
-            return true;
-
-        case 'I':
-            speakFullNoteInspector();
-            return true;
-
-        case 'T':
-            speakTimelineStatus();
-            return true;
-
-        case 'P':
-            flushPendingCommit();
-            if (shift)
-            {
-                autoPreviewOnNavigate_ = !autoPreviewOnNavigate_;
-                announce(autoPreviewOnNavigate_ ? TR("a11y.auto_preview_on")
-                                                : TR("a11y.auto_preview_off"));
-                return true;
-            }
-            return auditionSelectedNote();
-
-        case 'G':
-            flushPendingCommit();
-            return shift ? selectNoteAtPlayhead() : movePlayheadToSelectedNote();
-
-        case 'Q':
-            flushPendingCommit();
-            if (shift)
-            {
-                if (onRequestPitchMacroPopup && !owner_.isPolyphonicActive())
-                {
-                    onRequestPitchMacroPopup();
-                    announce(TR("tooltip.quantize_macro"));
-                    return true;
-                }
-                return false;
-            }
-            return quickSnapSelectedNotes();
-
-        case 'K':
-            flushPendingCommit();
-            return splitOrMergeSelectedNotes(shift);
-
-        case 'R':
-            flushPendingCommit();
-            return resetSelectedNotes(shift);
-
-        case 'B':
-            flushPendingCommit();
-            if (owner_.isPolyphonicActive() && owner_.isPolyphonicAssignmentMode())
-            {
-                announce(TR("a11y.candidates_included"));
-                return true;
-            }
-            breathNavigationMode_ = !breathNavigationMode_;
-            focusedBreathKey_ = -1;
-            if (!breathNavigationMode_ && activeProperty_ == PropertyMode::Amplitude)
-                activeProperty_ = PropertyMode::Pitch;
-            announce(breathNavigationMode_ ? TR("a11y.breath_mode_on")
-                                           : TR("a11y.breath_mode_off"));
-            return true;
-
-        case 'C':
-            flushPendingCommit();
-            if (owner_.isChordLaneVisible())
-            {
-                chordNavigationMode_ = !chordNavigationMode_;
-                focusedChordIndex_ = -1;
-                announce(chordNavigationMode_ ? TR("a11y.chord_mode_on")
-                                              : TR("a11y.chord_mode_off"));
-                return true;
-            }
-            return false;
-
-        default:
-            break;
     }
 
     return false;

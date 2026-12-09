@@ -3942,6 +3942,11 @@ void PianoRollComponent::flushPendingAccessibilityCommit()
 
 bool PianoRollComponent::keyPressed(const juce::KeyPress &key)
 {
+  // Yield to user-configurable ApplicationCommandManager mappings first so
+  // remapped shortcuts in Preferences -> Shortcuts are never swallowed here.
+  if (isCommandKeyMapped && isCommandKeyMapped(key))
+    return false;
+
   if (accessibilityController &&
       AccessibilityUI::ScreenReaderAnnouncer::isScreenReaderActive() &&
       accessibilityController->handleKeyPress(key))
