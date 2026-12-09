@@ -829,7 +829,7 @@ bool PianoRollAccessibilityController::handleKeyPress(const juce::KeyPress& key)
     {
         flushPendingCommit();
         const int dir = keyCode == juce::KeyPress::rightKey ? 1 : -1;
-        if (chordNavigationMode_ && owner_.isPolyphonicActive() && owner_.isChordLaneVisible())
+        if (chordNavigationMode_ && owner_.isChordLaneVisible())
             return navigateChords(dir);
         if (breathNavigationMode_ && !owner_.isPolyphonicActive() && !shift)
             return navigateBreaths(dir);
@@ -852,7 +852,7 @@ bool PianoRollAccessibilityController::handleKeyPress(const juce::KeyPress& key)
     if (keyCode == juce::KeyPress::returnKey)
     {
         flushPendingCommit();
-        if (chordNavigationMode_ && owner_.isPolyphonicActive() && owner_.isChordLaneVisible())
+        if (chordNavigationMode_ && owner_.isChordLaneVisible())
             return activateFocusedChordEditor();
         return auditionSelectedNote();
     }
@@ -988,7 +988,7 @@ bool PianoRollAccessibilityController::handleKeyPress(const juce::KeyPress& key)
 
         case 'C':
             flushPendingCommit();
-            if (owner_.isPolyphonicActive() && owner_.isChordLaneVisible())
+            if (owner_.isChordLaneVisible())
             {
                 chordNavigationMode_ = !chordNavigationMode_;
                 focusedChordIndex_ = -1;

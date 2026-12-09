@@ -1966,6 +1966,10 @@ bool MainComponent::keyPressed(const juce::KeyPress &key)
       !AccessibilityUI::ScreenReaderAnnouncer::isScreenReaderActive())
     return false;
 
+  if ((settingsOverlay != nullptr && settingsOverlay->isVisible()) ||
+      (shortcutsOverlay != nullptr && shortcutsOverlay->isVisible()))
+    return false;
+
   const auto mods = key.getModifiers();
   const bool ctrl = mods.isCommandDown() || mods.isCtrlDown();
   const bool alt = mods.isAltDown();
@@ -1994,8 +1998,6 @@ bool MainComponent::keyPressed(const juce::KeyPress &key)
   }
 
   auto *focused = juce::Component::getCurrentlyFocusedComponent();
-  if (settingsOverlay != nullptr && settingsOverlay->isVisible())
-    return false;
 
   // Only forward keys to the piano roll when focus is on MainComponent itself,
   // its AudioProcessorEditor wrapper, or nothing (initial plugin-open state).
