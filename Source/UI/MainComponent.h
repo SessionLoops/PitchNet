@@ -85,12 +85,10 @@ private:
 
 class MainComponent : public juce::Component,
                       public juce::Timer,
-                      public juce::KeyListener,
                       public juce::FileDragAndDropTarget,
                       public juce::ApplicationCommandTarget,
                       public IMainView {
 public:
-  using juce::Component::keyPressed;
   explicit MainComponent(bool enableAudioDevice = true);
   ~MainComponent() override;
 
@@ -102,10 +100,7 @@ public:
 
   void timerCallback() override;
 
-  // KeyListener
   bool keyPressed(const juce::KeyPress &key) override;
-  bool keyPressed(const juce::KeyPress &key,
-                  juce::Component *originatingComponent) override;
 
   // ApplicationCommandTarget interface
   juce::ApplicationCommandTarget* getNextCommandTarget() override;

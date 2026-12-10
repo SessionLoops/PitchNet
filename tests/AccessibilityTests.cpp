@@ -160,12 +160,129 @@ static void testControllerNavigationCoalescingAndUndo()
   CHECK(std::abs(project.getNotes()[2].getMidiNote() - beforeMidi) < 1.0e-5f);
 }
 
+static juce::MouseEvent makeMouseEvent(PianoRollComponent& roll, juce::Point<float> point)
+{
+  return {juce::Desktop::getInstance().getMainMouseSource(), point,
+          juce::ModifierKeys(juce::ModifierKeys::leftButtonModifier),
+          1.0f, 0, 0, 0, 0,
+          &roll, &roll, juce::Time::getCurrentTime(), point,
+          juce::Time::getCurrentTime(), 1, true};
+}
+
+static void testMouseDownFlushAndPolySelectionGuard()
+{
+  // 1. Vocal mode: mouseDown within coalesce window flushes pending keyboard edit
+  {
+    Project project;
+    project.getAudioData().sampleRate = SAMPLE_RATE;
+    project.getAudioData().f0.assign(60, 440.0f);
+    project.getAudioData().basePitch.assign(60, 60.0f);
+    project.getAudioData().deltaPitch.assign(60, 0.0f);
+    project.addNote(Note(5, 25, 60.0f));
+
+    PianoRollComponent roll;
+    PitchUndoManager history;
+    roll.setSize(800, 400);
+    roll.setProject(&project);
+    roll.setUndoManager(&history);
+
+    int pitchEditFinishedCount = 0;
+    roll.onPitchEditFinished = [&] { ++pitchEditFinishedCount; };
+
+    auto* controller = roll.getAccessibilityController();
+    CHECK(controller != nullptr);
+
+    project.getNotes()[0].setSelected(true);
+    CHECK(controller->handleKeyPress(juce::KeyPress(juce::KeyPress::upKey)));
+    CHECK(std::abs(project.getNotes()[0].getMidiNote() - 61.0f) < 1.0e-4f);
+    CHECK(!history.canUndo());
+    CHECK(pitchEditFinishedCount == 0);
+
+    // Clicking on the canvas must flush the pending keyboard edit first.
+    roll.mouseDown(makeMouseEvent(roll, {50.0f, 100.0f}));
+    CHECK(history.canUndo());
+    CHECK(pitchEditFinishedCount == 1);
+
+    history.undo();
+    CHECK(std::abs(project.getNotes()[0].getMidiNote() - 60.0f) < 1.0e-4f);
+  }
+
+  // 2. Polyphonic mode: selection guard & mouseDown flush
+  {
+    auto analysis = std::make_shared<polyphonic::Analysis>();
+    analysis->params.sampleRate = 44100.0;
+    analysis->params.hop = 512;
+    analysis->numFrames = 80;
+    analysis->numSamples = 80 * 512;
+
+    polyphonic::Note n0;
+    n0.id = 0;
+    n0.startFrame = 5;
+    n0.endFrame = 25;
+    n0.f0.assign(static_cast<size_t>(n0.numFrames()), 261.625565f); // C4 (MIDI 60)
+    n0.active = true;
+
+    polyphonic::Note n1;
+    n1.id = 1;
+    n1.startFrame = 35;
+    n1.endFrame = 55;
+    n1.f0.assign(static_cast<size_t>(n1.numFrames()), 391.995436f); // G4 (MIDI 67)
+    n1.active = true;
+
+    analysis->notes = {n0, n1};
+    analysis->masks.resize(2);
+
+    auto take = std::make_shared<PolyphonicTake>();
+    take->analysis = analysis;
+    take->sourceRate = 44100.0;
+
+    Project project;
+    project.getAudioData().sampleRate = 44100;
+    project.setPolyphonicTake(take);
+
+    PianoRollComponent roll;
+    PitchUndoManager history;
+    roll.setSize(800, 400);
+    roll.setProject(&project);
+    roll.setUndoManager(&history);
+    CHECK(roll.isPolyphonicActive());
+
+    auto* controller = roll.getAccessibilityController();
+    CHECK(controller != nullptr);
+    auto& layer = roll.getPolyphonicLayer();
+
+    // Guard check: if selection changes externally before flush, pending shift
+    // must NOT be committed to the newly selected note.
+    layer.select(0, false);
+    CHECK(controller->handleKeyPress(juce::KeyPress(juce::KeyPress::upKey)));
+    layer.select(1, false);
+    roll.flushPendingAccessibilityCommit();
+
+    const auto info0AfterGuard = layer.getNoteInfo(0);
+    const auto info1AfterGuard = layer.getNoteInfo(1);
+    CHECK(info0AfterGuard.has_value() && std::abs(info0AfterGuard->midi - 60.0f) < 0.05f);
+    CHECK(info1AfterGuard.has_value() && std::abs(info1AfterGuard->midi - 67.0f) < 0.05f);
+
+    // Mouse-down flush check: pressing Up on note 0 then clicking elsewhere
+    // flushes the +1 semitone shift onto note 0 before the mouse click runs.
+    layer.select(0, false);
+    CHECK(controller->handleKeyPress(juce::KeyPress(juce::KeyPress::upKey)));
+    roll.mouseDown(makeMouseEvent(roll, {50.0f, 100.0f}));
+
+    const auto info0AfterMouse = layer.getNoteInfo(0);
+    const auto info1AfterMouse = layer.getNoteInfo(1);
+    CHECK(info0AfterMouse.has_value() && std::abs(info0AfterMouse->midi - 61.0f) < 0.05f);
+    CHECK(info1AfterMouse.has_value() && std::abs(info1AfterMouse->midi - 67.0f) < 0.05f);
+  }
+}
+
 int main()
 {
   juce::ScopedJuceInitialiser_GUI gui;
   testMusicalSpeechFormatter();
   testLocalizationKeys();
   testControllerNavigationCoalescingAndUndo();
+  testMouseDownFlushAndPolySelectionGuard();
   std::cout << "AccessibilityTests: ALL PASSED\n";
   return 0;
 }

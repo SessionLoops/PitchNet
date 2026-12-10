@@ -2002,13 +2002,6 @@ bool MainComponent::keyPressed(const juce::KeyPress &key)
   return false;
 }
 
-bool MainComponent::keyPressed(const juce::KeyPress &key,
-                               juce::Component *originatingComponent)
-{
-  juce::ignoreUnused(key, originatingComponent);
-  return false;
-}
-
 void MainComponent::cycleLandmarkFocus(bool reverse)
 {
   pianoRoll.flushPendingAccessibilityCommit();
