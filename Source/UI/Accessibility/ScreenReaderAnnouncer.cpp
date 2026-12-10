@@ -44,6 +44,9 @@ bool ScreenReaderAnnouncer::isScreenReaderActive() noexcept
 {
 #if JUCE_WINDOWS
     // 1. OS screen-reader flag (Narrator, JAWS, installed NVDA, ZoomText, etc.).
+    // Note: Some non-screen-reader utilities also toggle SPI_GETSCREENREADER
+    // (or leave it set after an unclean exit), which can occasionally cause a
+    // false positive and activate screen-reader shortcuts for sighted users.
     BOOL screenReaderFlag = FALSE;
     if (::SystemParametersInfoW(SPI_GETSCREENREADER, 0, &screenReaderFlag, 0) != FALSE &&
         screenReaderFlag != FALSE)
