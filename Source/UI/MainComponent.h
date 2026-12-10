@@ -383,6 +383,7 @@ private:
   // Puts the keyboard shortcuts the user set (NavigationShortcuts) into
   // effect in this editor's command manager.
   void applyStoredKeyMappings();
+  void syncAccessibilityCommandRegistration();
   void openRecentFile(const juce::File &file);
   void addRecentFile(const juce::File &file);
   void refreshRecentFilesMenu();
@@ -534,6 +535,8 @@ private:
   std::unique_ptr<SettingsOverlay> settingsOverlay;
   std::unique_ptr<NavigationShortcutsOverlay> shortcutsOverlay;
   int appliedKeyMappingsVersion = -1;
+  bool accessibilityCommandsRegistered = false;
+  int screenReaderPollCounter = 0;
   // Where playback started, or where the cursor was last set while playing.
   double playbackReturnTime = 0.0;
   // Experimental polyphonic test bench (standalone only), Source/UI/Polyphonic.
