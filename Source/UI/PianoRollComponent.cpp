@@ -587,11 +587,8 @@ PianoRollComponent::PianoRollComponent()
   addAndMakeVisible(*pitchDrawingConfirmationPanel);
   pitchDrawingConfirmationPanel->setVisible(false);
 
-  if (AccessibilityUI::ScreenReaderAnnouncer::isScreenReaderActive())
-  {
-    accessibilityController =
-        std::make_unique<AccessibilityUI::PianoRollAccessibilityController>(*this);
-  }
+  accessibilityController =
+      std::make_unique<AccessibilityUI::PianoRollAccessibilityController>(*this);
 }
 
 PianoRollComponent::~PianoRollComponent()

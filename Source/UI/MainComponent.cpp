@@ -4443,7 +4443,7 @@ void MainComponent::undo()
     const auto actionName = undoManager->getUndoName();
     LOG("history: undo " + actionName);
     afterHistoryChange(undoManager->undo());
-    if (pianoRoll.getAccessibilityController() != nullptr)
+    if (AccessibilityUI::ScreenReaderAnnouncer::isScreenReaderActive())
       AccessibilityUI::ScreenReaderAnnouncer::announce(
           pianoRoll, TR("command.undo") + ": " + actionName);
   }
@@ -4460,7 +4460,7 @@ void MainComponent::redo()
     const auto actionName = undoManager->getRedoName();
     LOG("history: redo " + actionName);
     afterHistoryChange(undoManager->redo());
-    if (pianoRoll.getAccessibilityController() != nullptr)
+    if (AccessibilityUI::ScreenReaderAnnouncer::isScreenReaderActive())
       AccessibilityUI::ScreenReaderAnnouncer::announce(
           pianoRoll, TR("command.redo") + ": " + actionName);
   }
@@ -4502,7 +4502,7 @@ void MainComponent::setEditMode(EditMode mode)
     case EditMode::PitchDrawing: modeLabel = TR("command.pitch_drawing_tool"); break;
     case EditMode::Timing:       modeLabel = TR("command.timing_tool"); break;
   }
-  if (pianoRoll.getAccessibilityController() != nullptr && modeLabel.isNotEmpty())
+  if (AccessibilityUI::ScreenReaderAnnouncer::isScreenReaderActive() && modeLabel.isNotEmpty())
     AccessibilityUI::ScreenReaderAnnouncer::announce(pianoRoll, modeLabel);
 }
 
@@ -4575,7 +4575,7 @@ void MainComponent::hideAnalysisProgress()
   if (analysisBackdrop.isVisible())
     analysisBackdrop.setVisible(false);
 
-  if (wasShowing && pianoRoll.getAccessibilityController() != nullptr)
+  if (wasShowing && AccessibilityUI::ScreenReaderAnnouncer::isScreenReaderActive())
   {
     if (auto *project = getProject())
     {
@@ -5950,7 +5950,7 @@ bool MainComponent::perform(const ApplicationCommandTarget::InvocationInfo &info
     if (pianoRoll.isPolyphonicActive())
     {
       pianoRoll.selectAllPolyphonicNotes();
-      if (pianoRoll.getAccessibilityController() != nullptr)
+      if (AccessibilityUI::ScreenReaderAnnouncer::isScreenReaderActive())
         AccessibilityUI::ScreenReaderAnnouncer::announce(
             pianoRoll,
             TR("a11y.notes_selected")
@@ -5961,7 +5961,7 @@ bool MainComponent::perform(const ApplicationCommandTarget::InvocationInfo &info
     {
       project->selectAllNotes();
       pianoRoll.repaint();
-      if (pianoRoll.getAccessibilityController() != nullptr)
+      if (AccessibilityUI::ScreenReaderAnnouncer::isScreenReaderActive())
         AccessibilityUI::ScreenReaderAnnouncer::announce(
             pianoRoll,
             TR("a11y.notes_selected")

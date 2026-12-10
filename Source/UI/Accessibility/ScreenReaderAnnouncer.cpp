@@ -9,7 +9,8 @@
   #endif
   #include <windows.h>
 #elif JUCE_MAC
-  #include <CoreFoundation/CoreFoundation.h>
+  #include <objc/message.h>
+  #include <objc/runtime.h>
 #endif
 
 namespace AccessibilityUI
@@ -77,11 +78,33 @@ bool ScreenReaderAnnouncer::isScreenReaderActive() noexcept
 
     return false;
 #elif JUCE_MAC
-    Boolean valid = false;
-    const Boolean enabled = CFPreferencesGetAppBooleanValue(
-        CFSTR("voiceOverOnOffKey"), CFSTR("com.apple.universalaccess"), &valid);
-    return valid && enabled;
+    // Note for collaborators: I am not a Mac user and do not have a real macOS
+    // machine to test this. Please verify VoiceOver detection on macOS
+    // (including sandboxed AU hosts such as Logic Pro).
+    // Queries [[NSWorkspace sharedWorkspace] isVoiceOverEnabled] via the Obj-C
+    // runtime (matching JUCE's AccessibilityHandler::areAnyAccessibilityClientsActive()
+    // instead of CFPreferences, which can be cached or unavailable in sandboxed
+    // plug-in hosts).
+    if (Class workspaceClass = objc_getClass("NSWorkspace"))
+    {
+        using SharedWorkspaceFn = id (*)(Class, SEL);
+        using RespondsToSelectorFn = BOOL (*)(id, SEL, SEL);
+        using IsVoiceOverEnabledFn = BOOL (*)(id, SEL);
+
+        const auto sharedSel = sel_registerName("sharedWorkspace");
+        const auto respondsSel = sel_registerName("respondsToSelector:");
+        const auto voSel = sel_registerName("isVoiceOverEnabled");
+
+        if (id workspace = reinterpret_cast<SharedWorkspaceFn>(objc_msgSend)(workspaceClass, sharedSel))
+        {
+            if (reinterpret_cast<RespondsToSelectorFn>(objc_msgSend)(workspace, respondsSel, voSel))
+                return reinterpret_cast<IsVoiceOverEnabledFn>(objc_msgSend)(workspace, voSel) != NO;
+        }
+    }
+    return false;
 #else
+    // Linux screen-reader detection (e.g. Orca / AT-SPI2) is not yet implemented,
+    // so accessibility shortcuts stay disabled on Linux for now.
     return false;
 #endif
 }
