@@ -921,7 +921,6 @@ While active, <kbd>,</kbd> and <kbd>.</kbd> (or <kbd>Option</kbd>+<kbd>1</kbd>&n
 <tr><td><kbd>Left</kbd> / <kbd>Right</kbd></td><td>Select previous / next note (hold <kbd>Shift</kbd> to extend selection)</td></tr>
 <tr><td><kbd>Cmd</kbd>+<kbd>Home</kbd> / <kbd>Cmd</kbd>+<kbd>End</kbd></td><td>Jump to first / last note</td></tr>
 <tr><td><kbd>Up</kbd> / <kbd>Down</kbd></td><td>Adjust the active property (<kbd>Shift</kbd> for coarse step, <kbd>Option</kbd> for fine step)</td></tr>
-<tr><td><kbd>Cmd</kbd>+<kbd>Up</kbd> / <kbd>Cmd</kbd>+<kbd>Down</kbd></td><td>Fine pitch adjustment (&plusmn;1 cent; hold <kbd>Shift</kbd> for &plusmn;10 cents)</td></tr>
 <tr><td><kbd>,</kbd> / <kbd>.</kbd></td><td>Cycle active editing property (Pitch, Fine Pitch, Note Start/End/Duration, Pitch Drift, Vibrato, Formant, Amplitude, Sibilant Balance, Tilt, Smooth)</td></tr>
 <tr><td><kbd>F</kbd></td><td>Toggle between Pitch and Fine Pitch mode</td></tr>
 <tr><td><kbd>Option</kbd>+<kbd>1</kbd>&ndash;<kbd>9</kbd>, <kbd>Option</kbd>+<kbd>0</kbd></td><td>Select editing property directly</td></tr>
@@ -929,15 +928,15 @@ While active, <kbd>,</kbd> and <kbd>.</kbd> (or <kbd>Option</kbd>+<kbd>1</kbd>&n
 <tr><td><kbd>Q</kbd> / <kbd>Shift</kbd>+<kbd>Q</kbd></td><td>Snap selected notes to pitch centre / open Correct Pitch Macro</td></tr>
 <tr><td><kbd>K</kbd> / <kbd>Shift</kbd>+<kbd>K</kbd></td><td>Split selected note at playhead / merge selected notes</td></tr>
 <tr><td><kbd>R</kbd> / <kbd>Shift</kbd>+<kbd>R</kbd></td><td>Restore pitch edits / restore all edits on selected notes</td></tr>
-<tr><td><kbd>Shift</kbd>+<kbd>F10</kbd> or <kbd>Cmd</kbd>+<kbd>R</kbd></td><td>Open Restore / context menu for selected notes</td></tr>
+<tr><td><kbd>Shift</kbd>+<kbd>F10</kbd></td><td>Open Restore / context menu for selected notes</td></tr>
 <tr><td><kbd>Delete</kbd> / <kbd>Backspace</kbd></td><td>Mute / unmute selected notes or delete pasted copy (polyphonic takes)</td></tr>
-<tr><td><kbd>Enter</kbd> or <kbd>P</kbd></td><td>Audition selected note (or edit chord in Chord Track mode)</td></tr>
-<tr><td><kbd>Shift</kbd>+<kbd>P</kbd></td><td>Toggle automatic note preview while navigating</td></tr>
+<tr><td><kbd>P</kbd> / <kbd>Shift</kbd>+<kbd>P</kbd></td><td>Preview selected note / toggle automatic note preview while navigating</td></tr>
+<tr><td><kbd>Enter</kbd></td><td>Edit focused chord (in Chord Track navigation mode)</td></tr>
 <tr><td><kbd>G</kbd> / <kbd>Shift</kbd>+<kbd>G</kbd></td><td>Move playhead to selected note / select note at playhead</td></tr>
-<tr><td><kbd>[</kbd> / <kbd>]</kbd> or <kbd>Page Up</kbd> / <kbd>Page Down</kbd></td><td>Step playhead backward / forward (hold <kbd>Shift</kbd> or <kbd>Cmd</kbd> for full bar)</td></tr>
-<tr><td><kbd>B</kbd> / <kbd>C</kbd></td><td>Toggle Breath note navigation / Chord Track navigation (polyphonic takes)</td></tr>
+<tr><td><kbd>[</kbd> / <kbd>]</kbd></td><td>Step playhead backward / forward (hold <kbd>Shift</kbd> for full bar)</td></tr>
+<tr><td><kbd>B</kbd> / <kbd>C</kbd></td><td>Toggle Breath note navigation / Chord Track navigation</td></tr>
 <tr><td><kbd>S</kbd> / <kbd>I</kbd> / <kbd>T</kbd></td><td>Speak pitch and cents / full note inspector / timeline and transport status</td></tr>
-<tr><td><kbd>H</kbd> or <kbd>F1</kbd></td><td>Speak keyboard shortcut help</td></tr>
+<tr><td><kbd>H</kbd></td><td>Speak keyboard shortcut help</td></tr>
 </table>
 <p>For mouse actions with modifier keys, see <a href="mouse.html">Mouse and trackpad</a>.</p>
 """)

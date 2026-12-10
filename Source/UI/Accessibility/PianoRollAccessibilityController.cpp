@@ -886,7 +886,7 @@ bool PianoRollAccessibilityController::handleKeyPress(const juce::KeyPress& key)
         return openRestoreContextMenu();
     }
 
-    // Ctrl-based navigation & fine-pitch aliases (leave standard Ctrl+Z/Y/A/S/O/E/X/C/V untouched!)
+    // Ctrl-based first/last note navigation (leave standard Ctrl+Z/Y/A/S/O/E/X/C/V untouched!)
     if (ctrl && !alt)
     {
         if (keyCode == juce::KeyPress::homeKey)
@@ -898,30 +898,6 @@ bool PianoRollAccessibilityController::handleKeyPress(const juce::KeyPress& key)
         {
             flushPendingCommit();
             return navigateFirstOrLast(true);
-        }
-        if (keyCode == juce::KeyPress::pageUpKey)
-        {
-            flushPendingCommit();
-            return stepPlayhead(-1, true);
-        }
-        if (keyCode == juce::KeyPress::pageDownKey)
-        {
-            flushPendingCommit();
-            return stepPlayhead(1, true);
-        }
-        if (keyCode == juce::KeyPress::upKey || keyCode == juce::KeyPress::downKey)
-        {
-            const int dir = keyCode == juce::KeyPress::upKey ? 1 : -1;
-            if (activeProperty_ == PropertyMode::NoteDuration)
-            {
-                flushPendingCommit();
-                return adjustVocalTiming(true, true, dir, shift, false);
-            }
-            // Alias Ctrl+Up/Down for Fine Pitch (1 cent, or 10 cents with Shift)
-            const float cents = shift ? 10.0f : 1.0f;
-            if (owner_.isPolyphonicActive())
-                return adjustPolyphonicProperty(PropertyMode::FinePitch, dir, shift, !shift);
-            return adjustVocalPitchSemitones(static_cast<float>(dir) * (cents / 100.0f), true);
         }
         return false;
     }
@@ -971,19 +947,11 @@ bool PianoRollAccessibilityController::handleKeyPress(const juce::KeyPress& key)
         return adjustActiveProperty(dir, mods);
     }
 
-    if (keyCode == juce::KeyPress::pageUpKey || keyCode == juce::KeyPress::pageDownKey)
+    if (keyCode == juce::KeyPress::returnKey &&
+        chordNavigationMode_ && owner_.isChordLaneVisible())
     {
         flushPendingCommit();
-        const int dir = keyCode == juce::KeyPress::pageDownKey ? 1 : -1;
-        return stepPlayhead(dir, shift);
-    }
-
-    if (keyCode == juce::KeyPress::returnKey)
-    {
-        flushPendingCommit();
-        if (chordNavigationMode_ && owner_.isChordLaneVisible())
-            return activateFocusedChordEditor();
-        return auditionSelectedNote();
+        return activateFocusedChordEditor();
     }
 
     if (keyCode == juce::KeyPress::deleteKey || keyCode == juce::KeyPress::backspaceKey)

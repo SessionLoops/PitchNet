@@ -5710,13 +5710,10 @@ void MainComponent::getCommandInfo(juce::CommandID commandID,
       case CommandIDs::a11ySpeakHelp:
         result.setInfo(TR("a11y.cmd.speak_help"), TR("a11y.cmd.speak_help"), a11yCat, 0);
         result.addDefaultKeypress('h', juce::ModifierKeys::noModifiers);
-        result.addDefaultKeypress(juce::KeyPress::F1Key, juce::ModifierKeys::noModifiers);
-        result.addDefaultKeypress('/', primaryModifier);
         result.setActive(a11yActive && pianoRollFocused);
         break;
       case CommandIDs::a11yRestoreMenu:
         result.setInfo(TR("a11y.cmd.restore_menu"), TR("a11y.cmd.restore_menu"), a11yCat, 0);
-        result.addDefaultKeypress('r', primaryModifier);
         result.addDefaultKeypress(juce::KeyPress::F10Key, juce::ModifierKeys::shiftModifier);
         result.setActive(a11yActive && pianoRollFocused && project != nullptr);
         break;
