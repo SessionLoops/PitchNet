@@ -148,12 +148,19 @@ private:
     bool autoPreviewOnNavigate_ = true;
 
     // Coalesced keyboard nudge commit state (prevents vocoder/undo thrashing on key repeat)
+    struct PendingVocalNote
+    {
+        size_t noteIndex = 0;
+        int srcStartFrame = 0;
+        int srcEndFrame = 0;
+        float oldMidi = 0.0f;
+        TransformParams oldParams;
+    };
+
     static constexpr int kCoalesceDelayMs = 280;
     PendingKind pendingKind_ = PendingKind::None;
     Project* pendingProject_ = nullptr;
-    std::vector<int> pendingVocalStartFrames_;
-    std::vector<float> pendingOldMidis_;
-    std::vector<TransformParams> pendingOldParams_;
+    std::vector<PendingVocalNote> pendingVocalNotes_;
     std::set<int> pendingPolySelection_;
     float pendingPolySemitoneDelta_ = 0.0f;
     float pendingPolyTargetGainDb_ = 0.0f;

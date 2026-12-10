@@ -129,9 +129,7 @@ void PianoRollAccessibilityController::onProjectChanged()
     stopTimer();
     pendingKind_ = PendingKind::None;
     pendingProject_ = nullptr;
-    pendingVocalStartFrames_.clear();
-    pendingOldMidis_.clear();
-    pendingOldParams_.clear();
+    pendingVocalNotes_.clear();
     pendingPolySelection_.clear();
     pendingPolySemitoneDelta_ = 0.0f;
     pendingPolyTargetGainDb_ = 0.0f;
@@ -164,9 +162,7 @@ void PianoRollAccessibilityController::flushPendingCommit()
 
     if (proj == nullptr || proj != owner_.getProject())
     {
-        pendingVocalStartFrames_.clear();
-        pendingOldMidis_.clear();
-        pendingOldParams_.clear();
+        pendingVocalNotes_.clear();
         pendingPolySelection_.clear();
         pendingPolySemitoneDelta_ = 0.0f;
         pendingPolyTargetGainDb_ = 0.0f;
@@ -175,30 +171,46 @@ void PianoRollAccessibilityController::flushPendingCommit()
 
     if (kind == PendingKind::VocalMidiNudge || kind == PendingKind::VocalPitchTool)
     {
+        auto& projNotes = proj->getNotes();
         std::vector<Note*> notes;
         std::vector<float> matchedOldMidis;
         std::vector<TransformParams> matchedOldParams;
-        notes.reserve(pendingVocalStartFrames_.size());
+        notes.reserve(pendingVocalNotes_.size());
 
-        for (size_t i = 0; i < pendingVocalStartFrames_.size(); ++i)
+        for (const auto& entry : pendingVocalNotes_)
         {
-            const int startFrame = pendingVocalStartFrames_[i];
             Note* matched = nullptr;
-            for (auto& n : proj->getNotes())
+            if (entry.noteIndex < projNotes.size())
             {
-                if (!n.isRest() && n.getStartFrame() == startFrame)
+                auto& candidate = projNotes[entry.noteIndex];
+                if (!candidate.isRest() &&
+                    candidate.getSrcStartFrame() == entry.srcStartFrame &&
+                    candidate.getSrcEndFrame() == entry.srcEndFrame)
                 {
-                    matched = &n;
-                    break;
+                    matched = &candidate;
                 }
             }
+            if (matched == nullptr)
+            {
+                for (auto& n : projNotes)
+                {
+                    if (!n.isRest() &&
+                        n.getSrcStartFrame() == entry.srcStartFrame &&
+                        n.getSrcEndFrame() == entry.srcEndFrame)
+                    {
+                        matched = &n;
+                        break;
+                    }
+                }
+            }
+
             if (matched != nullptr)
             {
                 notes.push_back(matched);
-                if (kind == PendingKind::VocalMidiNudge && i < pendingOldMidis_.size())
-                    matchedOldMidis.push_back(pendingOldMidis_[i]);
-                else if (kind == PendingKind::VocalPitchTool && i < pendingOldParams_.size())
-                    matchedOldParams.push_back(pendingOldParams_[i]);
+                if (kind == PendingKind::VocalMidiNudge)
+                    matchedOldMidis.push_back(entry.oldMidi);
+                else if (kind == PendingKind::VocalPitchTool)
+                    matchedOldParams.push_back(entry.oldParams);
             }
         }
 
@@ -278,38 +290,8 @@ void PianoRollAccessibilityController::flushPendingCommit()
                 owner_.onPitchEditFinished();
             owner_.repaint();
         }
-        else if (!pendingVocalStartFrames_.empty())
-        {
-            // Fallback: if start frames changed before flush, still mark synth dirty
-            // and notify listeners so audio resynthesis is never silently skipped.
-            int dirtyStart = std::numeric_limits<int>::max();
-            int dirtyEnd = std::numeric_limits<int>::min();
-            for (auto& n : proj->getNotes())
-            {
-                if (!n.isRest())
-                {
-                    n.markDirty();
-                    n.markSynthDirty();
-                    dirtyStart = std::min(dirtyStart, n.getStartFrame());
-                    dirtyEnd = std::max(dirtyEnd, n.getEndFrame());
-                }
-            }
-            PitchCurveProcessor::rebuildBaseFromNotes(*proj);
-            owner_.invalidateBasePitchCache();
-            if (dirtyStart <= dirtyEnd)
-                proj->markNoteEditDirtyRange(dirtyStart, dirtyEnd);
-            if (owner_.onNoteDragAuditionFinished)
-                owner_.onNoteDragAuditionFinished();
-            if (owner_.onPitchEdited)
-                owner_.onPitchEdited();
-            if (owner_.onPitchEditFinished)
-                owner_.onPitchEditFinished();
-            owner_.repaint();
-        }
 
-        pendingVocalStartFrames_.clear();
-        pendingOldMidis_.clear();
-        pendingOldParams_.clear();
+        pendingVocalNotes_.clear();
         return;
     }
 
@@ -352,14 +334,31 @@ void PianoRollAccessibilityController::flushPendingCommit()
 
 void PianoRollAccessibilityController::beginVocalMidiCoalesce(const std::vector<Note*>& notes)
 {
+    auto* proj = owner_.getProject();
+    if (proj == nullptr)
+        return;
+
+    const auto& projNotes = proj->getNotes();
+    auto indexOf = [&projNotes](const Note* n) -> size_t
+    {
+        if (!projNotes.empty() && n >= projNotes.data() && n < projNotes.data() + projNotes.size())
+            return static_cast<size_t>(n - projNotes.data());
+        for (size_t idx = 0; idx < projNotes.size(); ++idx)
+            if (&projNotes[idx] == n)
+                return idx;
+        return projNotes.size();
+    };
+
     if (pendingKind_ == PendingKind::VocalMidiNudge &&
-        pendingProject_ == owner_.getProject() &&
-        pendingVocalStartFrames_.size() == notes.size())
+        pendingProject_ == proj &&
+        pendingVocalNotes_.size() == notes.size())
     {
         bool sameNotes = true;
         for (size_t i = 0; i < notes.size(); ++i)
         {
-            if (notes[i]->getStartFrame() != pendingVocalStartFrames_[i])
+            if (indexOf(notes[i]) != pendingVocalNotes_[i].noteIndex ||
+                notes[i]->getSrcStartFrame() != pendingVocalNotes_[i].srcStartFrame ||
+                notes[i]->getSrcEndFrame() != pendingVocalNotes_[i].srcEndFrame)
             {
                 sameNotes = false;
                 break;
@@ -371,26 +370,47 @@ void PianoRollAccessibilityController::beginVocalMidiCoalesce(const std::vector<
 
     flushPendingCommit();
     pendingKind_ = PendingKind::VocalMidiNudge;
-    pendingProject_ = owner_.getProject();
-    pendingVocalStartFrames_.clear();
-    pendingOldMidis_.clear();
+    pendingProject_ = proj;
+    pendingVocalNotes_.clear();
+    pendingVocalNotes_.reserve(notes.size());
     for (const auto* n : notes)
     {
-        pendingVocalStartFrames_.push_back(n->getStartFrame());
-        pendingOldMidis_.push_back(n->getMidiNote());
+        PendingVocalNote entry;
+        entry.noteIndex = indexOf(n);
+        entry.srcStartFrame = n->getSrcStartFrame();
+        entry.srcEndFrame = n->getSrcEndFrame();
+        entry.oldMidi = n->getMidiNote();
+        pendingVocalNotes_.push_back(entry);
     }
 }
 
 void PianoRollAccessibilityController::beginVocalToolCoalesce(const std::vector<Note*>& notes)
 {
+    auto* proj = owner_.getProject();
+    if (proj == nullptr)
+        return;
+
+    const auto& projNotes = proj->getNotes();
+    auto indexOf = [&projNotes](const Note* n) -> size_t
+    {
+        if (!projNotes.empty() && n >= projNotes.data() && n < projNotes.data() + projNotes.size())
+            return static_cast<size_t>(n - projNotes.data());
+        for (size_t idx = 0; idx < projNotes.size(); ++idx)
+            if (&projNotes[idx] == n)
+                return idx;
+        return projNotes.size();
+    };
+
     if (pendingKind_ == PendingKind::VocalPitchTool &&
-        pendingProject_ == owner_.getProject() &&
-        pendingVocalStartFrames_.size() == notes.size())
+        pendingProject_ == proj &&
+        pendingVocalNotes_.size() == notes.size())
     {
         bool sameNotes = true;
         for (size_t i = 0; i < notes.size(); ++i)
         {
-            if (notes[i]->getStartFrame() != pendingVocalStartFrames_[i])
+            if (indexOf(notes[i]) != pendingVocalNotes_[i].noteIndex ||
+                notes[i]->getSrcStartFrame() != pendingVocalNotes_[i].srcStartFrame ||
+                notes[i]->getSrcEndFrame() != pendingVocalNotes_[i].srcEndFrame)
             {
                 sameNotes = false;
                 break;
@@ -402,13 +422,17 @@ void PianoRollAccessibilityController::beginVocalToolCoalesce(const std::vector<
 
     flushPendingCommit();
     pendingKind_ = PendingKind::VocalPitchTool;
-    pendingProject_ = owner_.getProject();
-    pendingVocalStartFrames_.clear();
-    pendingOldParams_.clear();
+    pendingProject_ = proj;
+    pendingVocalNotes_.clear();
+    pendingVocalNotes_.reserve(notes.size());
     for (const auto* n : notes)
     {
-        pendingVocalStartFrames_.push_back(n->getStartFrame());
-        pendingOldParams_.push_back(TransformParams::fromNote(*n));
+        PendingVocalNote entry;
+        entry.noteIndex = indexOf(n);
+        entry.srcStartFrame = n->getSrcStartFrame();
+        entry.srcEndFrame = n->getSrcEndFrame();
+        entry.oldParams = TransformParams::fromNote(*n);
+        pendingVocalNotes_.push_back(entry);
     }
 }
 

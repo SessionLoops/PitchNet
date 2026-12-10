@@ -140,6 +140,17 @@ static void testControllerNavigationCoalescingAndUndo()
   CHECK(controller.executeCommand(CommandIDs::a11ySnapPitch));
   CHECK(std::abs(project.getNotes()[2].getAdjustedMidiNote() - 67.0f) < 1.0e-4f);
 
+  // Source-identity matching: even if startFrame changes before flush, flush still
+  // resolves the note, pushes an undo step, and undo restores the original pitch.
+  CHECK(controller.executeCommand(CommandIDs::a11yPropPitch));
+  CHECK(controller.handleKeyPress(juce::KeyPress(juce::KeyPress::upKey)));
+  CHECK(std::abs(project.getNotes()[2].getMidiNote() - 68.0f) < 1.0e-4f);
+  project.getNotes()[2].setStartFrame(47);
+  controller.flushPendingCommit();
+  CHECK(history.canUndo());
+  history.undo();
+  CHECK(std::abs(project.getNotes()[2].getMidiNote() - 67.0f) < 1.0e-4f);
+
   // PianoRollComponent yields mapped keys to ApplicationCommandManager
   roll.isCommandKeyMapped = [](const juce::KeyPress& k) {
     return k.getKeyCode() == juce::KeyPress::upKey;
