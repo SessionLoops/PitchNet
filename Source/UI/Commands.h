@@ -47,6 +47,41 @@ namespace CommandIDs
         activateTimingTool  = 0x2045,
         
         // Pitch Tool Commands (0x2050-0x205F)
-        fourierFilter       = 0x2050
+        fourierFilter       = 0x2050,
+
+        // Accessibility Commands (0x2060-0x208F, registered only when a screen reader is active)
+        a11yNextLandmark        = 0x2060,
+        a11yPrevLandmark        = 0x2061,
+        a11yToggleParameters    = 0x2062,
+        a11ySpeakHelp           = 0x2063,
+        a11yRestoreMenu         = 0x2064,
+        a11yPrevProperty        = 0x2065,
+        a11yNextProperty        = 0x2066,
+        a11ySpeakPitch          = 0x2067,
+        a11yToggleFinePitch     = 0x2068,
+        a11ySpeakInspector      = 0x2069,
+        a11ySpeakTimeline       = 0x206A,
+        a11yPreviewNote         = 0x206B,
+        a11yToggleAutoPreview   = 0x206C,
+        a11yPlayheadToNote      = 0x206D,
+        a11yNoteAtPlayhead      = 0x206E,
+        a11ySnapPitch           = 0x206F,
+        a11yCorrectPitchMacro   = 0x2070,
+        a11ySplitNote           = 0x2071,
+        a11yMergeNotes          = 0x2072,
+        a11yResetProperty       = 0x2073,
+        a11yResetAllEdits       = 0x2074,
+        a11yToggleBreathMode    = 0x2075,
+        a11yToggleChordMode     = 0x2076,
+        a11yPropPitch           = 0x2080,
+        a11yPropFinePitch       = 0x2081,
+        a11yPropNoteStart       = 0x2082,
+        a11yPropNoteEnd         = 0x2083,
+        a11yPropNoteDuration    = 0x2084,
+        a11yPropPitchDrift      = 0x2085,
+        a11yPropVibrato         = 0x2086,
+        a11yPropFormant         = 0x2087,
+        a11yPropAmplitude       = 0x2088,
+        a11yPropSibilantBalance = 0x2089
     };
 }

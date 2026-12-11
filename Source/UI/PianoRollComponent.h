@@ -32,6 +32,7 @@
 
 class PitchUndoManager;
 class PianoRollInteractionContext;
+namespace AccessibilityUI { class PianoRollAccessibilityController; }
 
 // Interaction handler forward declarations
 class InteractionHandler;
@@ -52,6 +53,7 @@ class PianoRollComponent : public juce::Component,
                            public juce::TooltipClient
 {
   friend class PianoRollInteractionContext;
+  friend class AccessibilityUI::PianoRollAccessibilityController;
 
 public:
   using juce::Component::keyPressed;
@@ -93,10 +95,16 @@ public:
   void focusLost(FocusChangeType cause) override;
   void focusGained(FocusChangeType cause) override;
 
-  // KeyListener
+  // KeyListener & Accessibility
   bool keyPressed(const juce::KeyPress &key) override;
   bool keyPressed(const juce::KeyPress &key,
                   juce::Component *originatingComponent) override;
+  std::unique_ptr<juce::AccessibilityHandler> createAccessibilityHandler() override;
+  AccessibilityUI::PianoRollAccessibilityController *getAccessibilityController()
+  {
+    return accessibilityController.get();
+  }
+  void flushPendingAccessibilityCommit();
 
   void requestCanvasKeyboardFocus();
 
@@ -253,6 +261,7 @@ public:
   bool getShowBasePitch() const { return showBasePitch; }
 
   // Callbacks
+  std::function<bool(const juce::KeyPress &)> isCommandKeyMapped;
   std::function<void(EditMode)> onEditModeRequested;
   std::function<void()> onUndoRequested;
   std::function<void()> onRedoRequested;
@@ -469,7 +478,9 @@ private:
   void showResetMenu(Note &note);
   void setHoveredNote(Note *note);
   void updateScrollBars();
-  bool nudgeSelectedNotesBySemitones(int semitoneDelta);
+  bool nudgeSelectedNotesBySemitones(float semitoneDelta,
+                                     bool useScaleSteps = false,
+                                     bool commitNow = true);
   void reapplyBasePitchForNote(
       Note *note); // Recalculate F0 from base pitch + delta after undo/redo
 
@@ -519,14 +530,20 @@ public:
   {
     return isPolyphonicActive() && polyphonicLayer->canPaste();
   }
-  void copyPolyphonicNotes() { polyphonicLayer->copySelection(); }
+  void copyPolyphonicNotes()
+  {
+    flushPendingAccessibilityCommit();
+    polyphonicLayer->copySelection();
+  }
   void cutPolyphonicNotes()
   {
+    flushPendingAccessibilityCommit();
     polyphonicLayer->cutSelection();
     repaint();
   }
   void pastePolyphonicNotes()
   {
+    flushPendingAccessibilityCommit();
     polyphonicLayer->pasteAt(polyphonicPasteTime());
     repaint();
   }
@@ -539,6 +556,7 @@ public:
   /** Select All for a polyphonic take (its notes are not Project notes). */
   void selectAllPolyphonicNotes()
   {
+    flushPendingAccessibilityCommit();
     polyphonicLayer->selectAll();
     repaint();
   }
@@ -547,6 +565,7 @@ public:
    *  analysed, with its candidates, and gestures that edit the detection. */
   void setPolyphonicAssignmentMode(bool enabled)
   {
+    flushPendingAccessibilityCommit();
     polyphonicLayer->setAssignmentMode(enabled);
     repaint();
   }
@@ -739,6 +758,7 @@ private:
   InteractionHandler *currentHandler_ = nullptr;
 
   std::unique_ptr<PitchDrawingConfirmationPanel> pitchDrawingConfirmationPanel;
+  std::unique_ptr<AccessibilityUI::PianoRollAccessibilityController> accessibilityController;
 
   // Scrollbars
   juce::ScrollBar horizontalScrollBar{false};

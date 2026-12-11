@@ -471,21 +471,39 @@ void ToolbarComponent::resized()
 void ToolbarComponent::refreshLocalisedText()
 {
     selectModeButton.setTooltip(TR("tooltip.select_tool"));
+    selectModeButton.setTitle(TR("command.main_tool"));
     splitModeButton.setTooltip(TR("tooltip.split_tool"));
+    splitModeButton.setTitle(TR("command.split_tool"));
     pitchDrawingModeButton.setTooltip(TR("tooltip.pitch_drawing_tool"));
+    pitchDrawingModeButton.setTitle(TR("command.pitch_drawing_tool"));
     timingModeButton.setTooltip(TR("tooltip.timing_tool"));
+    timingModeButton.setTitle(TR("command.timing_tool"));
     followButton.setTooltip(TR("tooltip.auto_scroll"));
+    followButton.setTitle(TR("tooltip.auto_scroll"));
     quantizeButton.setTooltip(TR("tooltip.quantize_macro"));
+    quantizeButton.setTitle(TR("tooltip.quantize_macro"));
     noteAssignButton.setTooltip(TR("tooltip.note_assignment"));
+    noteAssignButton.setTitle(TR("tooltip.note_assignment"));
     candidateSlider.setTooltips(TR("tooltip.note_threshold"), TR("tooltip.candidate_threshold"));
     auditionButton.setTooltip(TR("tooltip.live_audition"));
+    auditionButton.setTitle(TR("tooltip.live_audition"));
     recordButton.setTooltip(TR("tooltip.capture"));
+    recordButton.setTitle(TR("tooltip.capture"));
     playButton.setTooltip(TR("toolbar.play"));
+    playButton.setTitle(TR("toolbar.play"));
     stopButton.setTooltip(TR("toolbar.stop"));
+    stopButton.setTitle(TR("toolbar.stop"));
     loopButton.setTooltip(TR("toolbar.loop"));
+    loopButton.setTitle(TR("toolbar.loop"));
     parametersButton.setTooltip(TR("panel.parameters"));
+    parametersButton.setTitle(TR("panel.parameters"));
     helpButton.setTooltip(TR("tooltip.online_manual"));
+    helpButton.setTitle(TR("tooltip.online_manual"));
     leftPanelButton.setTooltip(TR("panel.tracks"));
+    leftPanelButton.setTitle(TR("panel.tracks"));
+    undoButton.setTitle(TR("command.undo"));
+    redoButton.setTitle(TR("command.redo"));
+    zoomSlider.setTitle(TR("toolbar.zoom"));
     refreshTrackViewTooltip();
 #if JUCE_MAC
     undoButton.setTooltip(TR("command.undo") + " (\u2318Z)");

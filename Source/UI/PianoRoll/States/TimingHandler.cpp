@@ -611,3 +611,85 @@ void TimingHandler::cancel()
   hoveredBoundaryFrame = -1.0f;
   owner_.repaint();
 }
+
+bool TimingHandler::nudgeNotesTiming(const std::vector<Note*>& targetNotes,
+                                     bool moveStart,
+                                     bool moveEnd,
+                                     int frameDelta)
+{
+  if (!owner_.project || targetNotes.empty() || (!moveStart && !moveEnd) || frameDelta == 0)
+    return false;
+
+  const auto allBoundaries = buildBoundaries();
+  if (allBoundaries.empty())
+    return false;
+
+  const auto isTarget = [&targetNotes](const Note* n)
+  {
+    return n != nullptr &&
+           std::find(targetNotes.begin(), targetNotes.end(), n) != targetNotes.end();
+  };
+
+  std::vector<Boundary> matchingBoundaries;
+  for (const auto& boundary : allBoundaries)
+  {
+    const bool hitStart = moveStart && isTarget(boundary.right);
+    const bool hitEnd = moveEnd && isTarget(boundary.left);
+    if (hitStart || hitEnd)
+      matchingBoundaries.push_back(boundary);
+  }
+
+  if (matchingBoundaries.empty())
+    return false;
+
+  const auto [minDelta, maxDelta] = getGroupDeltaRange(matchingBoundaries);
+  const int clampedDelta = static_cast<int>(std::lround(
+      std::clamp(static_cast<float>(frameDelta), std::ceil(minDelta), std::floor(maxDelta))));
+  if (clampedDelta == 0)
+    return false;
+
+  auto beforeStates = captureAffected(matchingBoundaries);
+  auto afterStates = beforeStates;
+
+  for (const auto& boundary : matchingBoundaries)
+  {
+    const int newFrame = static_cast<int>(std::lround(boundary.frame)) + clampedDelta;
+    for (auto& state : afterStates)
+    {
+      if (state.note == boundary.left)
+        state.endFrame = newFrame;
+      if (state.note == boundary.right)
+        state.startFrame = newFrame;
+    }
+  }
+
+  bool anyChanged = false;
+  for (size_t i = 0; i < beforeStates.size(); ++i)
+  {
+    if (beforeStates[i].startFrame != afterStates[i].startFrame ||
+        beforeStates[i].endFrame != afterStates[i].endFrame)
+    {
+      anyChanged = true;
+      break;
+    }
+  }
+  if (!anyChanged)
+    return false;
+
+  applyNoteTimingStates(*owner_.project, afterStates);
+  owner_.invalidateBasePitchCache();
+  if (owner_.undoManager)
+  {
+    const juce::String actionName = (moveStart && moveEnd) ? "Move Note Timing"
+                                    : moveStart            ? "Adjust Note Start"
+                                                           : "Adjust Note End";
+    owner_.undoManager->addAction(
+        std::make_unique<TimingAction>(*owner_.project, beforeStates, afterStates, actionName));
+  }
+
+  owner_.updatePitchToolHandlesFromSelection();
+  if (owner_.onPitchEditFinished)
+    owner_.onPitchEditFinished();
+  owner_.repaint();
+  return true;
+}

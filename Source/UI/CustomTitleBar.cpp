@@ -34,6 +34,12 @@ CustomTitleBar::WindowButton::WindowButton(Type type)
     : juce::Button(""), buttonType(type)
 {
     setMouseCursor(juce::MouseCursor::PointingHandCursor);
+    switch (type)
+    {
+        case Close:    setTitle(TR("dialog.close")); break;
+        case Minimize: setTitle(TR("a11y.minimize")); break;
+        case Maximize: setTitle(TR("a11y.maximize")); break;
+    }
 }
 
 void CustomTitleBar::WindowButton::paintButton(juce::Graphics& g, bool isMouseOver, bool isButtonDown)

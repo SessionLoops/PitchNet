@@ -1028,6 +1028,7 @@ void ParameterPanel::refreshLocalisedText()
     uiSectionLabel.setText(TR("panel.ui"), juce::dontSendNotification);
     brightnessLabel.setText(TR("param.brightness"), juce::dontSendNotification);
     brightnessSlider.setName(TR("param.brightness"));
+    brightnessSlider.setTitle(TR("param.brightness"));
     showBreathsAndSibilanceToggle.setButtonText(TR("param.show_breaths_and_sibilance"));
     showChordTrackToggle.setButtonText(TR("param.show_chord_track"));
     shortcutsButton.setButtonText(TR("param.navigation_shortcuts"));

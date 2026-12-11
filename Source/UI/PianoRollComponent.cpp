@@ -1,4 +1,6 @@
 #include "PianoRollComponent.h"
+#include "Accessibility/PianoRollAccessibilityController.h"
+#include "Accessibility/ScreenReaderAnnouncer.h"
 #include <map>
 #include "../Utils/PitchMacroScope.h"
 #include "../Utils/AppLogger.h"
@@ -535,6 +537,7 @@ PianoRollComponent::PianoRollComponent()
     previewButtonHeight = std::max(1, previewButton.getHeight());
   }
   previewButton.setTooltip(TR("tooltip.context_audition"));
+  previewButton.setTitle(TR("tooltip.context_audition"));
   previewButton.setVisible(false);
   previewButton.onClick = [this]()
   {
@@ -553,6 +556,7 @@ PianoRollComponent::PianoRollComponent()
     resetButtonHeight = std::max(1, resetButton.getHeight());
   }
   resetButton.setTooltip(TR("tooltip.restore_original"));
+  resetButton.setTitle(TR("tooltip.restore_original"));
   resetButton.setVisible(false);
   resetButton.onClick = [this]()
   {
@@ -582,6 +586,9 @@ PianoRollComponent::PianoRollComponent()
   };
   addAndMakeVisible(*pitchDrawingConfirmationPanel);
   pitchDrawingConfirmationPanel->setVisible(false);
+
+  accessibilityController =
+      std::make_unique<AccessibilityUI::PianoRollAccessibilityController>(*this);
 }
 
 PianoRollComponent::~PianoRollComponent()
@@ -2433,6 +2440,7 @@ void PianoRollComponent::finishTrackGesture()
 
 void PianoRollComponent::mouseDown(const juce::MouseEvent &e)
 {
+  flushPendingAccessibilityCommit();
   swallowGestureUntilMouseUp = false;
 
   if (!project)
@@ -3213,6 +3221,7 @@ juce::String PianoRollComponent::getTooltip()
 
 void PianoRollComponent::mouseDoubleClick(const juce::MouseEvent &e)
 {
+  flushPendingAccessibilityCommit();
   // JUCE dispatches double-clicks after mouseUp clears the scrub state.
   // Keep repeated middle clicks from triggering transport or edit actions.
   if (e.mods.isMiddleButtonDown() || e.mods.isPopupMenu())
@@ -3491,11 +3500,15 @@ void PianoRollComponent::scrollBarMoved(juce::ScrollBar *scrollBar,
 
 void PianoRollComponent::setProject(Project *proj)
 {
+  if (accessibilityController)
+    accessibilityController->flushPendingCommit();
   if (pitchDrawingHandler_)
     pitchDrawingHandler_->cancel();
   liveTimelineEndSeconds = 0.0;
   liveRecordingSampleRate = 0.0;
   project = proj;
+  if (accessibilityController)
+    accessibilityController->onProjectChanged();
   hoveredNote = nullptr;
   hoveredBreath = -1;
   breathDragging = false;
@@ -3785,9 +3798,39 @@ void PianoRollComponent::setUndoManager(PitchUndoManager *manager)
   noteSplitter->setUndoManager(manager);
 }
 
-bool PianoRollComponent::nudgeSelectedNotesBySemitones(int semitoneDelta)
+namespace
 {
-  if (project == nullptr || semitoneDelta == 0)
+float stepMidiInScale(float currentMidi, int stepDirection, ScaleMode mode,
+                      int rootNote, int referenceHz)
+{
+  if (mode == ScaleMode::Chromatic || mode == ScaleMode::None || stepDirection == 0)
+    return currentMidi + static_cast<float>(stepDirection);
+
+  const float refOffset = ScaleUtils::getReferenceOffsetSemitones(referenceHz);
+  const int currentNearest = static_cast<int>(std::lround(currentMidi - refOffset));
+  const float fractionalRemainder =
+      (currentMidi - refOffset) - static_cast<float>(currentNearest);
+
+  const int sign = stepDirection > 0 ? 1 : -1;
+  int remainingSteps = std::abs(stepDirection);
+  int candidate = currentNearest;
+
+  for (int guard = 0; guard < 48 && remainingSteps > 0; ++guard)
+  {
+    candidate += sign;
+    if (ScaleUtils::isPitchClassInScale(mode, candidate, rootNote))
+      --remainingSteps;
+  }
+
+  return static_cast<float>(candidate) + fractionalRemainder + refOffset;
+}
+} // namespace
+
+bool PianoRollComponent::nudgeSelectedNotesBySemitones(float semitoneDelta,
+                                                       bool useScaleSteps,
+                                                       bool commitNow)
+{
+  if (project == nullptr || std::abs(semitoneDelta) < 1.0e-6f)
     return false;
 
   auto selectedNotes = project->getSelectedNotes();
@@ -3796,6 +3839,7 @@ bool PianoRollComponent::nudgeSelectedNotesBySemitones(int semitoneDelta)
 
   constexpr float minMidi = static_cast<float>(MIN_MIDI_NOTE);
   constexpr float maxMidi = static_cast<float>(MAX_MIDI_NOTE);
+  const int refHz = project->getPitchReferenceHz();
 
   std::vector<Note *> notesToMove;
   std::vector<float> oldMidis;
@@ -3815,9 +3859,13 @@ bool PianoRollComponent::nudgeSelectedNotesBySemitones(int semitoneDelta)
     const float oldMidi = note->getMidiNote();
     const float offset = note->getPitchOffset();
     const float oldAdjustedMidi = oldMidi + offset;
+    const float targetAdjustedMidi =
+        useScaleSteps
+            ? stepMidiInScale(oldAdjustedMidi, semitoneDelta > 0.0f ? 1 : -1,
+                              selectedScaleMode, selectedScaleRootNote, refHz)
+            : (oldAdjustedMidi + semitoneDelta);
     const float movedAdjustedMidi =
-        juce::jlimit(minMidi, maxMidi,
-                     oldAdjustedMidi + static_cast<float>(semitoneDelta));
+        juce::jlimit(minMidi, maxMidi, targetAdjustedMidi);
     const float movedMidi = movedAdjustedMidi - offset;
 
     if (std::abs(movedMidi - oldMidi) <= 1.0e-6f)
@@ -3833,26 +3881,7 @@ bool PianoRollComponent::nudgeSelectedNotesBySemitones(int semitoneDelta)
   if (notesToMove.empty())
     return false;
 
-  auto rebuildAndNotify =
-      [this, dirtyStartFrame, dirtyEndFrame](const std::vector<Note *> &)
-  {
-    if (project == nullptr)
-      return;
-
-    PitchCurveProcessor::rebuildBaseFromNotes(*project);
-    invalidateBasePitchCache();
-
-    project->markNoteEditDirtyRange(dirtyStartFrame, dirtyEndFrame);
-
-    if (onPitchEdited)
-      onPitchEdited();
-    if (onPitchEditFinished)
-      onPitchEditFinished();
-
-    repaint();
-  };
-
-  if (undoManager)
+  if (commitNow && undoManager)
   {
     auto *projectPtr = project;
     auto action = std::make_unique<MultiNoteMidiNudgeAction>(
@@ -3875,15 +3904,51 @@ bool PianoRollComponent::nudgeSelectedNotesBySemitones(int semitoneDelta)
   {
     notesToMove[i]->setMidiNote(newMidis[i]);
     notesToMove[i]->markDirty();
-    notesToMove[i]->markSynthDirty();
+    if (commitNow)
+      notesToMove[i]->markSynthDirty();
   }
 
-  rebuildAndNotify(notesToMove);
+  PitchCurveProcessor::rebuildBaseFromNotes(*project);
+  invalidateBasePitchCache();
+  project->markNoteEditDirtyRange(dirtyStartFrame, dirtyEndFrame);
+  updatePitchToolHandlesFromSelection();
+  updatePreviewButtonBounds();
+
+  if (onPitchEdited)
+    onPitchEdited();
+  if (commitNow && onPitchEditFinished)
+    onPitchEditFinished();
+
+  repaint();
   return true;
+}
+
+std::unique_ptr<juce::AccessibilityHandler>
+PianoRollComponent::createAccessibilityHandler()
+{
+  if (accessibilityController)
+    return accessibilityController->createAccessibilityHandler();
+  return juce::Component::createAccessibilityHandler();
+}
+
+void PianoRollComponent::flushPendingAccessibilityCommit()
+{
+  if (accessibilityController)
+    accessibilityController->flushPendingCommit();
 }
 
 bool PianoRollComponent::keyPressed(const juce::KeyPress &key)
 {
+  // Yield to user-configurable ApplicationCommandManager mappings first so
+  // remapped shortcuts in Preferences -> Shortcuts are never swallowed here.
+  if (isCommandKeyMapped && isCommandKeyMapped(key))
+    return false;
+
+  if (accessibilityController &&
+      AccessibilityUI::ScreenReaderAnnouncer::isScreenReaderActive() &&
+      accessibilityController->handleKeyPress(key))
+    return true;
+
   const auto mods = key.getModifiers();
   if (mods.isCommandDown() || mods.isCtrlDown() || mods.isAltDown())
     return false;
@@ -3907,7 +3972,7 @@ bool PianoRollComponent::keyPressed(const juce::KeyPress &key)
   {
     const int direction = keyCode == juce::KeyPress::upKey ? 1 : -1;
     const int step = mods.isShiftDown() ? 12 : 1;
-    return nudgeSelectedNotesBySemitones(direction * step);
+    return nudgeSelectedNotesBySemitones(static_cast<float>(direction * step));
   }
 
   return false;
@@ -3922,6 +3987,7 @@ bool PianoRollComponent::keyPressed(const juce::KeyPress &key,
 void PianoRollComponent::focusLost(FocusChangeType cause)
 {
   juce::ignoreUnused(cause);
+  flushPendingAccessibilityCommit();
   // Don't automatically re-grab focus - let the host manage focus normally
   // Focus will be re-acquired when user clicks on the piano roll
 }
@@ -4264,6 +4330,7 @@ void PianoRollComponent::fitPitchRangeToView(float minMidi, float maxMidi)
 
 void PianoRollComponent::setEditMode(EditMode mode)
 {
+  flushPendingAccessibilityCommit();
   const EditMode previousMode = editMode;
   if (previousMode == EditMode::PitchDrawing && mode != EditMode::PitchDrawing &&
       pitchDrawingHandler_)
@@ -4699,7 +4766,9 @@ void PianoRollComponent::applyRestoreAction(std::unique_ptr<UndoableAction> acti
 void PianoRollComponent::refreshLocalisedText()
 {
   previewButton.setTooltip(TR("tooltip.context_audition"));
+  previewButton.setTitle(TR("tooltip.context_audition"));
   resetButton.setTooltip(TR("tooltip.restore_original"));
+  resetButton.setTitle(TR("tooltip.restore_original"));
 }
 
 void PianoRollComponent::showResetMenu(Note &note)

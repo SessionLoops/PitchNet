@@ -116,3 +116,8 @@ add_executable(PitchMacroRenderTests PitchMacroRenderTests.cpp)
 target_link_libraries(PitchMacroRenderTests PRIVATE pitchnet_ui)
 target_compile_features(PitchMacroRenderTests PRIVATE cxx_std_17)
 add_test(NAME PitchMacroRenderTests COMMAND PitchMacroRenderTests)
+
+add_executable(AccessibilityTests AccessibilityTests.cpp)
+target_link_libraries(AccessibilityTests PRIVATE pitchnet_ui)
+target_compile_features(AccessibilityTests PRIVATE cxx_std_17)
+add_test(NAME AccessibilityTests COMMAND AccessibilityTests)

@@ -85,12 +85,10 @@ private:
 
 class MainComponent : public juce::Component,
                       public juce::Timer,
-                      public juce::KeyListener,
                       public juce::FileDragAndDropTarget,
                       public juce::ApplicationCommandTarget,
                       public IMainView {
 public:
-  using juce::Component::keyPressed;
   explicit MainComponent(bool enableAudioDevice = true);
   ~MainComponent() override;
 
@@ -102,9 +100,7 @@ public:
 
   void timerCallback() override;
 
-  // KeyListener
-  bool keyPressed(const juce::KeyPress &key,
-                  juce::Component *originatingComponent) override;
+  bool keyPressed(const juce::KeyPress &key) override;
 
   // ApplicationCommandTarget interface
   juce::ApplicationCommandTarget* getNextCommandTarget() override;
@@ -387,6 +383,7 @@ private:
   // Puts the keyboard shortcuts the user set (NavigationShortcuts) into
   // effect in this editor's command manager.
   void applyStoredKeyMappings();
+  void syncAccessibilityCommandRegistration();
   void openRecentFile(const juce::File &file);
   void addRecentFile(const juce::File &file);
   void refreshRecentFilesMenu();
@@ -480,6 +477,7 @@ private:
   void afterHistoryChange(bool requiresResynthesis);
   void setEditMode(EditMode mode);
   void setToolGroupEnabled(bool enabled);
+  void cycleLandmarkFocus(bool reverse);
 
   std::unique_ptr<EditorController> ownedEditorController;
   EditorController *editorController = nullptr;
@@ -537,6 +535,8 @@ private:
   std::unique_ptr<SettingsOverlay> settingsOverlay;
   std::unique_ptr<NavigationShortcutsOverlay> shortcutsOverlay;
   int appliedKeyMappingsVersion = -1;
+  bool accessibilityCommandsRegistered = false;
+  int screenReaderPollCounter = 0;
   // Where playback started, or where the cursor was last set while playing.
   double playbackReturnTime = 0.0;
   // Experimental polyphonic test bench (standalone only), Source/UI/Polyphonic.
