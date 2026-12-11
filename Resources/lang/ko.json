@@ -183,6 +183,8 @@
   "shortcuts.no_key": "없음",
   "shortcuts.clear_key": "키 제거",
   "shortcuts.key_moved": "{key}을(를) “{command}”에서 가져왔습니다. 이제 그 명령에는 키가 없습니다.",
+  "shortcuts.space_in_daw": "스페이스(DAW에서 처리)",
+  "shortcuts.space_in_daw_tooltip": "DAW 안에서는 스페이스 키가 DAW 자체의 재생과 정지를 담당합니다. 클릭하여 재생/일시정지에 별도의 키를 지정할 수 있습니다.",
   "shortcuts.title": "환경설정",
   "shortcuts.mouse_wheel": "마우스 휠",
   "shortcuts.scroll_vertical": "세로 스크롤",

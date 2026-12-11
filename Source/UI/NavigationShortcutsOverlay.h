@@ -6,6 +6,7 @@
 #include "Components/StyledWidgets.h"
 #include <array>
 #include <functional>
+#include <map>
 #include <memory>
 #include <vector>
 
@@ -22,6 +23,10 @@ public:
   ~KeyShortcutsEditor() override;
 
   void setCommandManager(juce::ApplicationCommandManager *manager);
+  // What a command with no key of its own shows instead of "None", such as
+  // Play/Pause in a plug-in, where the DAW keeps Space; empty text clears it.
+  void setEmptyKeyNote(juce::CommandID command, const juce::String &text,
+                       const juce::String &tooltip);
   // Puts the stored keys (NavigationShortcuts::getKeyMappings) into effect in
   // this editor's command manager and shows them.
   void applyStoredMappings();
@@ -61,6 +66,7 @@ private:
   juce::String describeKeys(juce::CommandID command) const;
 
   juce::ApplicationCommandManager *commandManager = nullptr;
+  std::map<juce::CommandID, std::pair<juce::String, juce::String>> emptyKeyNotes;
   std::vector<std::unique_ptr<juce::Label>> headers;
   std::vector<Row> rows;
   std::vector<Entry> entries;
@@ -89,6 +95,12 @@ public:
 
   // The editor's command manager, whose keys the Keyboard tab edits.
   void setCommandManager(juce::ApplicationCommandManager *manager);
+  // See KeyShortcutsEditor::setEmptyKeyNote.
+  void setEmptyKeyNote(juce::CommandID command, const juce::String &text,
+                       const juce::String &tooltip)
+  {
+    keyEditor.setEmptyKeyNote(command, text, tooltip);
+  }
 
   std::function<void()> onChanged;
 

@@ -183,6 +183,8 @@
   "shortcuts.no_key": "なし",
   "shortcuts.clear_key": "キーを削除",
   "shortcuts.key_moved": "{key} を「{command}」から移しました。そのコマンドにはキーがありません。",
+  "shortcuts.space_in_daw": "スペース（DAW 側で処理）",
+  "shortcuts.space_in_daw_tooltip": "DAW 内では、スペースキーは DAW 自体の再生と停止に使われます。クリックすると「再生/一時停止」に専用のキーを設定できます。",
   "shortcuts.title": "環境設定",
   "shortcuts.mouse_wheel": "マウスホイール",
   "shortcuts.scroll_vertical": "縦スクロール",

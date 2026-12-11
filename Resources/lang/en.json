@@ -183,6 +183,8 @@
   "shortcuts.no_key": "None",
   "shortcuts.clear_key": "Remove the key",
   "shortcuts.key_moved": "{key} was taken from “{command}”, which now has no key.",
+  "shortcuts.space_in_daw": "Space (handled by your DAW)",
+  "shortcuts.space_in_daw_tooltip": "In a DAW, Space plays and stops the DAW itself. Click to give Play/Pause a key of its own.",
   "shortcuts.title": "Preferences",
   "shortcuts.mouse_wheel": "Mouse Wheel",
   "shortcuts.scroll_vertical": "Scroll vertically",

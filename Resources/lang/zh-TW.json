@@ -183,6 +183,8 @@
   "shortcuts.no_key": "無",
   "shortcuts.clear_key": "移除按鍵",
   "shortcuts.key_moved": "{key} 已從「{command}」移過來，該指令現在沒有按鍵。",
+  "shortcuts.space_in_daw": "空白鍵（由 DAW 處理）",
+  "shortcuts.space_in_daw_tooltip": "在 DAW 中，空白鍵控制 DAW 本身的播放與停止。按一下可為「播放/暫停」另外設定按鍵。",
   "shortcuts.title": "偏好設定",
   "shortcuts.mouse_wheel": "滑鼠滾輪",
   "shortcuts.scroll_vertical": "垂直捲動",

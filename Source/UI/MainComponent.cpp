@@ -4792,7 +4792,18 @@ void MainComponent::showNavigationShortcuts()
     };
   }
 
-  shortcutsOverlay->getPanel().setCommandManager(commandManager.get());
+  // In a plug-in on macOS and Windows, Play/Pause has no key: the DAW keeps
+  // Space (see getCommandInfo). Say so rather than show "None".
+  auto &shortcutsPanel = shortcutsOverlay->getPanel();
+ #if JUCE_LINUX || JUCE_BSD
+  const bool spaceLeftToHost = false;
+ #else
+  const bool spaceLeftToHost = isPluginMode();
+ #endif
+  shortcutsPanel.setEmptyKeyNote(CommandIDs::playPause,
+                                 spaceLeftToHost ? TR("shortcuts.space_in_daw") : juce::String(),
+                                 TR("shortcuts.space_in_daw_tooltip"));
+  shortcutsPanel.setCommandManager(commandManager.get());
   shortcutsOverlay->setBounds(getLocalBounds());
   shortcutsOverlay->setVisible(true);
   shortcutsOverlay->toFront(true);

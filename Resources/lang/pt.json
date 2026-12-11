@@ -183,6 +183,8 @@
   "shortcuts.no_key": "Nenhuma",
   "shortcuts.clear_key": "Remover a tecla",
   "shortcuts.key_moved": "{key} foi tirada de “{command}”, que agora não tem tecla.",
+  "shortcuts.space_in_daw": "Espaço (controlado pela sua DAW)",
+  "shortcuts.space_in_daw_tooltip": "Dentro de uma DAW, Espaço reproduz e para a própria DAW. Clique para dar a Reproduzir/Pausar uma tecla própria.",
   "shortcuts.title": "Preferências",
   "shortcuts.mouse_wheel": "Roda do mouse",
   "shortcuts.scroll_vertical": "Rolar na vertical",

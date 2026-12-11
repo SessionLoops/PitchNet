@@ -111,6 +111,8 @@ public:
   }
 
   std::function<void(const juce::KeyPress &)> onKeyChosen;
+  // Shown, greyed, when the command has no key (else "None").
+  juce::String emptyText;
 
   bool keyPressed(const juce::KeyPress &key) override
   {
@@ -146,7 +148,8 @@ public:
                                    : juce::Colour(0xFFE6E6E6u));
     g.setFont(AppFont::getFont(13.0f));
     g.drawFittedText(capturing ? TR("shortcuts.press_key")
-                     : empty   ? TR("shortcuts.no_key")
+                     : empty   ? (emptyText.isNotEmpty() ? emptyText
+                                                         : TR("shortcuts.no_key"))
                                : getButtonText(),
                      getLocalBounds().reduced(8, 0),
                      juce::Justification::centredLeft, 1);
@@ -274,9 +277,26 @@ void KeyShortcutsEditor::refreshKeys()
     return;
   for (auto &row : rows)
   {
-    row.keys->setButtonText(describeKeys(row.command));
+    const auto keys = describeKeys(row.command);
+    row.keys->setButtonText(keys);
+    const auto note = emptyKeyNotes.find(row.command);
+    const bool showNote = keys.isEmpty() && note != emptyKeyNotes.end();
+    row.keys->emptyText = showNote ? note->second.first : juce::String();
+    row.keys->setTooltip(showNote ? note->second.second : juce::String());
+    row.keys->repaint();
     row.clear->setTooltip(TR("shortcuts.clear_key"));
   }
+}
+
+void KeyShortcutsEditor::setEmptyKeyNote(juce::CommandID command,
+                                         const juce::String &text,
+                                         const juce::String &tooltip)
+{
+  if (text.isEmpty())
+    emptyKeyNotes.erase(command);
+  else
+    emptyKeyNotes[command] = {text, tooltip};
+  refreshKeys();
 }
 
 void KeyShortcutsEditor::refreshLocalisedText()

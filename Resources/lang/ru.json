@@ -183,6 +183,8 @@
   "shortcuts.no_key": "Нет",
   "shortcuts.clear_key": "Убрать клавишу",
   "shortcuts.key_moved": "{key} забрана у «{command}», теперь у этой команды нет клавиши.",
+  "shortcuts.space_in_daw": "Пробел (обрабатывает DAW)",
+  "shortcuts.space_in_daw_tooltip": "В DAW пробел запускает и останавливает саму DAW. Щёлкните, чтобы назначить «Воспроизведение/Пауза» отдельную клавишу.",
   "shortcuts.title": "Параметры",
   "shortcuts.mouse_wheel": "Колесо мыши",
   "shortcuts.scroll_vertical": "Прокрутка по вертикали",

@@ -183,6 +183,8 @@
   "shortcuts.no_key": "无",
   "shortcuts.clear_key": "移除按键",
   "shortcuts.key_moved": "{key} 已从“{command}”移过来，该命令现在没有按键。",
+  "shortcuts.space_in_daw": "空格（由 DAW 处理）",
+  "shortcuts.space_in_daw_tooltip": "在 DAW 中，空格键控制 DAW 本身的播放和停止。点击可为“播放/暂停”单独设置按键。",
   "shortcuts.title": "偏好设置",
   "shortcuts.mouse_wheel": "鼠标滚轮",
   "shortcuts.scroll_vertical": "垂直滚动",
