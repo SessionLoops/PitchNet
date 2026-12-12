@@ -3246,6 +3246,18 @@ void MainComponent::seek(double time, bool scrollToCursor)
     // 'time' is project time; the host expects its own timeline.
     if (onRequestHostSeek)
       onRequestHostSeek(pianoRoll.projectToTimeline(time));
+
+    const double nowMs = juce::Time::getMillisecondCounterHiRes();
+    localSeekTarget = time;
+    localSeekMs = nowMs;
+    localSeekUntilMs = nowMs + 1000.0;
+    // Restart the playback clock from the new position so it does not steer
+    // the cursor back toward the pre-seek host report.
+    hostClockReportedTime = time;
+    hostClockReportedMs = nowMs;
+    hostClockDisplayTime = time;
+    hostClockLastTickMs = nowMs;
+
     pendingCursorTime.store(time);
     pianoRoll.setCursorTime(time);
     toolbar.setCurrentTime(time);
@@ -5084,9 +5096,20 @@ void MainComponent::updatePlaybackPosition(double timeSeconds)
   if (pianoRoll.extendTimelineTo(displayTime))
     pianoRollView.refreshOverview();
 
+  const double reportMs = juce::Time::getMillisecondCounterHiRes();
+  if (reportMs < localSeekUntilMs)
+  {
+    const double expected =
+        localSeekTarget +
+        (isPlaying ? (reportMs - localSeekMs) / 1000.0 : 0.0);
+    if (std::abs(displayTime - expected) > 0.25)
+      return; // host has not applied our seek yet
+    localSeekUntilMs = 0.0; // host caught up; follow it normally again
+  }
+
   if (isPlaying)
   {
-    const double nowMs = juce::Time::getMillisecondCounterHiRes();
+    const double nowMs = reportMs;
     hostClockReportedTime = displayTime;
     hostClockReportedMs = nowMs;
     if (!hostClockValid)

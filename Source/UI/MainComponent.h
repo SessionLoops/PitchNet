@@ -615,6 +615,12 @@ private:
   double hostClockDisplayTime = 0.0;
   double hostClockLastTickMs = 0.0;
   void advanceHostPlaybackClock();
+  // After a seek made inside PitchNet, the host keeps reporting its old
+  // position until it has applied the seek. Those stale reports are ignored
+  // for a short window so the cursor does not snap back.
+  double localSeekTarget = 0.0;
+  double localSeekMs = 0.0;
+  double localSeekUntilMs = 0.0;
   juce::int64 lastCursorUpdateTime = 0;
 
 #if JUCE_MAC
