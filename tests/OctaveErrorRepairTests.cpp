@@ -191,6 +191,91 @@ void keepsLongFragment()
   CHECK(octaverepair::repairOctaveJumps(f0, kHop) == 0);
   CHECK(f0 == before);
 }
+
+// part2.wav at 41.09 s: SwiftF0 reads ~1399 Hz, the 11th harmonic, for three
+// frames inside a 126 Hz note - a spike far above the note, not an octave.
+void bridgesHarmonicSpike()
+{
+  auto f0 = held(20, 126.0f);
+  append(f0, held(3, 1399.0f));
+  append(f0, held(20, 125.0f));
+  CHECK(octaverepair::repairOctaveJumps(f0, kHop) == 3);
+  for (size_t i = 20; i < 23; ++i)
+    CHECK(f0[i] > 126.0f && f0[i] < 128.0f); // 1399 / 11
+}
+
+// vocadito 2 at 5.17 s: the 4th harmonic (+24.2 st) for 176 ms, with vibrato.
+// Longer than a spike, so it is divided by 4, which keeps the vibrato.
+void dividesLongHarmonicExcursion()
+{
+  auto f0 = held(20, 411.0f);
+  std::vector<float> wrong(11);
+  for (size_t i = 0; i < wrong.size(); ++i)
+    wrong[i] = 4.0f * 411.0f * std::pow(2.0f, 0.3f * std::sin(0.6f * i) / 12.0f);
+  append(f0, wrong);
+  append(f0, held(20, 414.0f));
+  CHECK(octaverepair::repairOctaveJumps(f0, kHop) == 11);
+  for (size_t i = 0; i < wrong.size(); ++i)
+    CHECK(near(f0[20 + i], wrong[i] / 4.0f));
+}
+
+// A jump that is neither an octave nor a whole harmonic (16.5 st), held that
+// long, is not second-guessed.
+void keepsLongNonHarmonicExcursion()
+{
+  auto f0 = held(20, 300.0f);
+  append(f0, held(11, 300.0f * std::pow(2.0f, 16.5f / 12.0f)));
+  append(f0, held(20, 300.0f));
+  const auto before = f0;
+  CHECK(octaverepair::repairOctaveJumps(f0, kHop) == 0);
+  CHECK(f0 == before);
+}
+
+// A subharmonic spike below the note is bridged the same way.
+void bridgesSubharmonicSpike()
+{
+  auto f0 = held(20, 600.0f);
+  append(f0, held(2, 200.0f)); // a third of the pitch, -19 st
+  append(f0, held(20, 600.0f));
+  CHECK(octaverepair::repairOctaveJumps(f0, kHop) == 2);
+  for (float v : f0)
+    CHECK(near(v, 600.0f));
+}
+
+// A quick fifth up and back is sung: below kSpikeMinSemitones, left alone.
+void keepsQuickFifth()
+{
+  auto f0 = held(20, 300.0f);
+  append(f0, held(4, 449.5f));
+  append(f0, held(20, 300.0f));
+  const auto before = f0;
+  CHECK(octaverepair::repairOctaveJumps(f0, kHop) == 0);
+  CHECK(f0 == before);
+}
+
+// A big leap that lands on another note (no return) is not a spike.
+void keepsLeapToNewNote()
+{
+  auto f0 = held(20, 200.0f);
+  append(f0, held(3, 700.0f));
+  append(f0, held(20, 400.0f)); // 12 st from 200: the neighbours disagree
+  octaverepair::repairOctaveJumps(f0, kHop);
+  for (size_t i = 20; i < 23; ++i)
+    CHECK(near(f0[i], 700.0f));
+}
+
+// Longer than kMaxExcursionSeconds: left for a person to judge.
+void keepsLongSpike()
+{
+  const size_t longRun =
+      static_cast<size_t>(octaverepair::kMaxExcursionSeconds / kHop) + 2;
+  auto f0 = held(20, 126.0f);
+  append(f0, held(longRun, 1399.0f));
+  append(f0, held(20, 126.0f));
+  const auto before = f0;
+  CHECK(octaverepair::repairOctaveJumps(f0, kHop) == 0);
+  CHECK(f0 == before);
+}
 } // namespace
 
 int main()
@@ -208,6 +293,13 @@ int main()
   foldsIsland();
   keepsOneSidedIsland();
   keepsLongFragment();
+  bridgesHarmonicSpike();
+  bridgesSubharmonicSpike();
+  keepsQuickFifth();
+  keepsLeapToNewNote();
+  keepsLongSpike();
+  dividesLongHarmonicExcursion();
+  keepsLongNonHarmonicExcursion();
   std::puts("OctaveErrorRepairTests passed");
   return 0;
 }

@@ -24,6 +24,18 @@
 //   3. A short piece at the very start or end of the run (onset or release),
 //      no longer than kMaxEdgeSeconds and shorter than the piece it leaps
 //      to, is shifted onto that piece's octave.
+//   5. A piece no longer than kMaxSpikeSeconds, entered by a jump of
+//      kSpikeMinSemitones or more and left by a jump back, where the frames on
+//      either side agree within kSpikeReturnSemitones, is a spike: the
+//      detector locked onto a higher harmonic (or a subharmonic) for a few
+//      frames - SwiftF0 read ~1399 Hz, the 11th harmonic, for 48 ms inside a
+//      126 Hz note. Octaves are folded by step 2. When the jump is a whole
+//      harmonic ratio (x3, x4, ... or the inverse) within
+//      kHarmonicToleranceSemitones, the piece is divided by it, which keeps
+//      its vibrato; otherwise it is bridged by interpolating between its
+//      neighbours in log frequency. A harmonic jump of kFarSpikeSemitones or
+//      more may last up to kMaxExcursionSeconds (vocadito 2 at 5.17 s: the
+//      4th harmonic for 176 ms) - no sung leap goes that far in one hop.
 // Repeated until nothing changes, so an excursion nested inside another
 // (or a two-octave error done in two steps) is also undone.
 //
@@ -54,6 +66,12 @@ constexpr double kMaxIslandSeconds = 0.08;
 constexpr double kIslandGapSeconds = 0.3;
 constexpr double kIslandReferenceSeconds = 0.08;
 constexpr double kIslandToleranceSemitones = 4.0;
+constexpr double kMaxSpikeSeconds = 0.1;
+constexpr double kSpikeMinSemitones = 10.0; // above any quick sung leap
+constexpr double kSpikeReturnSemitones = 3.0;
+constexpr double kFarSpikeSemitones = 15.0;
+constexpr double kHarmonicToleranceSemitones = 0.5;
+constexpr int kMaxHarmonic = 16;
 constexpr int kMaxPasses = 8;
 
 inline double semitones(float a, float b)
@@ -90,9 +108,9 @@ inline void shiftFrames(std::vector<float> &f0, size_t begin, size_t end,
     f0[i] *= factor;
 }
 
-// Steps 1-3 on one pass over every voiced run. Returns frames moved.
+// Steps 1-3 and 5 on one pass over every voiced run. Returns frames moved.
 inline size_t foldRuns(std::vector<float> &f0, size_t maxExcursion,
-                       size_t maxEdge)
+                       size_t maxEdge, size_t maxSpike)
 {
   struct Piece
   {
@@ -144,6 +162,46 @@ inline size_t foldRuns(std::vector<float> &f0, size_t maxExcursion,
           shiftFrames(f0, piece.begin, piece.end, -in);
           moved += len;
           ++p; // the next piece is now continuous with this one
+          continue;
+        }
+      }
+      if (!first && !last &&
+          std::abs(piece.leapIn) >= kSpikeMinSemitones &&
+          piece.leapIn * piece.leapOut < 0.0 &&
+          std::abs(piece.leapIn + piece.leapOut) <= kSpikeReturnSemitones)
+      {
+        // Whole harmonic ratio of the jump, judged on both sides of it.
+        const double jump = 0.5 * (std::abs(piece.leapIn) + std::abs(piece.leapOut));
+        const double ratio = std::exp2(jump / 12.0);
+        const int harmonic = static_cast<int>(std::lround(ratio));
+        const bool whole = harmonic >= 2 && harmonic <= kMaxHarmonic &&
+                           std::abs(12.0 * std::log2(ratio / harmonic)) <=
+                               kHarmonicToleranceSemitones;
+        const size_t maxLen =
+            whole && jump >= kFarSpikeSemitones ? maxExcursion : maxSpike;
+        if (len <= maxLen)
+        {
+          if (whole)
+          {
+            const float factor = piece.leapIn > 0.0
+                                     ? 1.0f / static_cast<float>(harmonic)
+                                     : static_cast<float>(harmonic);
+            for (size_t k = piece.begin; k < piece.end; ++k)
+              f0[k] *= factor;
+          }
+          else
+          {
+            const double a = std::log(static_cast<double>(f0[piece.begin - 1]));
+            const double b = std::log(static_cast<double>(f0[piece.end]));
+            for (size_t k = piece.begin; k < piece.end; ++k)
+            {
+              const double frac = static_cast<double>(k - piece.begin + 1) /
+                                  static_cast<double>(len + 1);
+              f0[k] = static_cast<float>(std::exp(a + (b - a) * frac));
+            }
+          }
+          moved += len;
+          ++p;
           continue;
         }
       }
@@ -270,11 +328,12 @@ inline size_t repairOctaveJumps(std::vector<float> &f0, double frameSeconds)
   { return static_cast<size_t>(std::max(1.0, std::floor(seconds / frameSeconds))); };
   const size_t maxExcursion = frames(kMaxExcursionSeconds);
   const size_t maxEdge = frames(kMaxEdgeSeconds);
+  const size_t maxSpike = frames(kMaxSpikeSeconds);
 
   size_t moved = 0;
   for (int pass = 0; pass < kMaxPasses; ++pass)
   {
-    const size_t movedThisPass = detail::foldRuns(f0, maxExcursion, maxEdge);
+    const size_t movedThisPass = detail::foldRuns(f0, maxExcursion, maxEdge, maxSpike);
     moved += movedThisPass;
     if (movedThisPass == 0)
       break;
