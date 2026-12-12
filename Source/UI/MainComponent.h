@@ -290,6 +290,7 @@ public:
 
   // Plugin mode - update playback position from host
   void updatePlaybackPosition(double timeSeconds) override;
+  void updatePlaybackPositionFromRenderer(double timeSeconds) override;
   void setTimelineDisplayOffset(double seconds) override;
   void updateHostPlaybackState(bool isPlaying) override;
   void updateHostTimelineState(double bpm, int numerator,
@@ -615,6 +616,12 @@ private:
   double hostClockDisplayTime = 0.0;
   double hostClockLastTickMs = 0.0;
   void advanceHostPlaybackClock();
+  void applyHostPlaybackPosition(double timeSeconds);
+  // Last time the editor's own playhead reported a new position. While it is
+  // live, renderer reports are ignored so the two sources never fight.
+  double directPositionAliveMs = -1.0e9;
+  double lastDirectPositionSeconds = 0.0;
+  bool hasLastDirectPosition = false;
   // After a seek made inside PitchNet, the host keeps reporting its old
   // position until it has applied the seek. Those stale reports are ignored
   // for a short window so the cursor does not snap back.

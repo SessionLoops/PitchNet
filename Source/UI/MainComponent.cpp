@@ -5081,6 +5081,34 @@ void MainComponent::updatePlaybackPosition(double timeSeconds)
   if (!isPluginMode())
     return;
 
+  const bool changed =
+      !hasLastDirectPosition ||
+      std::abs(timeSeconds - lastDirectPositionSeconds) > 1.0e-6;
+  hasLastDirectPosition = true;
+  lastDirectPositionSeconds = timeSeconds;
+
+  if (changed)
+    directPositionAliveMs = juce::Time::getMillisecondCounterHiRes();
+  else if (isPlaying)
+    return; // a frozen position during playback carries no information
+
+  applyHostPlaybackPosition(timeSeconds);
+}
+
+void MainComponent::updatePlaybackPositionFromRenderer(double timeSeconds)
+{
+  if (!isPluginMode())
+    return;
+
+  if (juce::Time::getMillisecondCounterHiRes() - directPositionAliveMs < 500.0)
+    return; // the editor's own playhead is live; it is the accurate source
+
+  applyHostPlaybackPosition(timeSeconds);
+}
+
+void MainComponent::applyHostPlaybackPosition(double timeSeconds)
+{
+
   // The host reports transport position on ITS timeline; everything below is
   // in project time. Convert here, at the boundary. Do not clamp before the
   // conversion - with a negative display offset a valid host position maps to

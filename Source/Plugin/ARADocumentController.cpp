@@ -1303,6 +1303,11 @@ void PitchNetPlaybackRenderer::syncHostPosition(
   } else
     return;
 
+  // A renderer processes a block before it is heard; report roughly where the
+  // audible playhead is rather than the start of the block being rendered.
+  if (isPlaying && sampleRate > 0.0)
+    seconds -= static_cast<double>(numSamples) / sampleRate;
+
   const bool changed = lastPostedPositionSeconds < 0.0 ||
                        std::abs(seconds - lastPostedPositionSeconds) > 0.0001;
   samplesSincePositionPost += numSamples;
@@ -1326,7 +1331,8 @@ void PitchNetPlaybackRenderer::syncHostPosition(
     juce::MessageManager::callAsync([safeMain, state]() {
       state->positionPending.store(false);
       if (auto *view = dynamic_cast<IMainView *>(safeMain.getComponent()))
-        view->updatePlaybackPosition(state->latestPositionSeconds.load());
+        view->updatePlaybackPositionFromRenderer(
+            state->latestPositionSeconds.load());
     });
   }
 }

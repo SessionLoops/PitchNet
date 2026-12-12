@@ -177,6 +177,10 @@ public:
   // exchangeProject() deliberately keeps the zoom across region switches.
   virtual void fitAnalyzedPitchRangeToView() = 0;
   virtual void updatePlaybackPosition(double timeSeconds) = 0;
+  // Fallback host position from an ARA playback renderer, which may live in a
+  // different plug-in instance and run ahead of the audible playhead. Used
+  // only while the editor's own playhead is not delivering a moving position.
+  virtual void updatePlaybackPositionFromRenderer(double timeSeconds) = 0;
   // Where the drawn project content sits on the host timeline, in seconds.
   // Display only; may be negative. See CoordinateMapper for the full contract.
   virtual void setTimelineDisplayOffset(double seconds) = 0;
