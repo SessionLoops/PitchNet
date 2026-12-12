@@ -604,6 +604,17 @@ private:
   bool cachedHostLoopEnabled = false;
   bool cachedHostLoopHasRange = false;
   double suppressPlaybackFollowUntilMs = 0.0;
+
+  // Host transport reports arrive in bursts (once per host audio block, which
+  // in some ARA hosts is large), so while the host plays the cursor is driven
+  // by a local clock that is steered toward the latest report rather than
+  // jumping to each one.
+  bool hostClockValid = false;
+  double hostClockReportedTime = 0.0;
+  double hostClockReportedMs = 0.0;
+  double hostClockDisplayTime = 0.0;
+  double hostClockLastTickMs = 0.0;
+  void advanceHostPlaybackClock();
   juce::int64 lastCursorUpdateTime = 0;
 
 #if JUCE_MAC

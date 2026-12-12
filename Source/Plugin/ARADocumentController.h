@@ -147,6 +147,8 @@ private:
     std::atomic<bool> playStatePending{false};
     std::atomic<bool> stoppedPending{false};
     std::atomic<bool> loopPending{false};
+    std::atomic<double> latestPositionSeconds{0.0};
+    std::atomic<bool> positionPending{false};
   };
 
   struct HostLoopState {
@@ -176,6 +178,9 @@ private:
   void syncHostLoopState(PitchNetDocumentController *docCtrl,
                          const juce::AudioPlayHead::PositionInfo &posInfo,
                          bool shouldSyncUi);
+  void syncHostPosition(PitchNetDocumentController *docCtrl,
+                        const juce::AudioPlayHead::PositionInfo &posInfo,
+                        bool isPlaying, int numSamples, bool shouldSyncUi);
 
   // Region assignment happens on the model thread, so readers and resampler
   // slots are allocated there rather than lazily inside processBlock().
@@ -198,6 +203,8 @@ private:
       std::make_shared<HostUiSyncState>();
   HostLoopState previousLoopState;
   bool hasPreviousLoopState = false;
+  double lastPostedPositionSeconds = -1.0;
+  juce::int64 samplesSincePositionPost = 0;
   double sampleRate = 44100.0;
   int numChannels = 2;
 };

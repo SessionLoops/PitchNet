@@ -1882,6 +1882,8 @@ void MainComponent::timerCallback()
   dispatchPendingDragAudition();
   refreshNoteAuditions();
 
+  advanceHostPlaybackClock();
+
   // Handle throttled cursor updates (30Hz max)
   if (hasPendingCursorUpdate.load())
   {
@@ -5082,8 +5084,55 @@ void MainComponent::updatePlaybackPosition(double timeSeconds)
   if (pianoRoll.extendTimelineTo(displayTime))
     pianoRollView.refreshOverview();
 
+  if (isPlaying)
+  {
+    const double nowMs = juce::Time::getMillisecondCounterHiRes();
+    hostClockReportedTime = displayTime;
+    hostClockReportedMs = nowMs;
+    if (!hostClockValid)
+    {
+      hostClockValid = true;
+      hostClockDisplayTime = displayTime;
+      hostClockLastTickMs = nowMs;
+      pendingCursorTime.store(displayTime);
+      hasPendingCursorUpdate.store(true);
+    }
+    // Otherwise timerCallback() moves the cursor smoothly toward this report.
+    return;
+  }
+
+  hostClockValid = false;
+
   // Update cursor position using the same mechanism as AudioEngine
   pendingCursorTime.store(displayTime);
+  hasPendingCursorUpdate.store(true);
+}
+
+void MainComponent::advanceHostPlaybackClock()
+{
+  if (!isPluginMode() || !isPlaying || !hostClockValid || previewRegionActive)
+    return;
+
+  const double nowMs = juce::Time::getMillisecondCounterHiRes();
+  const double dt =
+      juce::jlimit(0.0, 0.1, (nowMs - hostClockLastTickMs) / 1000.0);
+  hostClockLastTickMs = nowMs;
+
+  // If the host has gone quiet (stall, stop not yet reported), do not run
+  // ahead of it indefinitely.
+  const double sinceReport = (nowMs - hostClockReportedMs) / 1000.0;
+  const double predicted =
+      hostClockReportedTime + juce::jmin(sinceReport, 0.25);
+
+  hostClockDisplayTime += (sinceReport <= 0.25) ? dt : 0.0;
+
+  const double error = predicted - hostClockDisplayTime;
+  if (std::abs(error) > 0.15)
+    hostClockDisplayTime = predicted; // seek or loop wrap: jump
+  else
+    hostClockDisplayTime += error * 0.1; // gentle correction, no visible jitter
+
+  pendingCursorTime.store(hostClockDisplayTime);
   hasPendingCursorUpdate.store(true);
 }
 
@@ -5096,6 +5145,8 @@ void MainComponent::updateHostPlaybackState(bool hostIsPlaying)
   if (hostIsPlaying && !isPlaying)
     playbackReturnTime = pianoRoll.getCursorTime();
   isPlaying = hostIsPlaying;
+  if (!hostIsPlaying)
+    hostClockValid = false;
   toolbar.setPlaying(hostIsPlaying);
   pianoRoll.setPlaybackActive(hostIsPlaying);
 }

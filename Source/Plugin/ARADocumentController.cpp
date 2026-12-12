@@ -546,6 +546,7 @@ bool PitchNetPlaybackRenderer::processBlock(
   const bool hasPlaybackRegions = !getPlaybackRegions().empty();
 
   syncHostLoopState(docCtrl, posInfo, shouldSyncUi);
+  syncHostPosition(docCtrl, posInfo, isPlaying, numSamples, shouldSyncUi);
 
   auto notifyHostStopped = [&]() {
     if (shouldSyncUi && docCtrl && docCtrl->getMainComponent()) {
@@ -1275,6 +1276,57 @@ void PitchNetPlaybackRenderer::syncHostLoopState(
             state->latestLoopEnabled.load(),
             state->latestLoopHasRange.load());
       }
+    });
+  }
+}
+
+// The editor's own processor only learns the host position from its own
+// processBlock() playhead. ARA hosts may bind the editor-view role and the
+// playback-renderer role to different plug-in instances (LUNA does this), so
+// the instance showing the editor can sit idle while the transport moves. The
+// renderer always sees the live transport, so it publishes the position to
+// the shared editor too - the same way it already publishes play state/loop.
+void PitchNetPlaybackRenderer::syncHostPosition(
+    PitchNetDocumentController *docCtrl,
+    const juce::AudioPlayHead::PositionInfo &posInfo, bool isPlaying,
+    int numSamples, bool shouldSyncUi) {
+  if (!shouldSyncUi || !docCtrl || !docCtrl->getMainComponent())
+    return;
+
+  double seconds = 0.0;
+  if (auto t = posInfo.getTimeInSeconds())
+    seconds = *t;
+  else if (auto s = posInfo.getTimeInSamples()) {
+    if (sampleRate <= 0.0)
+      return;
+    seconds = static_cast<double>(*s) / sampleRate;
+  } else
+    return;
+
+  const bool changed = lastPostedPositionSeconds < 0.0 ||
+                       std::abs(seconds - lastPostedPositionSeconds) > 0.0001;
+  samplesSincePositionPost += numSamples;
+
+  // While playing, ~30 updates per second; while stopped, only on a seek.
+  const auto playingInterval =
+      static_cast<juce::int64>(juce::jmax(1.0, sampleRate / 30.0));
+  const bool shouldPost =
+      changed && (!isPlaying || samplesSincePositionPost >= playingInterval);
+  if (!shouldPost)
+    return;
+
+  lastPostedPositionSeconds = seconds;
+  samplesSincePositionPost = 0;
+
+  auto state = hostUiSyncState;
+  state->latestPositionSeconds.store(seconds);
+  if (!state->positionPending.exchange(true)) {
+    juce::Component::SafePointer<juce::Component> safeMain(
+        docCtrl->getMainComponent()->getComponent());
+    juce::MessageManager::callAsync([safeMain, state]() {
+      state->positionPending.store(false);
+      if (auto *view = dynamic_cast<IMainView *>(safeMain.getComponent()))
+        view->updatePlaybackPosition(state->latestPositionSeconds.load());
     });
   }
 }
