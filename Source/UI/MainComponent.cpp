@@ -834,8 +834,8 @@ MainComponent::MainComponent(bool enableAudioDevice)
 #endif
   addAndMakeVisible(toolbar);
   addAndMakeVisible(workspace);
-  addChildComponent(analysisBackdrop);
-  addChildComponent(analysisProgressPopup);
+  addChildComponent(progressBackdrop);
+  addChildComponent(progressPopup);
 
   // Setup workspace with stacked piano roll + overview cards
   workspace.setMainContent(&pianoRollView);
@@ -1707,7 +1707,7 @@ void MainComponent::refreshRenderDeviceOptions()
 
 bool MainComponent::isInferenceBusy() const
 {
-  if (isLoadingAudio.load())
+  if (isLoadingAudio.load() || fileOperationActive.load())
     return true;
   if (editorController && editorController->isLoading())
     return true;
@@ -1718,6 +1718,10 @@ bool MainComponent::isInferenceBusy() const
 
 MainComponent::~MainComponent()
 {
+  if (fileOperationThread.joinable())
+    fileOperationThread.join();
+  fileOperationActive.store(false);
+
   // A note-assignment rebuild in flight stops at once (the pool waits for it).
   if (assignmentRebuildCancel)
     assignmentRebuildCancel->store(true);
@@ -1835,8 +1839,8 @@ void MainComponent::resized()
   if (shortcutsOverlay)
     shortcutsOverlay->setBounds(getLocalBounds());
 
-  analysisBackdrop.setBounds(getLocalBounds());
-  analysisProgressPopup.setBounds(getLocalBounds().withSizeKeepingCentre(399, 98));
+  progressBackdrop.setBounds(getLocalBounds());
+  progressPopup.setBounds(getLocalBounds().withSizeKeepingCentre(399, 98));
 
   if (enableAudioDeviceFlag && settingsManager)
     settingsManager->setWindowSize(getWidth(), getHeight());
@@ -1960,6 +1964,13 @@ void MainComponent::timerCallback()
     }
   }
 
+  if (fileOperationActive.load())
+  {
+    toolbar.hideProgress();
+    showProgressOverlay(fileOperationTitle, fileOperationProgress.load());
+    return;
+  }
+
   if (isLoadingAudio.load())
   {
     const auto progress = static_cast<float>(loadingProgress.load());
@@ -1992,7 +2003,8 @@ bool MainComponent::keyPressed(const juce::KeyPress &key)
     return false;
 
   if ((settingsOverlay != nullptr && settingsOverlay->isVisible()) ||
-      (shortcutsOverlay != nullptr && shortcutsOverlay->isVisible()))
+      (shortcutsOverlay != nullptr && shortcutsOverlay->isVisible()) ||
+      isFileOperationActive())
     return false;
 
   auto *focused = juce::Component::getCurrentlyFocusedComponent();
@@ -2090,7 +2102,8 @@ juce::String MainComponent::projectSaveSnapshot() const
 
 void MainComponent::requestClose(std::function<void()> onClose)
 {
-  if (closePromptActive || fileChooser != nullptr || isLoadingAudio.load())
+  if (closePromptActive || fileChooser != nullptr || isLoadingAudio.load() ||
+      isFileOperationActive())
     return;
 
   auto *project = getProject();
@@ -4570,26 +4583,75 @@ void MainComponent::segmentIntoNotes(Project &targetProject)
   }
 }
 
-void MainComponent::showAnalysisProgress(double progress)
+void MainComponent::showProgressOverlay(const juce::String &title,
+                                        double progress)
 {
   pianoRollView.dismissPitchCenterPopup();
-  analysisProgressPopup.setProgress(progress);
-  if (!analysisBackdrop.isVisible())
-    analysisBackdrop.setVisible(true);
-  analysisBackdrop.toFront(false);
+  progressPopup.setTitle(title);
+  progressPopup.setProgress(progress);
+  if (!progressBackdrop.isVisible())
+    progressBackdrop.setVisible(true);
+  progressBackdrop.toFront(false);
 
-  if (!analysisProgressPopup.isVisible())
-    analysisProgressPopup.setVisible(true);
-  analysisProgressPopup.toFront(false);
+  if (!progressPopup.isVisible())
+    progressPopup.setVisible(true);
+  progressPopup.toFront(false);
+}
+
+void MainComponent::hideProgressOverlay()
+{
+  if (progressPopup.isVisible())
+    progressPopup.setVisible(false);
+  if (progressBackdrop.isVisible())
+    progressBackdrop.setVisible(false);
+}
+
+void MainComponent::startFileOperation(const juce::String &title,
+                                       std::function<void()> work)
+{
+  if (fileOperationThread.joinable())
+    fileOperationThread.join();
+
+  fileOperationTitle = title;
+  fileOperationProgress.store(0.0);
+  fileOperationActive.store(true);
+  toolbar.hideProgress();
+  showProgressOverlay(title, 0.0);
+  if (commandManager)
+    commandManager->commandStatusChanged();
+
+  fileOperationThread = std::thread(std::move(work));
+}
+
+void MainComponent::setFileOperationProgress(double progress)
+{
+  if (progress < 0.0)
+    fileOperationProgress.store(-1.0);
+  else
+    fileOperationProgress.store(juce::jlimit(0.0, 1.0, progress));
+}
+
+void MainComponent::finishFileOperation()
+{
+  if (fileOperationThread.joinable())
+    fileOperationThread.join();
+
+  fileOperationActive.store(false);
+  fileOperationTitle.clear();
+  hideProgressOverlay();
+  if (commandManager)
+    commandManager->commandStatusChanged();
+}
+
+void MainComponent::showAnalysisProgress(double progress)
+{
+  showProgressOverlay(TR("progress.analyzing_title"), progress);
 }
 
 void MainComponent::hideAnalysisProgress()
 {
-  const bool wasShowing = analysisProgressPopup.isVisible();
-  if (analysisProgressPopup.isVisible())
-    analysisProgressPopup.setVisible(false);
-  if (analysisBackdrop.isVisible())
-    analysisBackdrop.setVisible(false);
+  const bool wasShowing = progressPopup.isVisible();
+  hideProgressOverlay();
 
   if (wasShowing && AccessibilityUI::ScreenReaderAnnouncer::isScreenReaderActive())
   {
@@ -6018,10 +6080,16 @@ void MainComponent::getCommandInfo(juce::CommandID commandID,
   if (commandID == CommandIDs::showSettings || commandID == CommandIDs::showAbout ||
       commandID == CommandIDs::showDeltaPitch || commandID == CommandIDs::showBasePitch)
     result.flags |= juce::ApplicationCommandInfo::hiddenFromKeyEditor;
+
+  if (isFileOperationActive())
+    result.setActive(false);
 }
 
 bool MainComponent::perform(const ApplicationCommandTarget::InvocationInfo &info)
 {
+  if (isFileOperationActive())
+    return true;
+
   pianoRoll.flushPendingAccessibilityCommit();
   switch (info.commandID)
   {
