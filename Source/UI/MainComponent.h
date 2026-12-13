@@ -34,9 +34,9 @@
 #include <vector>
 
 
-class AnalysisBackdrop : public juce::Component {
+class ProgressBackdrop : public juce::Component {
 public:
-  AnalysisBackdrop() {
+  ProgressBackdrop() {
     setInterceptsMouseClicks(true, true);
   }
 
@@ -45,11 +45,31 @@ public:
   }
 };
 
-class AnalysisProgressPopup : public juce::Component {
+class ProgressPopup : public juce::Component, private juce::Timer {
 public:
+  void setTitle(const juce::String &newTitle) {
+    if (title != newTitle) {
+      title = newTitle;
+      repaint();
+    }
+  }
+
+  // Pass a value in [0.0, 1.0] for determinate progress, or < 0.0 for
+  // indeterminate animation.
   void setProgress(double newProgress) {
-    progress = juce::jlimit(0.0, 1.0, newProgress);
+    if (newProgress < 0.0) {
+      indeterminate = true;
+      progress = 0.0;
+    } else {
+      indeterminate = false;
+      progress = juce::jlimit(0.0, 1.0, newProgress);
+    }
+    updateAnimationTimer();
     repaint();
+  }
+
+  void visibilityChanged() override {
+    updateAnimationTimer();
   }
 
   void paint(juce::Graphics &g) override {
@@ -57,9 +77,11 @@ public:
     g.setColour(juce::Colour(0xFF333333u));
     g.fillRoundedRectangle(bounds, 7.0f);
 
+    const auto displayTitle =
+        title.isNotEmpty() ? title : TR("progress.analyzing_title");
     g.setColour(juce::Colour(0xFFEFEFEFu));
     g.setFont(AppFont::getFont(16.0f));
-    g.drawText(TR("progress.analyzing_title"),
+    g.drawText(displayTitle,
                getLocalBounds().withHeight(44).translated(0, 4),
                juce::Justification::centred, false);
 
@@ -69,20 +91,54 @@ public:
     g.fillRoundedRectangle(bar, barRadius);
 
     auto fillBounds = bar.reduced(2.0f);
-    auto fill = fillBounds.withWidth(fillBounds.getWidth() * static_cast<float>(progress));
-    if (fill.getWidth() > 0.0f) {
-      g.setColour(juce::Colour(0xFF9A9A9Au));
-      g.fillRoundedRectangle(fill, fillBounds.getHeight() * 0.5f);
-    }
+    const auto fillRadius = fillBounds.getHeight() * 0.5f;
+    if (indeterminate) {
+      const auto time = juce::Time::getMillisecondCounter();
+      const auto pos = static_cast<float>(time % 1200) / 1200.0f;
+      const auto pillW = fillBounds.getWidth() * 0.3f;
+      const auto x0 = fillBounds.getX() + (fillBounds.getWidth() + pillW) * pos - pillW;
 
-    g.setColour(juce::Colour(0xFFEFEFEFu));
-    g.setFont(juce::Font(juce::FontOptions(12.0f)).boldened());
-    g.drawText(juce::String(static_cast<int>(std::round(progress * 100.0))) + "%",
-               bar.toNearestInt(), juce::Justification::centred, false);
+      juce::Path clipPath;
+      clipPath.addRoundedRectangle(fillBounds, fillRadius);
+      g.saveState();
+      g.reduceClipRegion(clipPath);
+      g.setColour(juce::Colour(0xFF9A9A9Au));
+      g.fillRoundedRectangle(x0, fillBounds.getY(), pillW, fillBounds.getHeight(), fillRadius);
+      g.restoreState();
+    } else {
+      auto fill = fillBounds.withWidth(fillBounds.getWidth() * static_cast<float>(progress));
+      if (fill.getWidth() > 0.0f) {
+        g.setColour(juce::Colour(0xFF9A9A9Au));
+        g.fillRoundedRectangle(fill, fillRadius);
+      }
+
+      g.setColour(juce::Colour(0xFFEFEFEFu));
+      g.setFont(juce::Font(juce::FontOptions(12.0f)).boldened());
+      g.drawText(juce::String(static_cast<int>(std::round(progress * 100.0))) + "%",
+                 bar.toNearestInt(), juce::Justification::centred, false);
+    }
   }
 
 private:
+  void timerCallback() override {
+    if (isVisible() && indeterminate)
+      repaint();
+    else
+      stopTimer();
+  }
+
+  void updateAnimationTimer() {
+    if (isVisible() && indeterminate) {
+      if (!isTimerRunning())
+        startTimerHz(30);
+    } else if (isTimerRunning()) {
+      stopTimer();
+    }
+  }
+
+  juce::String title;
   double progress = 0.0;
+  bool indeterminate = false;
 };
 
 class MainComponent : public juce::Component,
@@ -489,6 +545,14 @@ private:
   void segmentIntoNotes();
   void segmentIntoNotes(Project &targetProject);
 
+  void showProgressOverlay(const juce::String &title, double progress);
+  void hideProgressOverlay();
+  bool isFileOperationActive() const { return fileOperationActive.load(); }
+  void startFileOperation(const juce::String &title,
+                          std::function<void()> work);
+  void setFileOperationProgress(double progress);
+  void finishFileOperation();
+
   void saveProject(bool saveAs = false, std::function<void(bool)> onComplete = {});
   juce::String projectSaveSnapshot() const;
   juce::String savedProjectSnapshot;
@@ -652,8 +716,8 @@ private:
   TrackListPanel trackListPanel; // content of the left side panel
   std::function<void()> onTrackColourModeChanged;
   float uiBrightnessFactor = 1.0f; // 1.0 = unchanged, see applyUiBrightness()
-  AnalysisBackdrop analysisBackdrop;
-  AnalysisProgressPopup analysisProgressPopup;
+  ProgressBackdrop progressBackdrop;
+  ProgressPopup progressPopup;
 
   // Shared across editors so tooltips can extend beyond their native windows.
   std::shared_ptr<juce::TooltipWindow> tooltipWindow;
@@ -703,6 +767,12 @@ private:
   juce::CriticalSection loadingMessageLock;
   juce::String loadingMessage;
   juce::String lastLoadingMessage;
+
+  // Async file I/O operation state (project save/open, audio export)
+  std::atomic<bool> fileOperationActive{false};
+  std::atomic<double> fileOperationProgress{0.0};
+  juce::String fileOperationTitle;
+  std::thread fileOperationThread;
 
   // Async render state (plugin mode) is managed by EditorController
   // Incremental synthesis coalescing
