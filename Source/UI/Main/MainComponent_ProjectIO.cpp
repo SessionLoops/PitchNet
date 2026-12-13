@@ -15,18 +15,47 @@
 #include "../../Utils/SHA256Utils.h"
 
 void MainComponent::openProjectFile(const juce::File &file) {
-  if (isLoadingAudio.load())
+  if (isLoadingAudio.load() || isFileOperationActive())
     return;
   addRecentFile(file);
 
-  auto loadedProject = std::make_shared<Project>();
-  if (!ProjectSerializer::loadFromFile(*loadedProject, file)) {
-    StyledMessageBox::show(this, TR("dialog.open_failed"),
-                           TR("dialog.project_load_failed") + "\n" +
-                               file.getFullPathName(),
-                           StyledMessageBox::WarningIcon);
-    return;
-  }
+  juce::Component::SafePointer<MainComponent> safeThis(this);
+  auto *self = this;
+  startFileOperation(
+      TR("progress.loading"),
+      [self, safeThis, file]()
+      {
+        auto loadedProject = std::make_shared<Project>();
+        const bool ok = ProjectSerializer::loadFromFile(
+            *loadedProject, file,
+            [self](double p)
+            {
+              self->setFileOperationProgress(p);
+            });
+
+        juce::MessageManager::callAsync(
+            [safeThis, file, ok, loadedProject = std::move(loadedProject)]() mutable
+            {
+              if (safeThis == nullptr)
+                return;
+
+              safeThis->finishFileOperation();
+              if (!ok) {
+                StyledMessageBox::show(safeThis.getComponent(),
+                                       TR("dialog.open_failed"),
+                                       TR("dialog.project_load_failed") + "\n" +
+                                           file.getFullPathName(),
+                                       StyledMessageBox::WarningIcon);
+                return;
+              }
+
+              safeThis->finishOpenProjectFile(file, std::move(loadedProject));
+            });
+      });
+}
+
+void MainComponent::finishOpenProjectFile(
+    const juce::File &file, std::shared_ptr<Project> loadedProject) {
   loadedProject->setProjectFilePath(file);
   // A saved polyphonic take opens at once with its notes, drawn from their
   // saved levels; its masks are rebuilt in the background
@@ -361,7 +390,7 @@ void MainComponent::openProjectFile(const juce::File &file) {
 
 void MainComponent::loadAudioFile(const juce::File &file,
                                   std::optional<MidiReference::State> reference) {
-  if (isLoadingAudio.load())
+  if (isLoadingAudio.load() || isFileOperationActive())
     return;
   addRecentFile(file);
 

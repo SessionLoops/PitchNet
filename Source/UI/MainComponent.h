@@ -530,6 +530,9 @@ private:
   void finishFileOperation();
 
   void saveProject(bool saveAs = false, std::function<void(bool)> onComplete = {});
+  void performSaveProject(const juce::File &file, std::function<void(bool)> onComplete);
+  void finishOpenProjectFile(const juce::File &file,
+                             std::shared_ptr<Project> loadedProject);
   juce::String projectSaveSnapshot() const;
   juce::String savedProjectSnapshot;
   bool closePromptActive = false;
