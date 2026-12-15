@@ -5,6 +5,7 @@
 
 #include <cmath>
 #include <cstdio>
+#include <filesystem>
 #include <vector>
 
 namespace
@@ -77,10 +78,10 @@ int main()
     CHECK(tempFile.getSize() > 0);
     verifyProgressSequence(saveProgress);
 
-    // Streaming writeToStream must match JSON::toString(..., true) byte-for-byte.
+    // Streaming writeToStream must match single-line JSON::toString byte-for-byte.
     {
         const auto expected = juce::JSON::toString(
-            ProjectSerializer::toJson(project, true, true), true);
+            ProjectSerializer::toJson(project, true, true), /*allOnOneLine=*/true);
         const auto actual = tempFile.loadFileAsString();
         CHECK(actual == expected);
     }
@@ -106,6 +107,46 @@ int main()
     CHECK(std::fabs(restored.getAudioData().melSpectrogram[5][5] - 0.25f) < 1e-5f);
 
     tempFile.deleteFile();
+
+#if !JUCE_WINDOWS
+    // Saving through a symlink preserves the symlink and existing file permissions.
+    {
+        namespace fs = std::filesystem;
+        const auto targetFile = juce::File::createTempFile(".pitchnet");
+        const auto linkFile = targetFile.getSiblingFile(
+            targetFile.getFileNameWithoutExtension() + "_link.pitchnet");
+        linkFile.deleteFile();
+
+        Project initial;
+        initial.setName("Initial");
+        CHECK(ProjectSerializer::saveToFile(initial, targetFile));
+
+        std::error_code ec;
+        const auto targetPath = fs::path(targetFile.getFullPathName().toStdString());
+        const auto linkPath = fs::path(linkFile.getFullPathName().toStdString());
+        const auto expectedPerms =
+            fs::perms::owner_read | fs::perms::owner_write | fs::perms::group_read;
+        fs::permissions(targetPath, expectedPerms, fs::perm_options::replace, ec);
+        CHECK(!ec);
+
+        fs::create_symlink(targetPath, linkPath, ec);
+        CHECK(!ec);
+
+        Project updated;
+        updated.setName("Updated Through Symlink");
+        CHECK(ProjectSerializer::saveToFile(updated, linkFile));
+        CHECK(linkFile.isSymbolicLink());
+        CHECK(fs::status(targetPath, ec).permissions() == expectedPerms);
+        CHECK(!ec);
+
+        Project reloaded;
+        CHECK(ProjectSerializer::loadFromFile(reloaded, targetFile));
+        CHECK(reloaded.getName() == "Updated Through Symlink");
+
+        linkFile.deleteFile();
+        targetFile.deleteFile();
+    }
+#endif
 
     // Missing file fails cleanly even with a callback attached.
     {

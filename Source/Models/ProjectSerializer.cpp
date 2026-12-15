@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <filesystem>
 #include <limits>
 
 namespace
@@ -237,6 +238,28 @@ ProjectSerializer::ProgressCallback makeSubProgress(
     };
 }
 
+std::filesystem::path toFsPath(const juce::File& file)
+{
+#if JUCE_WINDOWS
+    return std::filesystem::path(file.getFullPathName().toWideCharPointer());
+#else
+    return std::filesystem::path(file.getFullPathName().toStdString());
+#endif
+}
+
+juce::File resolveSaveTarget(const juce::File& file)
+{
+    juce::File target = file;
+    for (int depth = 0; depth < 16 && target.isSymbolicLink(); ++depth)
+    {
+        const auto next = target.getLinkedTarget();
+        if (next == target || next == juce::File{})
+            break;
+        target = next;
+    }
+    return target;
+}
+
 class ProgressOutputStream final : public juce::OutputStream
 {
 public:
@@ -298,7 +321,8 @@ bool ProjectSerializer::saveToFile(const Project& project, const juce::File& fil
         estimatedFloats += static_cast<juce::int64>(frame.size());
     const juce::int64 estimatedBytes = estimatedFloats * 10 + 65536;
 
-    juce::TemporaryFile tempFile(file, juce::TemporaryFile::useHiddenFile);
+    const juce::File targetFile = resolveSaveTarget(file);
+    juce::TemporaryFile tempFile(targetFile, juce::TemporaryFile::useHiddenFile);
     {
         juce::FileOutputStream fileStream(tempFile.getFile(), 65536);
         if (!fileStream.openedOk())
@@ -307,10 +331,21 @@ bool ProjectSerializer::saveToFile(const Project& project, const juce::File& fil
         ProgressOutputStream progressStream(
             fileStream, estimatedBytes,
             makeSubProgress(onProgress, 0.85, 0.99));
-        juce::JSON::writeToStream(progressStream, json, true);
+        juce::JSON::writeToStream(progressStream, json, /*allOnOneLine=*/true);
         progressStream.flush();
         if (fileStream.getStatus().failed())
             return false;
+    }
+
+    {
+        std::error_code ec;
+        const auto existingStatus = std::filesystem::status(toFsPath(targetFile), ec);
+        if (!ec && std::filesystem::is_regular_file(existingStatus))
+        {
+            std::filesystem::permissions(
+                toFsPath(tempFile.getFile()), existingStatus.permissions(),
+                std::filesystem::perm_options::replace, ec);
+        }
     }
 
     if (!tempFile.overwriteTargetFileWithTemporary())

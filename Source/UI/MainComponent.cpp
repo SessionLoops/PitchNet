@@ -4667,10 +4667,7 @@ void MainComponent::startFileOperation(const juce::String &title,
 
 void MainComponent::setFileOperationProgress(double progress)
 {
-  if (progress < 0.0)
-    fileOperationProgress.store(-1.0);
-  else
-    fileOperationProgress.store(juce::jlimit(0.0, 1.0, progress));
+  fileOperationProgress.store(juce::jlimit(0.0, 1.0, progress));
 }
 
 void MainComponent::finishFileOperation()

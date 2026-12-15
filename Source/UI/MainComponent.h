@@ -43,7 +43,7 @@ public:
   }
 };
 
-class ProgressPopup : public juce::Component, private juce::Timer {
+class ProgressPopup : public juce::Component {
 public:
   void setTitle(const juce::String &newTitle) {
     if (title != newTitle) {
@@ -52,22 +52,9 @@ public:
     }
   }
 
-  // Pass a value in [0.0, 1.0] for determinate progress, or < 0.0 for
-  // indeterminate animation.
   void setProgress(double newProgress) {
-    if (newProgress < 0.0) {
-      indeterminate = true;
-      progress = 0.0;
-    } else {
-      indeterminate = false;
-      progress = juce::jlimit(0.0, 1.0, newProgress);
-    }
-    updateAnimationTimer();
+    progress = juce::jlimit(0.0, 1.0, newProgress);
     repaint();
-  }
-
-  void visibilityChanged() override {
-    updateAnimationTimer();
   }
 
   void paint(juce::Graphics &g) override {
@@ -89,54 +76,21 @@ public:
     g.fillRoundedRectangle(bar, barRadius);
 
     auto fillBounds = bar.reduced(2.0f);
-    const auto fillRadius = fillBounds.getHeight() * 0.5f;
-    if (indeterminate) {
-      const auto time = juce::Time::getMillisecondCounter();
-      const auto pos = static_cast<float>(time % 1200) / 1200.0f;
-      const auto pillW = fillBounds.getWidth() * 0.3f;
-      const auto x0 = fillBounds.getX() + (fillBounds.getWidth() + pillW) * pos - pillW;
-
-      juce::Path clipPath;
-      clipPath.addRoundedRectangle(fillBounds, fillRadius);
-      g.saveState();
-      g.reduceClipRegion(clipPath);
+    auto fill = fillBounds.withWidth(fillBounds.getWidth() * static_cast<float>(progress));
+    if (fill.getWidth() > 0.0f) {
       g.setColour(juce::Colour(0xFF9A9A9Au));
-      g.fillRoundedRectangle(x0, fillBounds.getY(), pillW, fillBounds.getHeight(), fillRadius);
-      g.restoreState();
-    } else {
-      auto fill = fillBounds.withWidth(fillBounds.getWidth() * static_cast<float>(progress));
-      if (fill.getWidth() > 0.0f) {
-        g.setColour(juce::Colour(0xFF9A9A9Au));
-        g.fillRoundedRectangle(fill, fillRadius);
-      }
-
-      g.setColour(juce::Colour(0xFFEFEFEFu));
-      g.setFont(juce::Font(juce::FontOptions(12.0f)).boldened());
-      g.drawText(juce::String(static_cast<int>(std::round(progress * 100.0))) + "%",
-                 bar.toNearestInt(), juce::Justification::centred, false);
+      g.fillRoundedRectangle(fill, fillBounds.getHeight() * 0.5f);
     }
+
+    g.setColour(juce::Colour(0xFFEFEFEFu));
+    g.setFont(juce::Font(juce::FontOptions(12.0f)).boldened());
+    g.drawText(juce::String(static_cast<int>(std::round(progress * 100.0))) + "%",
+               bar.toNearestInt(), juce::Justification::centred, false);
   }
 
 private:
-  void timerCallback() override {
-    if (isVisible() && indeterminate)
-      repaint();
-    else
-      stopTimer();
-  }
-
-  void updateAnimationTimer() {
-    if (isVisible() && indeterminate) {
-      if (!isTimerRunning())
-        startTimerHz(30);
-    } else if (isTimerRunning()) {
-      stopTimer();
-    }
-  }
-
   juce::String title;
   double progress = 0.0;
-  bool indeterminate = false;
 };
 
 class MainComponent : public juce::Component,
