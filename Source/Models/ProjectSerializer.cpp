@@ -324,40 +324,48 @@ bool ProjectSerializer::loadFromFile(Project& project, const juce::File& file,
                                      const ProgressCallback& onProgress) {
     reportProgress(onProgress, 0.0);
 
-    juce::FileInputStream input(file);
-    if (!input.openedOk())
-        return false;
-
-    const juce::int64 totalBytes = input.getTotalLength();
-    if (totalBytes <= 0)
-        return false;
-
-    juce::MemoryBlock raw(static_cast<size_t>(totalBytes));
-    juce::int64 bytesRead = 0;
-    constexpr int kChunkBytes = 256 * 1024;
-    while (bytesRead < totalBytes)
+    juce::var json;
     {
-        const int toRead = static_cast<int>(
-            std::min<juce::int64>(kChunkBytes, totalBytes - bytesRead));
-        const int n = input.read(static_cast<char*>(raw.getData()) + bytesRead, toRead);
-        if (n <= 0)
-            break;
-        bytesRead += n;
-        reportProgress(onProgress,
-                       0.15 * static_cast<double>(bytesRead) /
-                           static_cast<double>(totalBytes));
+        juce::String jsonString;
+        {
+            juce::FileInputStream input(file);
+            if (!input.openedOk())
+                return false;
+
+            const juce::int64 totalBytes = input.getTotalLength();
+            if (totalBytes <= 0)
+                return false;
+
+            juce::MemoryBlock raw(static_cast<size_t>(totalBytes));
+            juce::int64 bytesRead = 0;
+            constexpr int kChunkBytes = 256 * 1024;
+            while (bytesRead < totalBytes)
+            {
+                const int toRead = static_cast<int>(
+                    std::min<juce::int64>(kChunkBytes, totalBytes - bytesRead));
+                const int n = input.read(static_cast<char*>(raw.getData()) + bytesRead, toRead);
+                if (n <= 0)
+                    return false;
+                bytesRead += n;
+                reportProgress(onProgress,
+                               0.15 * static_cast<double>(bytesRead) /
+                                   static_cast<double>(totalBytes));
+            }
+
+            if (bytesRead != totalBytes)
+                return false;
+
+            juce::MemoryInputStream memInput(raw.getData(), static_cast<size_t>(bytesRead), false);
+            jsonString = memInput.readEntireStreamAsString();
+        }
+
+        if (jsonString.isEmpty())
+            return false;
+
+        reportProgress(onProgress, 0.18);
+        json = juce::JSON::parse(jsonString);
     }
 
-    if (bytesRead <= 0)
-        return false;
-
-    juce::MemoryInputStream memInput(raw.getData(), static_cast<size_t>(bytesRead), false);
-    const auto jsonString = memInput.readEntireStreamAsString();
-    if (jsonString.isEmpty())
-        return false;
-
-    reportProgress(onProgress, 0.18);
-    auto json = juce::JSON::parse(jsonString);
     if (!json.isObject())
         return false;
 
