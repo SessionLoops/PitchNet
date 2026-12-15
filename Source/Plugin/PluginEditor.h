@@ -38,6 +38,10 @@ public:
     void visibilityChanged() override;
     void mouseDown(const juce::MouseEvent& e) override;
 
+    // Last stop for keys nothing in the editor handled; lets FL Studio on
+    // Windows receive space for its transport.
+    bool keyPressed(const juce::KeyPress& key) override;
+
 private:
     void setupARAMode();
     void setupNonARAMode();

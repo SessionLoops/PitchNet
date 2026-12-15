@@ -1732,6 +1732,10 @@ void PitchNetAudioProcessorEditor::mouseDown(const juce::MouseEvent &e) {
   requestMainViewKeyboardFocusAsync();
 }
 
+bool PitchNetAudioProcessorEditor::keyPressed(const juce::KeyPress &key) {
+  return HostCompatibility::forwardUnhandledKeyToHost(getPeer(), key);
+}
+
 void PitchNetAudioProcessorEditor::requestMainViewKeyboardFocus() {
   auto *component = mainView ? mainView->getComponent() : nullptr;
   if (!component || (!component->isShowing() && !component->isOnDesktop()))

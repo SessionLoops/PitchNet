@@ -1,5 +1,41 @@
 #include "HostCompatibility.h"
 
+#if JUCE_WINDOWS
+#include <windows.h>
+#endif
+
+bool HostCompatibility::forwardUnhandledKeyToHost(juce::ComponentPeer* peer,
+                                                  const juce::KeyPress& key) {
+#if JUCE_WINDOWS
+    static const bool isFLStudio = juce::PluginHostType().isFruityLoops();
+    if (!isFLStudio || peer == nullptr)
+        return false;
+
+    if (key.getKeyCode() != juce::KeyPress::spaceKey ||
+        key.getModifiers().isAnyModifierKeyDown())
+        return false;
+
+    auto* editorWindow = static_cast<HWND>(peer->getNativeHandle());
+    HWND parent = editorWindow != nullptr ? GetParent(editorWindow) : nullptr;
+    if (parent == nullptr)
+        return false;
+
+    HWND target = GetParent(parent);
+    if (target == nullptr)
+        target = parent;
+
+    const auto scanCode = (LPARAM) MapVirtualKeyW(VK_SPACE, MAPVK_VK_TO_VSC);
+    const LPARAM keyDownFlags = 1 | (scanCode << 16);
+    const LPARAM keyUpFlags = keyDownFlags | ((LPARAM) 1 << 30) | ((LPARAM) 1 << 31);
+    PostMessageW(target, WM_KEYDOWN, VK_SPACE, keyDownFlags);
+    PostMessageW(target, WM_KEYUP, VK_SPACE, keyUpFlags);
+    return true;
+#else
+    juce::ignoreUnused(peer, key);
+    return false;
+#endif
+}
+
 HostCompatibility::HostInfo HostCompatibility::createHostInfo(HostType type) {
     HostInfo info;
     info.type = type;

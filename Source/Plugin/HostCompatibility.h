@@ -34,6 +34,13 @@ public:
     static bool hostSupportsARA(const HostInfo& info) { return info.supportsARA; }
     static juce::String getRecommendedMode(const HostInfo& info);
 
+    // FL Studio on Windows ignores the unhandled keys JUCE posts to the
+    // editor's immediate parent HWND, so space never reaches its transport
+    // while the editor has focus. Repost plain space to the grandparent (FL's
+    // plugin wrapper window). Returns true if the key was forwarded.
+    static bool forwardUnhandledKeyToHost(juce::ComponentPeer* peer,
+                                          const juce::KeyPress& key);
+
 private:
     static HostType detectHostType(juce::AudioProcessor* processor);
     static HostInfo createHostInfo(HostType type);
