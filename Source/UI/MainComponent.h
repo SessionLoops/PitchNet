@@ -482,6 +482,7 @@ private:
                           std::function<void()> work);
   void setFileOperationProgress(double progress);
   void finishFileOperation();
+  bool resumePendingClose(bool shouldClose);
 
   void saveProject(bool saveAs = false, std::function<void(bool)> onComplete = {});
   void performSaveProject(const juce::File &file, std::function<void(bool)> onComplete);
@@ -604,6 +605,7 @@ private:
   std::atomic<double> fileOperationProgress{0.0};
   juce::String fileOperationTitle;
   std::thread fileOperationThread;
+  std::function<void()> pendingCloseCallback;
 
   // Async render state (plugin mode) is managed by EditorController
   // Incremental synthesis coalescing

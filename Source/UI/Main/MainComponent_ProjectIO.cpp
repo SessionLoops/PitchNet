@@ -15,7 +15,7 @@
 #include "../../Utils/SHA256Utils.h"
 
 void MainComponent::openProjectFile(const juce::File &file) {
-  if (isLoadingAudio.load() || isFileOperationActive())
+  if (isInferenceBusy())
     return;
   addRecentFile(file);
 
@@ -40,6 +40,8 @@ void MainComponent::openProjectFile(const juce::File &file) {
                 return;
 
               safeThis->finishFileOperation();
+              if (safeThis->resumePendingClose(true))
+                return;
               if (!ok) {
                 StyledMessageBox::show(safeThis.getComponent(),
                                        TR("dialog.open_failed"),
@@ -390,7 +392,7 @@ void MainComponent::finishOpenProjectFile(
 
 void MainComponent::loadAudioFile(const juce::File &file,
                                   std::optional<MidiReference::State> reference) {
-  if (isLoadingAudio.load() || isFileOperationActive())
+  if (isInferenceBusy())
     return;
   addRecentFile(file);
 
