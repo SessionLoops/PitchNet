@@ -49,6 +49,9 @@ public:
     hasStoredGpuDeviceIdSetting = true;
   }
   bool hasStoredGpuDeviceId() const { return hasStoredGpuDeviceIdSetting; }
+  // Core ML compute units for the vocoder (macOS); Auto unless picked.
+  Vocoder::AppleComputeMode getAppleComputeMode() const { return appleComputeMode; }
+  void setAppleComputeMode(Vocoder::AppleComputeMode mode) { appleComputeMode = mode; }
   juce::String getLanguage() const { return language; }
   void setLanguage(const juce::String &lang) { language = lang; }
 
@@ -161,6 +164,7 @@ private:
   SynthesisEngineType synthesisEngineType = defaultSynthesisEngineType();
   int gpuDeviceId = 0;
   bool hasStoredGpuDeviceIdSetting = false;
+  Vocoder::AppleComputeMode appleComputeMode = Vocoder::AppleComputeMode::Auto;
   // "auto" follows the system language until the user picks one.
   juce::String language = "auto";
 

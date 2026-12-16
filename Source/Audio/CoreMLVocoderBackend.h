@@ -12,6 +12,7 @@ public:
   enum class ComputeUnits
   {
     All,       // Core ML picks ANE / GPU / CPU
+    CPUAndNeuralEngine, // never touches the GPU (Metal)
     CPUAndGPU,
     CPUOnly
   };

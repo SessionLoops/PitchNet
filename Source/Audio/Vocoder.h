@@ -106,6 +106,28 @@ public:
   bool reloadModel();
 
   /**
+   * Which Apple compute units the Core ML vocoder runs on (macOS only; other
+   * platforms store it and ignore it). Auto lets Core ML pick, unless a GPU
+   * render crashed the process earlier on this app + OS version: Metal aborts
+   * the process instead of returning an error, so the in-process CPU fallback
+   * never runs, and the next load starts on CPU + Neural Engine instead.
+   */
+  enum class AppleComputeMode
+  {
+    Auto = 0,
+    NeuralEngine, // CPU + Neural Engine, no GPU
+    GPU,          // CPU + GPU
+    CPU
+  };
+  static const char *appleComputeModeToString(AppleComputeMode mode);
+  static AppleComputeMode stringToAppleComputeMode(const juce::String &str);
+  // Returns true when the mode changed. Takes effect on the next load/reload.
+  bool setAppleComputeMode(AppleComputeMode mode);
+  AppleComputeMode getAppleComputeMode() const { return appleComputeMode.load(); }
+  // True while Auto is avoiding the GPU because of an earlier crash.
+  bool isAutoAvoidingGpuAfterCrash() const { return autoAvoidingGpu.load(); }
+
+  /**
    * True once a render failed past the vocoder's own fallbacks (on macOS,
    * after the Core ML CPU retry; on ONNX, on the first failure). Reading it
    * clears it. The editor uses it to drop to the
@@ -148,6 +170,8 @@ private:
 #endif
 
   juce::File modelFile;
+  std::atomic<AppleComputeMode> appleComputeMode{AppleComputeMode::Auto};
+  std::atomic<bool> autoAvoidingGpu{false};
 #if __APPLE__
   juce::File coreMLModelFile;
   std::unique_ptr<CoreMLVocoderBackend> coreMLBackend;
@@ -243,6 +267,9 @@ private:
   inferCoreMLChunkLocked(const std::vector<std::vector<float>> &mel,
                          const std::vector<float> &f0,
                          size_t numFrames);
+  // Compute units the next Core ML load starts on, from appleComputeMode and
+  // (for Auto) the GPU crash record.
+  CoreMLVocoderBackend::ComputeUnits resolveCoreMLComputeUnits();
 #endif
 
   juce::File resolvePreferredModelFile(const juce::File &requestedModelPath) const;

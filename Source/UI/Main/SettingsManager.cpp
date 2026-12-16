@@ -127,7 +127,15 @@ void SettingsManager::applySettings()
         vocoder->getExecutionDeviceId() != getGPUDeviceId();
     vocoder->setExecutionDevice(getDevice());
     vocoder->setExecutionDeviceId(getGPUDeviceId());
-    if (deviceChanged && vocoder->isLoaded())
+#if __APPLE__
+    // The Core ML vocoder ignores the execution device; its compute units are
+    // a setting of their own.
+    const bool computeModeChanged = vocoder->setAppleComputeMode(appleComputeMode);
+#else
+    vocoder->setAppleComputeMode(appleComputeMode);
+    const bool computeModeChanged = false;
+#endif
+    if ((deviceChanged || computeModeChanged) && vocoder->isLoaded())
       vocoder->reloadModel();
   }
 
@@ -197,6 +205,10 @@ void SettingsManager::loadConfig()
 
         if (configObj->hasProperty("language"))
           language = configObj->getProperty("language").toString();
+
+        if (configObj->hasProperty("vocoderComputeUnits"))
+          appleComputeMode = Vocoder::stringToAppleComputeMode(
+              configObj->getProperty("vocoderComputeUnits").toString());
 
         if (auto *savedExport = configObj->getProperty("exportSettings").getDynamicObject())
         {
@@ -357,6 +369,8 @@ void SettingsManager::saveConfig()
     config->setProperty("gpuDeviceIdChosen", true);
   }
   config->setProperty("language", language);
+  config->setProperty("vocoderComputeUnits",
+                      Vocoder::appleComputeModeToString(appleComputeMode));
 
   if (lastFilePath.existsAsFile())
     config->setProperty("lastFile", lastFilePath.getFullPathName());

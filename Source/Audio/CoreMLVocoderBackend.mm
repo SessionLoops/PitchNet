@@ -31,6 +31,8 @@ const char *CoreMLVocoderBackend::toString(ComputeUnits units)
   {
   case ComputeUnits::All:
     return "All";
+  case ComputeUnits::CPUAndNeuralEngine:
+    return "CPUAndNeuralEngine";
   case ComputeUnits::CPUAndGPU:
     return "CPUAndGPU";
   case ComputeUnits::CPUOnly:
@@ -61,6 +63,9 @@ bool CoreMLVocoderBackend::load(const juce::File &modelPath,
     {
     case ComputeUnits::All:
       config.computeUnits = MLComputeUnitsAll;
+      break;
+    case ComputeUnits::CPUAndNeuralEngine:
+      config.computeUnits = MLComputeUnitsCPUAndNeuralEngine;
       break;
     case ComputeUnits::CPUAndGPU:
       config.computeUnits = MLComputeUnitsCPUAndGPU;

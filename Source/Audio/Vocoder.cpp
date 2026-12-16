@@ -12,6 +12,12 @@
 #include <sstream>
 #include <thread>
 
+#if __APPLE__
+#include <cerrno>
+#include <signal.h>
+#include <unistd.h>
+#endif
+
 namespace
 {
 #ifdef HAVE_ONNXRUNTIME
@@ -55,7 +61,153 @@ namespace
     }();
     return enabled;
   }
+
+#if __APPLE__
+  // ===== Core ML GPU crash guard =====
+  // A Metal assertion (MTLReportFailure) inside a Core ML GPU render aborts
+  // the whole process, so no error ever reaches the CPU fallback. Instead each
+  // render that may use the GPU leaves an in-flight marker named after this
+  // process for its duration. A marker whose process is gone means that
+  // process died mid-render; that is written down as a crash record for this
+  // app + OS version, and Auto stops using the GPU until either changes.
+  constexpr const char *kGpuRenderMarkerPrefix = "coreml-gpu-render-";
+  constexpr const char *kGpuCrashRecordName = "coreml-gpu-crash.txt";
+
+  juce::File getCoreMLGuardDirectory()
+  {
+    return PlatformPaths::getConfigDirectory().getChildFile("VocoderGuard");
+  }
+
+  juce::String currentBuildKey()
+  {
+#if defined(JUCE_APPLICATION_VERSION_STRING)
+    const juce::String version = JUCE_APPLICATION_VERSION_STRING;
+#elif defined(JucePlugin_VersionString)
+    const juce::String version = JucePlugin_VersionString;
+#else
+    const juce::String version = "unknown";
+#endif
+    return version + " | " + juce::SystemStats::getOperatingSystemName();
+  }
+
+  bool unitsMayUseGpu(CoreMLVocoderBackend::ComputeUnits units)
+  {
+    using Units = CoreMLVocoderBackend::ComputeUnits;
+    return units == Units::All || units == Units::CPUAndGPU;
+  }
+
+  // Removes markers left by processes that no longer exist. Returns true if
+  // any were found, i.e. a GPU render (or GPU load) never finished.
+  bool collectAbandonedGpuRenderMarkers()
+  {
+    const auto dir = getCoreMLGuardDirectory();
+    if (!dir.isDirectory())
+      return false;
+
+    const auto self = static_cast<int>(getpid());
+    bool found = false;
+    for (const auto &entry : juce::RangedDirectoryIterator(
+             dir, false, juce::String(kGpuRenderMarkerPrefix) + "*",
+             juce::File::findFiles))
+    {
+      const auto file = entry.getFile();
+      const int pid = file.getFileName()
+                          .fromFirstOccurrenceOf(kGpuRenderMarkerPrefix, false, false)
+                          .upToFirstOccurrenceOf("-", false, false)
+                          .getIntValue();
+      if (pid <= 0 || pid == self)
+        continue;
+      // Another live process (a second DAW, the standalone) may be rendering.
+      if (kill(static_cast<pid_t>(pid), 0) == 0 || errno != ESRCH)
+        continue;
+      found = true;
+      file.deleteFile();
+    }
+    return found;
+  }
+
+  bool hasGpuCrashRecordForThisBuild()
+  {
+    const auto record = getCoreMLGuardDirectory().getChildFile(kGpuCrashRecordName);
+    return record.existsAsFile() &&
+           record.loadFileAsString().trim() == currentBuildKey();
+  }
+
+  void writeGpuCrashRecord()
+  {
+    const auto dir = getCoreMLGuardDirectory();
+    dir.createDirectory();
+    dir.getChildFile(kGpuCrashRecordName).replaceWithText(currentBuildKey());
+  }
+
+  // Holds an in-flight marker for as long as it lives, when active.
+  class GpuRenderMarker
+  {
+  public:
+    explicit GpuRenderMarker(bool active)
+    {
+      if (!active)
+        return;
+      static std::atomic<int> counter{0};
+      const auto dir = getCoreMLGuardDirectory();
+      if (!dir.createDirectory())
+        return;
+      marker = dir.getChildFile(juce::String(kGpuRenderMarkerPrefix) +
+                                juce::String(static_cast<int>(getpid())) + "-" +
+                                juce::String(counter.fetch_add(1)));
+      if (!marker.create())
+        marker = juce::File();
+    }
+    ~GpuRenderMarker()
+    {
+      if (marker != juce::File())
+        marker.deleteFile();
+    }
+    GpuRenderMarker(const GpuRenderMarker &) = delete;
+    GpuRenderMarker &operator=(const GpuRenderMarker &) = delete;
+
+  private:
+    juce::File marker;
+  };
+#endif
 } // namespace
+
+const char *Vocoder::appleComputeModeToString(AppleComputeMode mode)
+{
+  switch (mode)
+  {
+  case AppleComputeMode::NeuralEngine:
+    return "neuralEngine";
+  case AppleComputeMode::GPU:
+    return "gpu";
+  case AppleComputeMode::CPU:
+    return "cpu";
+  case AppleComputeMode::Auto:
+  default:
+    return "auto";
+  }
+}
+
+Vocoder::AppleComputeMode
+Vocoder::stringToAppleComputeMode(const juce::String &str)
+{
+  if (str == "neuralEngine")
+    return AppleComputeMode::NeuralEngine;
+  if (str == "gpu")
+    return AppleComputeMode::GPU;
+  if (str == "cpu")
+    return AppleComputeMode::CPU;
+  return AppleComputeMode::Auto;
+}
+
+bool Vocoder::setAppleComputeMode(AppleComputeMode mode)
+{
+  const auto previous = appleComputeMode.exchange(mode);
+  if (previous != mode)
+    log(std::string("Apple compute mode set to: ") +
+        appleComputeModeToString(mode));
+  return previous != mode;
+}
 
 Vocoder::Vocoder()
 {
@@ -289,7 +441,7 @@ bool Vocoder::loadModel(const juce::File &modelPath)
       preferredModelPath.isDirectory())
   {
     if (!loadCoreMLWithFallback(preferredModelPath,
-                                CoreMLVocoderBackend::ComputeUnits::All))
+                                resolveCoreMLComputeUnits()))
     {
       logError("Vocoder: Core ML model could not be loaded on any compute "
                "unit: " + preferredModelPath.getFullPathName().toStdString());
@@ -593,6 +745,9 @@ std::vector<float> Vocoder::infer(const std::vector<std::vector<float>> &mel,
       return result;
     };
 
+    // Covers the CPU retry below too; a marker left by a CPU-only render
+    // costs nothing, and the units are only known per load.
+    GpuRenderMarker gpuMarker(unitsMayUseGpu(coreMLBackend->getComputeUnits()));
     auto waveform = renderWithChunkFallback();
 
     // GPU/ANE paths can fail outright or "succeed" with NaN/silent output
@@ -993,6 +1148,43 @@ Vocoder::inferChunkLocked(const std::vector<std::vector<float>> &mel,
 #endif
 
 #if __APPLE__
+CoreMLVocoderBackend::ComputeUnits Vocoder::resolveCoreMLComputeUnits()
+{
+  using Units = CoreMLVocoderBackend::ComputeUnits;
+
+  if (collectAbandonedGpuRenderMarkers())
+  {
+    writeGpuCrashRecord();
+    logError("Vocoder: an earlier Core ML GPU render did not finish (the "
+             "process crashed); Auto will avoid the GPU on " +
+             currentBuildKey().toStdString());
+  }
+
+  const auto mode = appleComputeMode.load();
+  autoAvoidingGpu.store(false);
+  switch (mode)
+  {
+  case AppleComputeMode::NeuralEngine:
+    return Units::CPUAndNeuralEngine;
+  case AppleComputeMode::GPU:
+    return Units::CPUAndGPU;
+  case AppleComputeMode::CPU:
+    return Units::CPUOnly;
+  case AppleComputeMode::Auto:
+  default:
+    break;
+  }
+
+  if (hasGpuCrashRecordForThisBuild())
+  {
+    autoAvoidingGpu.store(true);
+    log("Vocoder: Auto uses CPU + Neural Engine after a GPU crash on this "
+        "app/OS version");
+    return Units::CPUAndNeuralEngine;
+  }
+  return Units::All;
+}
+
 bool Vocoder::loadCoreMLWithFallback(
     const juce::File &bundle, CoreMLVocoderBackend::ComputeUnits firstUnits)
 {
@@ -1005,7 +1197,12 @@ bool Vocoder::loadCoreMLWithFallback(
   {
     auto backend = std::make_unique<CoreMLVocoderBackend>();
     std::string error;
-    if (backend->load(bundle, units, error))
+    bool loadedOk = false;
+    {
+      GpuRenderMarker gpuMarker(unitsMayUseGpu(units));
+      loadedOk = backend->load(bundle, units, error);
+    }
+    if (loadedOk)
     {
       coreMLBackend = std::move(backend);
       usingCoreMLModel = true;

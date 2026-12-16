@@ -966,6 +966,14 @@ MainComponent::MainComponent(bool enableAudioDevice)
       return;
     }
 
+#if __APPLE__
+    // On macOS the row picks the Core ML vocoder's compute units instead of a
+    // GPU adapter; applySettings() reloads the vocoder when it changed.
+    settingsManager->setAppleComputeMode(
+        static_cast<Vocoder::AppleComputeMode>(juce::jlimit(0, 3, deviceId)));
+    settingsManager->saveConfig();
+    settingsManager->applySettings();
+#else
     settingsManager->setGPUDeviceId(deviceId);
     settingsManager->saveConfig();
     settingsManager->applySettings();
@@ -975,6 +983,7 @@ MainComponent::MainComponent(bool enableAudioDevice)
     if (settingsOverlay != nullptr &&
         settingsOverlay->getSettingsComponent() != nullptr)
       settingsOverlay->getSettingsComponent()->loadSettings();
+#endif
   };
 
   // Setup toolbar callbacks
@@ -1699,10 +1708,22 @@ void MainComponent::refreshRenderDeviceOptions()
   if (settingsManager == nullptr)
     return;
 
+#if __APPLE__
+  // Order matches Vocoder::AppleComputeMode.
+  juce::StringArray computeUnitNames;
+  computeUnitNames.add(TR("settings.auto"));
+  computeUnitNames.add("Neural Engine");
+  computeUnitNames.add("GPU");
+  computeUnitNames.add("CPU");
+  parameterPanel.setRenderDeviceOptions(
+      computeUnitNames,
+      static_cast<int>(settingsManager->getAppleComputeMode()));
+#else
   const auto executionDevice = settingsManager->getDevice();
   parameterPanel.setRenderDeviceOptions(
       GpuDeviceList::getDeviceNames(executionDevice),
       settingsManager->getGPUDeviceId());
+#endif
 }
 
 bool MainComponent::isInferenceBusy() const
