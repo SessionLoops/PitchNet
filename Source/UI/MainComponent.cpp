@@ -4652,6 +4652,9 @@ void MainComponent::finishBackendRender(bool success)
 
 void MainComponent::showSettings()
 {
+  if (isReleasePluginBuild())
+    return;
+
   if (!settingsOverlay)
   {
     // Pass AudioDeviceManager only in standalone mode
@@ -5716,6 +5719,10 @@ void MainComponent::getCommandInfo(juce::CommandID commandID,
   case CommandIDs::showSettings:
     result.setInfo(TR("command.settings"), TR("command.settings.desp"), TR("menu.view"), 0);
     result.addDefaultKeypress(',', primaryModifier);
+    // Release plug-ins have no Settings: it opens on the General tab, which
+    // only holds debug options (including detectors whose models are not
+    // shipped). Disabled, the shortcut also falls through to the host.
+    result.setActive(!isReleasePluginBuild());
     break;
 
   case CommandIDs::showAbout:

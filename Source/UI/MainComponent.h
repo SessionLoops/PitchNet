@@ -123,6 +123,16 @@ public:
 
   // Plugin mode
   bool isPluginMode() const { return !enableAudioDeviceFlag; }
+  // Settings only holds debug options in the plug-in, so release plug-ins
+  // never open it.
+  bool isReleasePluginBuild() const
+  {
+#if JUCE_DEBUG
+    return false;
+#else
+    return isPluginMode();
+#endif
+  }
   juce::Component *getComponent() override { return this; }
   Project *getProject() const override {
     return editorController ? editorController->getProject() : nullptr;
