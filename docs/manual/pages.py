@@ -93,6 +93,7 @@ The <a href="menus.html">menus</a> also show the shortcut for each command.</div
 <li><a href="midi.html">MIDI reference and export</a></li></ul></div>
 <div class="card"><h3>Customizing</h3><ul>
 <li><a href="settings.html">Settings</a></li>
+<li><a href="preferences.html">Preferences and shortcut sets</a></li>
 <li><a href="shortcuts.html">Keyboard shortcuts</a></li>
 <li><a href="mouse.html">Mouse and trackpad</a></li>
 <li><a href="languages.html">Languages</a></li></ul></div>
@@ -349,7 +350,7 @@ page("piano-roll", "Piano Roll", f"""
 <ul>
 <li>Click in the timeline to move the playhead.</li>
 <li>Scroll over the timeline to zoom in or out horizontally.</li>
-<li>Click and drag with the middle mouse button anywhere in the timeline or canvas to scrub.</li>
+<li>Click and drag with the middle mouse button anywhere in the timeline or canvas to scrub (or to move the view, if <a href="preferences.html#mouse">Preferences</a> makes it the hand tool).</li>
 </ul>
 
 <h2 id="loop">Loop bar</h2>
@@ -366,7 +367,7 @@ notes apart, and its vertical position is the note's pitch. The faint waveform b
 <ul>
 <li>The <b>pitch curve</b> (white line) is the detected pitch, after your edits. It is left out over breaths and sibilants, which play the original recording.</li>
 <li><b>Hatched</b> parts of a note are breaths or sibilants (&ldquo;s&rdquo;, &ldquo;sh&rdquo;, &ldquo;t&rdquo;&hellip;). See <a href="breaths-sibilance.html">Breaths and sibilants</a>.</li>
-<li>When a <a href="midi.html#reference">MIDI reference</a> is loaded, its notes are drawn as outlines behind the blobs.</li>
+<li>When a <a href="midi.html#reference">MIDI reference</a> is loaded, its notes are drawn as flat blocks behind the blobs.</li>
 <li>The <a href="chord-track.html">Chord Track</a> can be shown above the notes.</li>
 </ul>
 
@@ -384,11 +385,16 @@ notes apart, and its vertical position is the note's pitch. The faint waveform b
 <table><tr><th>Do this</th><th>To</th></tr>
 <tr><td>Scroll wheel / two-finger swipe</td><td>Scroll up, down, left and right</td></tr>
 <tr><td><kbd>Shift</kbd> + scroll</td><td>Scroll sideways with a vertical wheel</td></tr>
-<tr><td><kbd>Cmd</kbd> + scroll</td><td>Zoom in both directions around the pointer</td></tr>
+<tr><td><kbd>Cmd</kbd> + scroll</td><td>Zoom horizontally (time) around the pointer</td></tr>
+<tr><td><kbd>Shift</kbd>+<kbd>Cmd</kbd> + scroll</td><td>Zoom vertically (pitch) around the pointer</td></tr>
 <tr><td>Scroll over the piano keys</td><td>Zoom vertically</td></tr>
 <tr><td>Scroll over the timeline</td><td>Zoom horizontally</td></tr>
+<tr><td>Pinch on a trackpad</td><td>Zoom horizontally</td></tr>
+<tr><td><kbd>Cmd</kbd> + drag, with no note selected</td><td>Zoom: drag sideways for time, up or down for pitch</td></tr>
 <tr><td><kbd>Option</kbd> + drag in an empty area</td><td>Pan the view (not while a note is under the pointer or any note is selected)</td></tr>
 </table>
+<p>These are the defaults. Which modifier each wheel action takes, whether the wheel zooms over the keys and timeline, and the zoom direction
+can be changed in <a href="preferences.html#mouse">Preferences</a>.</p>
 
 <h2 id="overview">Overview</h2>
 <p>The overview at the bottom of the window shows the whole recording in miniature, with the visible part outlined.
@@ -570,6 +576,8 @@ You can override it with <b>Input</b> in <a href="parameters.html#analysis">Para
 Where the detector briefly jumps exactly an octave up or down inside a held note and then jumps back (up to 0.75&nbsp;s), or at a note's
 first or last moment (up to 0.15&nbsp;s), PitchNet moves those frames back to the note's octave. This also works during a fast glide.
 A very short voiced fragment (80&nbsp;ms or less) between consonants that sits an octave from the notes on both sides of it is moved onto their octave too.
+The detector can also lock onto a higher harmonic for a moment: a jump of 10 semitones or more that comes straight back (up to 0.1&nbsp;s, or up to
+0.75&nbsp;s for a harmonic 15 semitones or more away) is brought back to the note, keeping its vibrato.
 Other octave leaps across a breath or consonant are left alone.</li>
 <li><b>Voicing and breath/sibilance labels.</b> Each frame is marked voiced or unvoiced, and unvoiced frames are labelled breath or sibilance.</li>
 <li><b>Note segmentation.</b> The GAME model splits the pitch into notes; PitchNet then moves note edges so that consonants join the note they lead into.</li>
@@ -673,9 +681,21 @@ An edit re-renders its whole voiced phrase, out to the breaths or consonants aro
 </table>
 
 <h2>Device</h2>
-<p>The <b>Device</b> menu in the Rendering section chooses where neural inference runs: the CPU, or a GPU / Neural Engine
-(CoreML on macOS, DirectML or CUDA on Windows). It is shown when there is more than one choice.
-You cannot switch device while inference is running.</p>
+<p>The <b>Device</b> menu in the Rendering section chooses which processor runs the neural models. It is shown for <b>AI Resynthesis</b> when there is
+more than one choice. You cannot switch device while inference is running.</p>
+<h3 id="device-macos">macOS</h3>
+<p>The menu chooses what AI Resynthesis runs on. It does not change how takes are analysed.</p>
+<table><tr><th>Device</th><th>What it uses</th></tr>
+<tr><td><b>Auto</b> (default)</td><td>macOS chooses between the Neural Engine, the GPU and the CPU.</td></tr>
+<tr><td><b>Neural Engine</b></td><td>The Neural Engine and the CPU, never the GPU.</td></tr>
+<tr><td><b>GPU</b></td><td>The GPU and the CPU.</td></tr>
+<tr><td><b>CPU</b></td><td>The CPU only.</td></tr>
+</table>
+<p>If PitchNet (or the DAW it runs in) crashes while AI Resynthesis may be using the GPU, <b>Auto</b> avoids the GPU from the next launch, until you update PitchNet or macOS.
+Choosing <b>GPU</b> yourself still uses the GPU. If a render fails without a crash, PitchNet retries it on the CPU.
+The plug-in uses the same setting.</p>
+<h3 id="device-windows">Windows and Linux</h3>
+<p>The menu lists the GPUs that PitchNet can use, through DirectML or CUDA.</p>
 <p>Until you choose a device, PitchNet uses the GPU when one is available: DirectML on Windows, on the GPU with the most dedicated video memory
 (the discrete card on computers that also have integrated graphics), and CUDA in Linux CUDA builds. The plug-in uses the same default.
 Once you pick a device or GPU yourself, PitchNet keeps your choice.</p>
@@ -690,7 +710,8 @@ Once you pick a device or GPU yourself, PitchNet keeps your choice.</p>
 
 # ---------------------------------------------------------------- Chord track
 page("chord-track", "Chord Track", """
-<p>For <a href="polyphonic.html">polyphonic</a> takes, the Chord Track shows the chords that the notes play, above the piano roll. Show or hide it with
+<p>For <a href="polyphonic.html">polyphonic</a> takes, the Chord Track shows the chords that the notes play, above the piano roll. In the plug-in it
+shows the host's chords instead, for any take, a solo vocal included (see <a href="#plugin">In the plug-in</a>). Show or hide it with
 <b>Show Chord Track</b> in <a href="parameters.html#ui">Parameters &rsaquo; UI</a>.</p>
 <ul>
 <li><b>Click a chord's name</b> to change it: type a chord such as <code>Cm7/G</code> and press <kbd>Return</kbd> (<kbd>Esc</kbd> cancels). The notes follow the new chord.
@@ -702,7 +723,8 @@ If PitchNet cannot read the text it says so; if the notes already fit the chord,
 </ul>
 <h2 id="plugin">In the plug-in</h2>
 <p>The plug-in shows the Chord Track only when the host passes its own chord track over <a href="plugin.html#ara">ARA</a> (for example Studio One, or Cubase/Nuendo 11 and later).
-The host's chords are drawn in the accent colour and are read-only: edit them in the host. In a host without a chord track, or in Capture mode, there is no Chord Track.
+The host's chords show for vocal and polyphonic takes alike, so you can tune a vocal against the song's harmony.
+They are drawn in the accent colour and are read-only: edit them in the host. In a host without a chord track, or in Capture mode, there is no Chord Track.
 The lane appears and disappears as the host's chords do.</p>
 """)
 
@@ -723,6 +745,10 @@ or click it to save a <code>.mid</code> file.</li>
 <li>Choose the <b>Track</b> to show if the file has several.</li>
 <li>Turn <b>Show Reference</b> on or off.</li>
 </ol>
+<p><b>Align to Song Start</b> (on by default) places the file's start at the start of the song &ndash; right for a reference exported from your DAW.
+The guide is then not cut to the clip, so in Track mode you also see the melody around it. Turn it off to place the file's start at the start of this clip instead.
+When you import another file, it keeps the choice you made for the previous one.</p>
+<p>Reference notes are drawn as flat blocks behind the notes.</p>
 <p>With <b>Double Click Snap</b> set to <b>MIDI Ref.</b>, double-clicking a note moves it to the reference note under it.</p>
 """)
 
@@ -736,7 +762,7 @@ Scroll the panel to reach the lower cards.</p>
 <h2 id="rendering">Rendering</h2>
 <table><tr><th>Control</th><th>What it does</th></tr>
 <tr><td><b>AI Resynthesis</b> / <b>Classic</b></td><td>The rendering engine. See <a href="rendering.html">Rendering engines</a>.</td></tr>
-<tr><td><b>Device</b></td><td>Where neural inference runs (CPU, or GPU / Neural Engine). Shown when there is more than one choice.</td></tr>
+<tr><td><b>Device</b></td><td>Which processor runs AI Resynthesis: <i>Auto</i>, <i>Neural Engine</i>, <i>GPU</i> or <i>CPU</i> on macOS; on Windows and Linux, the GPU to use. Shown when there is more than one choice. See <a href="rendering.html">Rendering</a>.</td></tr>
 <tr id="analysis"><td><b>Input</b></td><td><i>Automatic</i>, <i>Vocal</i> or <i>Polyphonic</i>: how the take is analysed. Shows <i>Not analysed</i> before analysis.
 Changing it analyses the take again and discards its edits, so PitchNet asks first.</td></tr>
 <tr><td><b>Harmonic</b> / <b>Guided</b></td><td>For <a href="polyphonic.html">polyphonic</a> takes: the note detector.</td></tr>
@@ -765,7 +791,7 @@ Changing it analyses the take again and discards its edits, so PitchNet asks fir
 <h2 id="midi">MIDI</h2>
 <ul>
 <li><b>Drag to DAW</b> &ndash; drag the notes onto a DAW track as MIDI, or click to save a <code>.mid</code> file.</li>
-<li><b>Import Reference</b>, the track menu beside it, and <b>Show Reference</b> &ndash; see <a href="midi.html#reference">MIDI reference</a>.</li>
+<li><b>Import Reference</b>, the track menu beside it, <b>Show Reference</b> and <b>Align to Song Start</b> &ndash; see <a href="midi.html#reference">MIDI reference</a>.</li>
 </ul>
 
 <h2 id="ui">UI</h2>
@@ -773,6 +799,7 @@ Changing it analyses the take again and discards its edits, so PitchNet asks fir
 <li><b>Show Breaths &amp; Sibilance</b> &ndash; hatching and breath notes. See <a href="breaths-sibilance.html">Breaths and sibilants</a>.</li>
 <li><b>Show Chord Track</b> &ndash; see <a href="chord-track.html">Chord Track</a>.</li>
 <li><b>Brightness</b> &ndash; the brightness of the piano roll display.</li>
+<li><b>Preferences</b> &ndash; opens <a href="preferences.html">Preferences</a>: mouse, playback and keyboard settings, saved as sets.</li>
 </ul>
 """)
 
@@ -870,16 +897,71 @@ In the standalone app it holds the audio output settings; in the plug-in the hos
 
 <h2>Other settings</h2>
 <ul>
-<li>The inference <b>Device</b> (CPU, CoreML, DirectML or CUDA) is chosen in <a href="parameters.html#rendering">Parameters &rsaquo; Rendering</a>.
-CoreML uses the Apple Neural Engine or GPU and is the best option on Macs; DirectML uses the GPU through DirectX 12 and works with most
+<li>The inference <b>Device</b> is chosen in <a href="parameters.html#rendering">Parameters &rsaquo; Rendering</a>.
+On Macs, <b>Auto</b> lets macOS choose between the Neural Engine, GPU and CPU (see <a href="rendering.html#device-macos">Device on macOS</a>); DirectML uses the GPU through DirectX 12 and works with most
 GPUs on Windows; CUDA is fastest with an NVIDIA GPU; the CPU is the most compatible. The device cannot be changed while inference is running.</li>
 <li>The interface <b>Language</b> is in <a href="parameters.html#language">Parameters &rsaquo; Language</a>.</li>
+<li>Mouse wheel and middle-button behaviour, what Space does when it stops playback, and keyboard shortcuts are in <a href="preferences.html">Preferences</a>.</li>
+</ul>
+""")
+
+# ---------------------------------------------------------------- Preferences
+page("preferences", "Preferences", """
+<p>Preferences hold how the mouse, playback and keyboard work in PitchNet. Open it with the <b>Preferences</b> button at the bottom of the UI card in the
+<a href="parameters.html#ui">Parameters panel</a>. It is one scrolling page with three parts: <b>Mouse</b>, <b>Playback</b> and <b>Keyboard</b>.
+Changes apply at once. Close it with the <b>X</b> button, <kbd>Esc</kbd>, or by clicking outside it.</p>
+<p>Preferences are shared by the standalone app and every plug-in window. A key you change in one plug-in window reaches the other open windows.</p>
+
+<h2 id="mouse">Mouse</h2>
+<h3>Mouse Wheel</h3>
+<p>Choose which modifier each wheel action takes. If you choose a combination another action already uses, the two actions swap.</p>
+<table><tr><th>Action</th><th>Default</th></tr>
+<tr><td>Scroll vertically</td><td>Wheel</td></tr>
+<tr><td>Scroll horizontally</td><td><kbd>Shift</kbd> + Wheel</td></tr>
+<tr><td>Zoom time (horizontal)</td><td><kbd>Cmd</kbd> + Wheel</td></tr>
+<tr><td>Zoom pitch (vertical)</td><td><kbd>Cmd</kbd> + <kbd>Shift</kbd> + Wheel</td></tr>
+</table>
+<ul>
+<li><b>Wheel over the time ruler and piano keys zooms</b> (on by default): with no modifier held, the wheel zooms time over the timeline and pitch over the piano keys.</li>
+<li><b>Invert zoom direction</b>: wheel up zooms out instead of in.</li>
+</ul>
+<h3>Middle Mouse Button</h3>
+<p><b>Middle-button drag</b> either <i>Move the playback cursor</i> (the default, as in Reaper) or <i>Hand tool (move the view)</i>.</p>
+<p>Some gestures cannot be changed: <kbd>Cmd</kbd>-drag to zoom, <kbd>Option</kbd>-drag on empty space to move the view, and pinch to zoom on a trackpad.</p>
+
+<h2 id="playback">Playback</h2>
+<p><b>Space stops and returns to where playback started</b> (off by default): when you stop playback with <kbd>Space</kbd> or the play button,
+the cursor goes back to where playback started, or to where you last clicked while playing, ready to play the same passage again.
+When it is off, <kbd>Space</kbd> pauses where playback is.</p>
+
+<h2 id="keyboard">Keyboard</h2>
+<p>Every command with a key is listed by category, with its key.</p>
+<ul>
+<li>To change a key, click it (it shows <i>Press a key&hellip; (click to cancel)</i>) and press the new key. If another command had that key, it moves over,
+and the popup says which command now has no key.</li>
+<li>Click <b>&times;</b> beside a command to remove its key.</li>
+<li>In the plug-in on macOS and Windows, <b>Play/Pause</b> shows <i>Space (handled by your DAW)</i>: <kbd>Space</kbd> plays and stops the DAW itself.
+Click it to give Play/Pause a key of its own.</li>
+<li>While a screen reader is running, the <a href="shortcuts.html#accessibility">screen-reader commands</a> are listed too, under <b>Accessibility</b>.</li>
+</ul>
+<p><b>Reset to Default</b> puts both the mouse settings and the keys back to PitchNet's defaults.</p>
+
+<h2 id="sets">Shortcut sets</h2>
+<p>The <b>Shortcut set</b> menu at the top saves the mouse, playback and keyboard settings together under a name, so you can switch between them.
+<b>PitchNet Default</b> is built in. A set you have changed since it was saved shows a <b>*</b> after its name.</p>
+<ul>
+<li>Choose a set in the menu to use it.</li>
+<li><b>Save</b> writes your changes into the current set. <b>PitchNet Default</b> is never written over: Save asks for a name and makes a new set.</li>
+<li>The <b>&hellip;</b> button beside it offers <b>Save As New Set&hellip;</b>, <b>Delete This Set</b>, <b>Import Shortcut Set&hellip;</b> and <b>Export Shortcut Set&hellip;</b>.</li>
+<li>Export writes the set to a <code>.pitchnetshortcuts</code> file; import adds one as a new set (renamed if a set already has its name) and uses it.</li>
+<li>After <b>Delete This Set</b>, the settings stay in effect and show as changes to PitchNet Default.</li>
 </ul>
 """)
 
 # ---------------------------------------------------------------- Shortcuts
 page("shortcuts", "Keyboard Shortcuts", """
 <p>On Windows and Linux, use <kbd>Ctrl</kbd> for <kbd>Cmd</kbd> and <kbd>Alt</kbd> for <kbd>Option</kbd>.</p>
+<p>These are the default keys. To change them, or to save them as a shortcut set, see <a href="preferences.html#keyboard">Preferences</a>.</p>
 <h2>File</h2>
 <table><tr><th>Shortcut</th><th>Command</th></tr>
 <tr><td><kbd>Cmd</kbd>+<kbd>O</kbd></td><td>Open</td></tr>
@@ -898,7 +980,7 @@ page("shortcuts", "Keyboard Shortcuts", """
 </table>
 <h2>Transport</h2>
 <table><tr><th>Shortcut</th><th>Command</th></tr>
-<tr><td><kbd>Space</kbd></td><td>Play / Pause</td></tr>
+<tr><td><kbd>Space</kbd></td><td>Play / Pause. In the plug-in on macOS and Windows, <kbd>Space</kbd> is left to your DAW. To make <kbd>Space</kbd> return to where playback started, see <a href="preferences.html#playback">Preferences</a>.</td></tr>
 <tr><td><kbd>Esc</kbd></td><td>Stop</td></tr>
 <tr><td><kbd>Home</kbd></td><td>Go to Start</td></tr>
 <tr><td><kbd>End</kbd></td><td>Go to End</td></tr>
@@ -912,12 +994,14 @@ page("shortcuts", "Keyboard Shortcuts", """
 <tr><td><kbd>Shift</kbd>+<kbd>Cmd</kbd>+<kbd>D</kbd></td><td>Show Delta Pitch</td></tr>
 <tr><td><kbd>Shift</kbd>+<kbd>Cmd</kbd>+<kbd>B</kbd></td><td>Show Base Pitch</td></tr>
 </table>
-<h2>Accessibility (Screen Reader)</h2>
+<h2 id="accessibility">Accessibility (Screen Reader)</h2>
 <p>These piano-roll shortcuts are active only when a screen reader (NVDA, JAWS, Narrator or VoiceOver) is running.
 While active, <kbd>,</kbd> and <kbd>.</kbd> (or <kbd>Option</kbd>+<kbd>1</kbd>&ndash;<kbd>0</kbd>) choose which property
-<kbd>Up</kbd> and <kbd>Down</kbd> edit, and every change is spoken aloud.</p>
+<kbd>Up</kbd> and <kbd>Down</kbd> edit, and every change is spoken aloud. The commands below that have a name in
+<a href="preferences.html#keyboard">Preferences</a> are listed there under <b>Accessibility</b> while a screen reader is running, and their keys can be changed.</p>
 <table><tr><th>Shortcut</th><th>Command</th></tr>
 <tr><td><kbd>F6</kbd> / <kbd>Shift</kbd>+<kbd>F6</kbd></td><td>Cycle focus between Toolbar, Piano Roll, Parameters Panel and Tracks Panel</td></tr>
+<tr><td><kbd>Shift</kbd>+<kbd>Cmd</kbd>+<kbd>P</kbd></td><td>Show or hide the Parameters panel</td></tr>
 <tr><td><kbd>Left</kbd> / <kbd>Right</kbd></td><td>Select previous / next note (hold <kbd>Shift</kbd> to extend selection)</td></tr>
 <tr><td><kbd>Cmd</kbd>+<kbd>Home</kbd> / <kbd>Cmd</kbd>+<kbd>End</kbd></td><td>Jump to first / last note</td></tr>
 <tr><td><kbd>Up</kbd> / <kbd>Down</kbd></td><td>Adjust the active property (<kbd>Shift</kbd> for coarse step, <kbd>Option</kbd> for fine step)</td></tr>
@@ -951,7 +1035,7 @@ page("mouse", "Mouse and Trackpad", """
 <tr><td>Double-click</td><td>Snap to pitch centre / scale / MIDI reference</td></tr>
 <tr><td>Right-click</td><td>Select it and open Restore Original and the tool menu</td></tr>
 <tr><td rowspan="3">Empty canvas</td><td>Drag</td><td>Box-select notes</td></tr>
-<tr><td><kbd>Cmd</kbd>-drag</td><td>Add a box to the selection</td></tr>
+<tr><td><kbd>Cmd</kbd>-drag</td><td>With no note selected: zoom (sideways for time, up or down for pitch). With notes selected: add a box to the selection</td></tr>
 <tr><td><kbd>Option</kbd>-drag</td><td>Pan the view (not while any note is selected)</td></tr>
 <tr><td>Note handle</td><td>Drag / double-click</td><td>Change / reset that handle (see <a href="note-handles.html">Note Handles</a>)</td></tr>
 <tr><td>Note with its handles showing</td><td>Hold <kbd>Option</kbd></td><td>Show Left/Right Slope handles in place of Pitch Drift and Fine Pitch</td></tr>
@@ -960,12 +1044,14 @@ page("mouse", "Mouse and Trackpad", """
 <tr><td>Note edge (Timing Tool)</td><td>Drag</td><td>Move or stretch in time; <kbd>Option</kbd> inverts grid snap</td></tr>
 <tr><td>Timeline</td><td>Click</td><td>Move the playhead</td></tr>
 <tr><td>Loop bar</td><td>Drag</td><td>Set the loop range</td></tr>
-<tr><td>Timeline or canvas</td><td>Middle-button drag</td><td>Scrub</td></tr>
+<tr><td>Timeline or canvas</td><td>Middle-button drag</td><td>Scrub (move the playback cursor), or move the view if set to the hand tool in Preferences</td></tr>
 <tr><td>Anywhere in the piano roll</td><td>Scroll / <kbd>Shift</kbd>+scroll</td><td>Scroll vertically / horizontally</td></tr>
-<tr><td>Anywhere in the piano roll</td><td><kbd>Cmd</kbd>+scroll</td><td>Zoom both ways around the pointer</td></tr>
+<tr><td>Anywhere in the piano roll</td><td><kbd>Cmd</kbd>+scroll / <kbd>Shift</kbd>+<kbd>Cmd</kbd>+scroll</td><td>Zoom time / pitch around the pointer</td></tr>
+<tr><td>Anywhere in the piano roll</td><td>Pinch (trackpad)</td><td>Zoom time</td></tr>
 <tr><td>Piano keys / timeline</td><td>Scroll</td><td>Zoom vertically / horizontally</td></tr>
 <tr><td>Sliders and value fields</td><td>Double-click</td><td>Reset to default</td></tr>
 </table>
+<p>The wheel, ruler-zoom and middle-button gestures above are the defaults; change them in <a href="preferences.html#mouse">Preferences</a>.</p>
 """)
 
 # ---------------------------------------------------------------- Languages
@@ -995,8 +1081,10 @@ page("glossary", "Glossary", """
 <dt><b>Pitch Center</b></dt><dd>The average pitch of a note, which Double Click Snap and Correct Pitch move to a target.</dd>
 <dt><b>Pitch Drift</b></dt><dd>Slow pitch wandering within a note.</dd>
 <dt><b>Pitch Modulation</b></dt><dd>Faster pitch movement within a note, mostly vibrato.</dd>
+<dt><b>Preferences</b></dt><dd>Mouse, playback and keyboard settings, opened from the Parameters panel. See <a href="preferences.html">Preferences</a>.</dd>
 <dt><b>Polyphonic</b></dt><dd>Audio with several notes at once. See <a href="polyphonic.html">Polyphonic editing</a>.</dd>
 <dt><b>PSOLA</b></dt><dd>Pitch-Synchronous Overlap-Add, the DSP method behind the Classic engine.</dd>
+<dt><b>Shortcut set</b></dt><dd>A named, saved collection of <a href="preferences.html#sets">Preferences</a> that can be exported to a <code>.pitchnetshortcuts</code> file and imported elsewhere.</dd>
 <dt><b>Sibilance</b></dt><dd>Hissing consonants such as &ldquo;s&rdquo; and &ldquo;sh&rdquo;.</dd>
 <dt><b>Take</b></dt><dd>One analysed recording (a file, a captured passage, or an ARA clip).</dd>
 <dt><b>Vocoder</b></dt><dd>A model that turns a spectrum and pitch back into audio. PitchNet uses PC-NSF-HiFiGAN for AI Resynthesis.</dd>
@@ -1015,11 +1103,22 @@ page("troubleshooting", "FAQ and Troubleshooting", """
 <h3>Large pitch changes sound rough.</h3>
 <p>Switch the engine to <b>AI Resynthesis</b> in <a href="parameters.html#rendering">Parameters &rsaquo; Rendering</a>.</p>
 <h3>Editing is slow.</h3>
-<p>Choose a GPU device (CoreML, DirectML or CUDA) in <a href="parameters.html#rendering">Parameters &rsaquo; Rendering</a>, or use the <b>Classic</b> engine, which needs no model.
+<p>On a Mac, set <b>Device</b> to <b>Auto</b> in <a href="parameters.html#rendering">Parameters &rsaquo; Rendering</a>; on Windows, choose a GPU there. Or use the <b>Classic</b> engine, which needs no model.
 On Windows, PitchNet uses the GPU by default unless you chose the CPU; if editing is slow, check that <b>Device</b> is not set to CPU.</p>
+<h3>On a Mac, PitchNet or my DAW crashes when AI Resynthesis renders.</h3>
+<p>Open it again: after a crash while the GPU may have been in use, <b>Device: Auto</b> avoids the GPU until you update PitchNet or macOS.
+If you had chosen <b>GPU</b>, change <b>Device</b> to <b>Auto</b>, <b>Neural Engine</b> or <b>CPU</b> in <a href="parameters.html#rendering">Parameters &rsaquo; Rendering</a>.
+See <a href="rendering.html#device-macos">Device on macOS</a>.</p>
 <h3>Part of a note shows an octave too high or too low.</h3>
 <p>PitchNet already corrects short octave jumps in the detected pitch (see <a href="analysis.html">How analysis works</a>). For a longer one, redraw that part
 with the <a href="pitch-drawing.html">Pitch Drawing Tool</a> (<kbd>3</kbd>).</p>
+<h3>In the plug-in, Play/Pause shows &ldquo;Space (handled by your DAW)&rdquo;.</h3>
+<p>That is on purpose: in the plug-in on macOS and Windows, <kbd>Space</kbd> plays and stops your DAW. To give Play/Pause a key of its own,
+click it in <a href="preferences.html#keyboard">Preferences</a> and press a key.</p>
+<h3>Can Space take me back to where I started playing?</h3>
+<p>Yes. Turn on <b>Space stops and returns to where playback started</b> in <a href="preferences.html#playback">Preferences</a>.</p>
+<h3>The wheel scrolls or zooms differently from my DAW.</h3>
+<p>Change which modifier each wheel action takes in <a href="preferences.html#mouse">Preferences</a>, and save it as a shortcut set.</p>
 <h3>PitchNet does not appear in Pro Tools.</h3>
 <p>In Pro Tools versions before 2024.6, which do not host third-party ARA plug-ins, PitchNet appears as a regular AAX insert; use
 <a href="plugin.html#capture">Capture mode</a>. Builds before 1.0.1 did not appear in those versions at all, so update PitchNet. AAX is only included in builds made with the AAX SDK.</p>
@@ -1113,6 +1212,6 @@ NAV = [
     ("PitchNet Window", ["menus", "toolbar", "edit-tools", "piano-roll", "parameters", "tracks"]),
     ("Editing", ["note-handles", "correct-pitch", "pitch-drawing", "timing", "breaths-sibilance"]),
     ("Analysis & Sound", ["analysis", "polyphonic", "rendering", "chord-track", "midi"]),
-    ("Customizing", ["settings", "shortcuts", "mouse", "languages"]),
+    ("Customizing", ["settings", "preferences", "shortcuts", "mouse", "languages"]),
     ("Reference", ["glossary", "troubleshooting", "building", "credits"]),
 ]
