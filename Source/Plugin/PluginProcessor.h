@@ -87,6 +87,9 @@ public:
   std::optional<double> getHostEditCursorSeconds() const noexcept {
     return reaperHostBridge.getEditCursorSeconds();
   }
+  bool setHostEditCursorSeconds(double seconds) const noexcept {
+    return reaperHostBridge.setEditCursorSeconds(seconds);
+  }
 
   int getNumPrograms() override { return 1; }
   int getCurrentProgram() override { return 0; }

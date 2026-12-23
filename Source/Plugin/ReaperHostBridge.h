@@ -17,6 +17,7 @@ public:
     void setHostApplication(Steinberg::FUnknown* host) noexcept
     {
         getCursorPositionFn_.store(nullptr, std::memory_order_release);
+        setEditCurPosFn_.store(nullptr, std::memory_order_release);
         if (host == nullptr)
             return;
 
@@ -83,6 +84,8 @@ public:
             auto* reaperHost = static_cast<MinimalReaperHostApp*>(rawReaperHost);
             if (auto* fn = reaperHost->getReaperApi("GetCursorPosition"))
                 getCursorPositionFn_.store(reinterpret_cast<GetCursorPosFn>(fn), std::memory_order_release);
+            if (auto* fn = reaperHost->getReaperApi("SetEditCurPos"))
+                setEditCurPosFn_.store(reinterpret_cast<SetEditCurPosFn>(fn), std::memory_order_release);
             reaperHost->release();
         }
     }
@@ -95,7 +98,20 @@ public:
         return std::nullopt;
     }
 
+    /** Перемещает курсор редактирования REAPER в секундах (вызывать только из UI-потока). */
+    bool setEditCursorSeconds(double seconds) const noexcept
+    {
+        if (auto fn = setEditCurPosFn_.load(std::memory_order_acquire))
+        {
+            fn(seconds < 0.0 ? 0.0 : seconds, false, false);
+            return true;
+        }
+        return false;
+    }
+
 private:
     using GetCursorPosFn = double (*)();
+    using SetEditCurPosFn = void (*)(double, bool, bool);
     std::atomic<GetCursorPosFn> getCursorPositionFn_ { nullptr };
+    std::atomic<SetEditCurPosFn> setEditCurPosFn_ { nullptr };
 };

@@ -11,9 +11,9 @@ DraggablePanel::DraggablePanel(const juce::String& id, const juce::String& panel
     contentViewport.setScrollBarsShown(true, false);
     contentViewport.setScrollBarThickness(APP_SCROLLBAR_THICKNESS);
     contentViewport.setScrollOnDragMode(juce::Viewport::ScrollOnDragMode::never);
-    // Убираем безымянную остановку Tab на самом контейнере прокрутки.
+    // Убираем безымянную остановку Tab на самом контейнере прокрутки,
+    // не отключая доступность дочерних элементов панели.
     contentViewport.setWantsKeyboardFocus(false);
-    contentViewport.setAccessible(false);
 
     // Same bar as the piano-roll canvas: same width, same colours, and no look
     // and feel of its own so the default renderer draws both. Installing one

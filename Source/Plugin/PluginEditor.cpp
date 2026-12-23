@@ -655,6 +655,10 @@ void PitchNetAudioProcessorEditor::setupARAMode() {
   });
 
   mainView->setOnRequestHostSeek([this](double timeInSeconds) {
+    // В REAPER ARA requestSetPlaybackPosition не всегда двигает курсор
+    // редактирования при остановленном транспорте — дублируем через SetEditCurPos.
+    audioProcessor.setHostEditCursorSeconds(timeInSeconds);
+
     if (auto *araEditorView = getARAEditorView()) {
       if (auto *araDocController = araEditorView->getDocumentController()) {
         if (auto *playbackController =
@@ -1603,6 +1607,7 @@ void PitchNetAudioProcessorEditor::setupNonARAMode() {
   });
 
   mainView->setOnRequestHostSeek([this](double timeInSeconds) {
+    audioProcessor.setHostEditCursorSeconds(timeInSeconds);
     audioProcessor.requestHostSeek(timeInSeconds);
   });
 

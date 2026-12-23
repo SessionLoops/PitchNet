@@ -1470,7 +1470,8 @@ MainComponent::MainComponent(bool enableAudioDevice)
   // Add command manager key mappings as a KeyListener
   // This enables automatic keyboard shortcut dispatch
   addKeyListener(commandManager->getKeyMappings());
-  setWantsKeyboardFocus(true);
+  // Сам корневой контейнер не должен ловить Tab (иначе NVDA читает пустой PitchNet).
+  setWantsKeyboardFocus(false);
 
   // Load config
   if (enableAudioDeviceFlag)

@@ -787,9 +787,11 @@ void ToolbarComponent::setTrackViewMode(bool track)
 
 void ToolbarComponent::refreshTrackViewTooltip()
 {
-    trackViewButton.setTooltip(TR(trackViewButton.getToggleState()
-                                      ? "tooltip.region_view_track"
-                                      : "tooltip.region_view_clip"));
+    const auto text = TR(trackViewButton.getToggleState()
+                             ? "tooltip.region_view_track"
+                             : "tooltip.region_view_clip");
+    trackViewButton.setTooltip(text);
+    trackViewButton.setTitle(text);
 }
 
 void ToolbarComponent::setUndoRedoEnabled(bool undoEnabled, bool redoEnabled)

@@ -30,6 +30,13 @@ public:
         setColour(juce::Slider::textBoxBackgroundColourId, APP_COLOR_SURFACE);
         setColour(juce::Slider::textBoxOutlineColourId, APP_COLOR_BORDER_SUBTLE);
     }
+
+    bool keyPressed(const juce::KeyPress& key) override
+    {
+        if (AccessibilityUI::handleAccessibleSliderKeyPress(*this, key))
+            return true;
+        return juce::Slider::keyPressed(key);
+    }
 };
 
 /**
@@ -152,6 +159,13 @@ public:
             return;
         mixed = false;
         updateText();
+    }
+
+    bool keyPressed(const juce::KeyPress& key) override
+    {
+        if (AccessibilityUI::handleAccessibleSliderKeyPress(*this, key))
+            return true;
+        return juce::Slider::keyPressed(key);
     }
 
 private:

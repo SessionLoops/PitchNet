@@ -25,6 +25,15 @@ createCleanToggleHandler(juce::Button& button,
         {
         }
 
+        juce::String getTitle() const override
+        {
+            if (auto t = btn.getTitle(); t.isNotEmpty())
+                return t;
+            if (auto t = btn.getButtonText(); t.isNotEmpty())
+                return t;
+            return btn.getTooltip();
+        }
+
         juce::AccessibleState getCurrentState() const override
         {
             auto state = juce::AccessibilityHandler::getCurrentState().withCheckable();

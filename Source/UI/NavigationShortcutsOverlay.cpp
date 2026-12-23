@@ -488,9 +488,9 @@ NavigationShortcutsPanel::NavigationShortcutsPanel()
   // and feel, with the gutter painted behind it in paint().
   viewport.setScrollBarThickness(APP_SCROLLBAR_THICKNESS);
   viewport.setScrollOnDragMode(juce::Viewport::ScrollOnDragMode::never);
-  // Убираем безымянную остановку Tab на контейнере прокрутки.
+  // Убираем безымянную остановку Tab на контейнере прокрутки,
+  // не отключая доступность дочерних элементов настроек.
   viewport.setWantsKeyboardFocus(false);
-  viewport.setAccessible(false);
   styleCanvasScrollBar(viewport.getVerticalScrollBar());
   addAndMakeVisible(viewport);
 

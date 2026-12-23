@@ -118,6 +118,7 @@ private:
     bool splitOrMergeSelectedNotes(bool merge);
     bool splitSelectedNoteAtCursorOnly();
     double getEffectiveCursorProjectSeconds() const;
+    void syncCursorToTimeIfStopped(double projectSeconds);
     bool resetSelectedNotes(bool restoreAll);
     bool openRestoreContextMenu();
 
