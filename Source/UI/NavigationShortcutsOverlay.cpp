@@ -856,6 +856,14 @@ void NavigationShortcutsPanel::showSetMenu()
                      {
                        if (safeThis == nullptr)
                          return;
+                       if (result == 0)
+                       {
+                         if (AccessibilityUI::ScreenReaderAnnouncer::isScreenReaderActive())
+                           AccessibilityUI::ScreenReaderAnnouncer::announce(
+                               safeThis->setMenuButton,
+                               TR("dialog.cancel") + ", " + safeThis->setMenuButton.getTooltip());
+                         return;
+                       }
                        if (result == 1)
                          safeThis->beginNaming();
                        else if (result == 2)
