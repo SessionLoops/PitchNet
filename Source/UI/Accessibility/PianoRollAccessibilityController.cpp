@@ -2795,15 +2795,20 @@ juce::String formatEdgeDeltaShort(int diffMs)
 }
 
 void collectReferenceTracks(const PianoRollComponent& owner,
+                            bool trackViewMode,
+                            const MainViewRegionPreviewList& regionPreviews,
+                            bool midiReferenceVisible,
+                            const std::vector<MidiReference::Note>& midiReferenceNotes,
+                            const MidiReference::Placement& placement,
                             int refHz,
                             std::vector<RefTrackGroup>& outGroups)
 {
     outGroups.clear();
 
     // 1. Закреплённые ARA-дорожки (активны только в режиме Track View).
-    if (owner.trackViewMode && owner.regionPreviews != nullptr)
+    if (trackViewMode && regionPreviews != nullptr)
     {
-        for (const auto& region : *owner.regionPreviews)
+        for (const auto& region : *regionPreviews)
         {
             if (!region.pinned || region.notes.empty())
                 continue;
@@ -2834,18 +2839,17 @@ void collectReferenceTracks(const PianoRollComponent& owner,
     }
 
     // 2. MIDI Reference (если загружен и виден).
-    if (owner.midiReferenceVisible && !owner.midiReferenceNotes.empty() &&
+    if (midiReferenceVisible && !midiReferenceNotes.empty() &&
         owner.getProject() != nullptr)
     {
-        const auto placement = owner.getMidiReferencePlacement();
         const float refOffset = ScaleUtils::getReferenceOffsetSemitones(refHz);
         RefTrackGroup midiGroup { TR("param.midi_ref"), {} };
-        for (const auto& n : owner.midiReferenceNotes)
+        for (const auto& n : midiReferenceNotes)
         {
             const double s = n.startSeconds + placement.origin;
             const double e = n.endSeconds + placement.origin;
             if (e > s + 1.0e-4)
-                midiGroup.notes.push_back({s, e, static_cast<float>(n.midiNote) + refOffset});
+                midiGroup.notes.push_back({s, e, static_cast<float>(n.midiPitch) + refOffset});
         }
         if (!midiGroup.notes.empty())
             outGroups.push_back(std::move(midiGroup));
@@ -2860,7 +2864,12 @@ juce::String PianoRollAccessibilityController::buildReferenceSummary(double note
                                                                      bool brief) const
 {
     std::vector<RefTrackGroup> groups;
-    collectReferenceTracks(owner_, refHz, groups);
+    const auto placement = owner_.getProject() != nullptr
+                               ? owner_.getMidiReferencePlacement()
+                               : MidiReference::Placement{};
+    collectReferenceTracks(owner_, owner_.trackViewMode, owner_.regionPreviews,
+                           owner_.midiReferenceVisible, owner_.midiReferenceNotes,
+                           placement, refHz, groups);
     if (groups.empty())
         return {};
 
@@ -3041,7 +3050,10 @@ juce::String PianoRollAccessibilityController::buildReferenceEdgeHint(double not
     if (proj == nullptr)
         return {};
     std::vector<RefTrackGroup> groups;
-    collectReferenceTracks(owner_, proj->getPitchReferenceHz(), groups);
+    const auto placement = owner_.getMidiReferencePlacement();
+    collectReferenceTracks(owner_, owner_.trackViewMode, owner_.regionPreviews,
+                           owner_.midiReferenceVisible, owner_.midiReferenceNotes,
+                           placement, proj->getPitchReferenceHz(), groups);
     if (groups.empty())
         return {};
 

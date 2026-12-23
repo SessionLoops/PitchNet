@@ -133,7 +133,7 @@ public:
     if (key == juce::KeyPress::escapeKey)
     {
       stopCapture();
-      AccessibilityUI::ScreenReaderAnnouncer::announce(this, TR("dialog.cancel"));
+      AccessibilityUI::ScreenReaderAnnouncer::announce(*this, TR("dialog.cancel"));
       return true;
     }
     stopCapture();
@@ -184,7 +184,7 @@ protected:
     capturing = true;
     grabKeyboardFocus();
     repaint();
-    AccessibilityUI::ScreenReaderAnnouncer::announce(this, TR("shortcuts.press_key"));
+    AccessibilityUI::ScreenReaderAnnouncer::announce(*this, TR("shortcuts.press_key"));
   }
 
 private:
@@ -352,7 +352,7 @@ void KeyShortcutsEditor::assignKey(juce::CommandID command, const juce::KeyPress
   commit();
   this->note(note);
   AccessibilityUI::ScreenReaderAnnouncer::announce(
-      this, note.isNotEmpty() ? note : key.getTextDescriptionWithIcons());
+      *this, note.isNotEmpty() ? note : key.getTextDescriptionWithIcons());
 }
 
 void KeyShortcutsEditor::clearKeys(juce::CommandID command)
@@ -362,7 +362,7 @@ void KeyShortcutsEditor::clearKeys(juce::CommandID command)
   commandManager->getKeyMappings()->clearAllKeyPresses(command);
   commit();
   note({});
-  AccessibilityUI::ScreenReaderAnnouncer::announce(this, TR("shortcuts.no_key"));
+  AccessibilityUI::ScreenReaderAnnouncer::announce(*this, TR("shortcuts.no_key"));
 }
 
 void KeyShortcutsEditor::resetToDefaults()
