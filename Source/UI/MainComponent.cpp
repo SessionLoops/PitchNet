@@ -1061,10 +1061,45 @@ MainComponent::MainComponent(bool enableAudioDevice)
   toolbar.onToggleParameters = [this](bool visible)
   {
     workspace.showPanel("parameters", visible);
+    if (!AccessibilityUI::ScreenReaderAnnouncer::isScreenReaderActive())
+      return;
+    auto safeThis = juce::Component::SafePointer<MainComponent>(this);
+    juce::MessageManager::callAsync([safeThis, visible]
+    {
+      auto *self = safeThis.getComponent();
+      if (self == nullptr)
+        return;
+      if (visible)
+      {
+        if (auto traverser = self->parameterPanel.createFocusTraverser())
+          if (auto *first = traverser->getDefaultComponent(&self->parameterPanel))
+          {
+            first->grabKeyboardFocus();
+            return;
+          }
+      }
+      else if (self->parameterPanel.hasKeyboardFocus(true))
+      {
+        self->pianoRoll.grabKeyboardFocus();
+      }
+    });
   };
   toolbar.onToggleLeftPanel = [this](bool visible)
   {
     workspace.showLeftPanel(visible);
+    if (!AccessibilityUI::ScreenReaderAnnouncer::isScreenReaderActive())
+      return;
+    auto safeThis = juce::Component::SafePointer<MainComponent>(this);
+    juce::MessageManager::callAsync([safeThis, visible]
+    {
+      auto *self = safeThis.getComponent();
+      if (self == nullptr)
+        return;
+      if (visible)
+        self->trackListPanel.grabKeyboardFocus();
+      else if (self->trackListPanel.hasKeyboardFocus(true))
+        self->pianoRoll.grabKeyboardFocus();
+    });
   };
   pianoRoll.onUndoRequested = [this]() { undo(); };
   pianoRoll.onRedoRequested = [this]() { redo(); };
@@ -2015,13 +2050,6 @@ void MainComponent::timerCallback()
     hideAnalysisProgress();
     lastLoadingMessage.clear();
   }
-}
-
-void MainComponent::setOnQueryHostEditCursorSeconds(
-    std::function<std::optional<double>()> callback)
-{
-  if (auto *acc = pianoRoll.getAccessibilityController())
-    acc->onQueryHostEditCursorSeconds = std::move(callback);
 }
 
 bool MainComponent::focusInitialAccessibilityTarget()

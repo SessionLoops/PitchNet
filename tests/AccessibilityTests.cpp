@@ -332,8 +332,8 @@ static void testEdgesChromaticOutOfTuneAndCursorSplit()
   history.undo();
   CHECK(std::abs(project.getNotes()[1].getMidiNote() - 62.30f) < 1.0e-4f);
 
-  // Резка по курсору REAPER: когда курсор вне ноты — ничего не режет
-  controller->onQueryHostEditCursorSeconds = []() -> std::optional<double> { return 0.0; };
+  // Резка по курсору: когда курсор вне ноты — ничего не режет
+  pianoRoll.setCursorTime(0.0);
   const size_t notesBefore = project.getNotes().size();
   CHECK(controller->executeCommand(CommandIDs::a11ySplitAtCursor));
   CHECK(project.getNotes().size() == notesBefore);

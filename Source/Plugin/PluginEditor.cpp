@@ -290,13 +290,15 @@ PitchNetAudioProcessorEditor::PitchNetAudioProcessorEditor(
   // in juce_audio_plugin_client_VST3.cpp), MainComponent is the focused
   // component and its command-key mappings sit in the dispatch chain.
   setTitle("PitchNet");
-  setWantsKeyboardFocus(true);
-  setMouseClickGrabsKeyboardFocus(true);
+  // Корневой редактор и MainComponent не должны быть отдельными остановками Tab:
+  // фокус должен жить на пиано-ролле и реальных элементах управления.
+  setWantsKeyboardFocus(false);
+  setMouseClickGrabsKeyboardFocus(false);
 
   addAndMakeVisible(*mainView->getComponent());
   mainView->getComponent()->setTitle("PitchNet");
-  mainView->getComponent()->setWantsKeyboardFocus(true);
-  mainView->getComponent()->setMouseClickGrabsKeyboardFocus(true);
+  mainView->getComponent()->setWantsKeyboardFocus(false);
+  mainView->getComponent()->setMouseClickGrabsKeyboardFocus(false);
   audioProcessor.setMainComponent(mainView.get());
   addMouseListener(this, true);
 
@@ -655,10 +657,6 @@ void PitchNetAudioProcessorEditor::setupARAMode() {
   });
 
   mainView->setOnRequestHostSeek([this](double timeInSeconds) {
-    // В REAPER ARA requestSetPlaybackPosition не всегда двигает курсор
-    // редактирования при остановленном транспорте — дублируем через SetEditCurPos.
-    audioProcessor.setHostEditCursorSeconds(timeInSeconds);
-
     if (auto *araEditorView = getARAEditorView()) {
       if (auto *araDocController = araEditorView->getDocumentController()) {
         if (auto *playbackController =
@@ -1607,7 +1605,6 @@ void PitchNetAudioProcessorEditor::setupNonARAMode() {
   });
 
   mainView->setOnRequestHostSeek([this](double timeInSeconds) {
-    audioProcessor.setHostEditCursorSeconds(timeInSeconds);
     audioProcessor.requestHostSeek(timeInSeconds);
   });
 
@@ -1700,10 +1697,6 @@ void PitchNetAudioProcessorEditor::syncHostLoopSnapshotFromPlayHead() {
 }
 
 void PitchNetAudioProcessorEditor::setupCallbacks() {
-  mainView->setOnQueryHostEditCursorSeconds([this]() {
-    return audioProcessor.getHostEditCursorSeconds();
-  });
-
   // When project data changes (analysis complete or synthesis complete)
   mainView->setOnProjectDataChanged([this]() {
     if (auto *project = mainView->getProject())

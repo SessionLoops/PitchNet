@@ -1134,7 +1134,6 @@ bool PianoRollAccessibilityController::navigateNotes(int direction, bool extendS
 
         const auto& target = ordered[static_cast<size_t>(nextIdx)];
         ensureNoteVisibleInViewport(target.startSeconds, target.endSeconds, target.midi);
-        syncCursorToTimeIfStopped(target.startSeconds);
         owner_.repaint();
 
         if (autoPreviewOnNavigate_ && !target.muted)
@@ -1237,7 +1236,6 @@ bool PianoRollAccessibilityController::navigateNotes(int direction, bool extendS
     const double startSec = framesToSeconds(focusedNote->getStartFrame());
     const double endSec = framesToSeconds(focusedNote->getEndFrame());
     ensureNoteVisibleInViewport(startSec, endSec, focusedNote->getAdjustedMidiNote());
-    syncCursorToTimeIfStopped(startSec);
 
     owner_.updatePitchToolHandlesFromSelection();
     owner_.updatePreviewButtonBounds();
@@ -1292,7 +1290,6 @@ bool PianoRollAccessibilityController::navigateFirstOrLast(bool toLast)
         ensureNoteVisibleInViewport(ordered[static_cast<size_t>(idx)].startSeconds,
                                     ordered[static_cast<size_t>(idx)].endSeconds,
                                     ordered[static_cast<size_t>(idx)].midi);
-        syncCursorToTimeIfStopped(ordered[static_cast<size_t>(idx)].startSeconds);
         owner_.repaint();
         if (autoPreviewOnNavigate_ && !ordered[static_cast<size_t>(idx)].muted)
         {
@@ -1320,11 +1317,9 @@ bool PianoRollAccessibilityController::navigateFirstOrLast(bool toLast)
     vocalFocusIndex_ = idx;
     Note* note = ordered[static_cast<size_t>(idx)];
     note->setSelected(true);
-    const double firstOrLastStartSec = framesToSeconds(note->getStartFrame());
-    ensureNoteVisibleInViewport(firstOrLastStartSec,
+    ensureNoteVisibleInViewport(framesToSeconds(note->getStartFrame()),
                                 framesToSeconds(note->getEndFrame()),
                                 note->getAdjustedMidiNote());
-    syncCursorToTimeIfStopped(firstOrLastStartSec);
     owner_.updatePitchToolHandlesFromSelection();
     owner_.updatePreviewButtonBounds();
     if (owner_.onNoteSelected)
@@ -1381,7 +1376,6 @@ bool PianoRollAccessibilityController::navigateBreaths(int direction)
     const double endSec = framesToSeconds(breath.right);
     const float midi = breath.anchor != nullptr ? breath.anchor->getAdjustedMidiNote() : 60.0f;
     ensureNoteVisibleInViewport(startSec, endSec, midi);
-    syncCursorToTimeIfStopped(startSec);
 
     const float db = breathnotes::gainDb(proj->getAudioData(), breath);
     announce(TR("a11y.breath_of")
@@ -1580,26 +1574,7 @@ bool PianoRollAccessibilityController::movePlayheadToSelectedNote()
 
 double PianoRollAccessibilityController::getEffectiveCursorProjectSeconds() const
 {
-    // В остановленном REAPER читаем курсор редактирования напрямую через VST3-мост,
-    // иначе используем внутренний курсор пиано-ролла.
-    if (onQueryHostEditCursorSeconds)
-    {
-        if (const auto hostSec = onQueryHostEditCursorSeconds())
-            return owner_.timelineToProject(*hostSec);
-    }
     return owner_.getCursorTime();
-}
-
-void PianoRollAccessibilityController::syncCursorToTimeIfStopped(double projectSeconds)
-{
-    // Во время воспроизведения курсор хоста не трогаем, чтобы звук не перескакивал.
-    if (owner_.playbackActive)
-        return;
-
-    if (onRequestSeek)
-        onRequestSeek(projectSeconds);
-    else
-        owner_.setCursorTime(projectSeconds);
 }
 
 bool PianoRollAccessibilityController::navigateOutOfTuneNotes(int direction)
@@ -1641,7 +1616,6 @@ bool PianoRollAccessibilityController::navigateOutOfTuneNotes(int direction)
                 polyFocusOrderIndex_ = i;
                 layer.select(n.key, false);
                 ensureNoteVisibleInViewport(n.startSeconds, n.endSeconds, n.midi);
-                syncCursorToTimeIfStopped(n.startSeconds);
                 owner_.repaint();
                 if (autoPreviewOnNavigate_)
                 {
@@ -1679,11 +1653,9 @@ bool PianoRollAccessibilityController::navigateOutOfTuneNotes(int direction)
             vocalAnchorIndex_ = i;
             vocalFocusIndex_ = i;
             note->setSelected(true);
-            const double ootStartSec = framesToSeconds(note->getStartFrame());
-            ensureNoteVisibleInViewport(ootStartSec,
+            ensureNoteVisibleInViewport(framesToSeconds(note->getStartFrame()),
                                         framesToSeconds(note->getEndFrame()),
                                         midi);
-            syncCursorToTimeIfStopped(ootStartSec);
             owner_.updatePitchToolHandlesFromSelection();
             owner_.updatePreviewButtonBounds();
             if (owner_.onNoteSelected)
@@ -1756,7 +1728,6 @@ bool PianoRollAccessibilityController::navigatePolyphonicChordGroup(int directio
     polyFocusOrderIndex_ = targetIdx;
     layer.select(target.key, false);
     ensureNoteVisibleInViewport(target.startSeconds, target.endSeconds, target.midi);
-    syncCursorToTimeIfStopped(target.startSeconds);
     owner_.repaint();
 
     if (autoPreviewOnNavigate_ && !target.muted)

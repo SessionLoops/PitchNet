@@ -209,8 +209,6 @@ public:
       std::function<void(double)> callback) override {
     onRequestHostSeek = std::move(callback);
   }
-  void setOnQueryHostEditCursorSeconds(
-      std::function<std::optional<double>()> callback) override;
   void setOnRequestHostLoopRange(
       std::function<void(double, double, bool, bool)> callback) override {
     onRequestHostLoopRange = std::move(callback);

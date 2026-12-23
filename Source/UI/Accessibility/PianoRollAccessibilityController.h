@@ -70,7 +70,6 @@ public:
 
     // Host / MainComponent integration callbacks
     std::function<void(double projectSeconds)> onRequestSeek;
-    std::function<std::optional<double>()> onQueryHostEditCursorSeconds;
     std::function<void()> onRequestPitchMacroPopup;
     std::function<void(bool reverse)> onCycleLandmarkFocus;
 
@@ -118,7 +117,6 @@ private:
     bool splitOrMergeSelectedNotes(bool merge);
     bool splitSelectedNoteAtCursorOnly();
     double getEffectiveCursorProjectSeconds() const;
-    void syncCursorToTimeIfStopped(double projectSeconds);
     bool resetSelectedNotes(bool restoreAll);
     bool openRestoreContextMenu();
 

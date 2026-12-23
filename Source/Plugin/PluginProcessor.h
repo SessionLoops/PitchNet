@@ -8,7 +8,6 @@
 #include "../Undo/PitchUndoManager.h"
 #include "HostCompatibility.h"
 #include "NonAraCaptureController.h"
-#include "ReaperHostBridge.h"
 #include <atomic>
 #include <functional>
 #include <optional>
@@ -40,8 +39,7 @@ class PitchNetAudioModification;
  * - Formant Shift: formant preservation shift (-12 to +12 st)
  */
 class PitchNetAudioProcessor : public juce::AudioProcessor,
-                               private juce::AsyncUpdater,
-                               public juce::VST3ClientExtensions
+                               private juce::AsyncUpdater
 #if JucePlugin_Enable_ARA
     ,
                                public juce::AudioProcessorARAExtension
@@ -78,17 +76,6 @@ public:
     // Arming/disarming also publishes an AU TailTime property notification.
     return wrapperType == wrapperType_AudioUnit && isCaptureArmed()
                ? std::numeric_limits<double>::infinity() : 0.0;
-  }
-
-  // VST3ClientExtensions: получаем IHostApplication для чтения курсора REAPER
-  void setIHostApplication(Steinberg::FUnknown *host) override {
-    reaperHostBridge.setHostApplication(host);
-  }
-  std::optional<double> getHostEditCursorSeconds() const noexcept {
-    return reaperHostBridge.getEditCursorSeconds();
-  }
-  bool setHostEditCursorSeconds(double seconds) const noexcept {
-    return reaperHostBridge.setEditCursorSeconds(seconds);
   }
 
   int getNumPrograms() override { return 1; }
@@ -684,8 +671,6 @@ private:
 
   // Plugin state version for forward/backward compatibility
   static constexpr int PLUGIN_STATE_VERSION = 1;
-
-  ReaperHostBridge reaperHostBridge;
 
   JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(PitchNetAudioProcessor)
 };

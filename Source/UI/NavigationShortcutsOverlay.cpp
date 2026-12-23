@@ -277,14 +277,20 @@ void KeyShortcutsEditor::refreshKeys()
     return;
   for (auto &row : rows)
   {
+    const auto cmdName = row.name->getText();
     const auto keys = describeKeys(row.command);
     row.keys->setButtonText(keys);
     const auto note = emptyKeyNotes.find(row.command);
     const bool showNote = keys.isEmpty() && note != emptyKeyNotes.end();
     row.keys->emptyText = showNote ? note->second.first : juce::String();
+    // Скринридеру нужно знать имя команды прямо на кнопке назначения и очистки.
+    row.keys->setTitle(keys.isNotEmpty()
+                           ? (cmdName + ", " + keys)
+                           : (showNote ? (cmdName + ", " + note->second.first) : cmdName));
     row.keys->setTooltip(showNote ? note->second.second : juce::String());
     row.keys->repaint();
     row.clear->setTooltip(TR("shortcuts.clear_key"));
+    row.clear->setTitle(TR("shortcuts.clear_key") + ": " + cmdName);
   }
 }
 
@@ -1026,7 +1032,8 @@ NavigationShortcutsOverlay::NavigationShortcutsOverlay()
   setOpaque(false);
   setInterceptsMouseClicks(true, true);
   setTitle(TR("shortcuts.title"));
-  setWantsKeyboardFocus(true);
+  setFocusContainerType(juce::Component::FocusContainerType::focusContainer);
+  setWantsKeyboardFocus(false);
 
   addAndMakeVisible(panel);
 
@@ -1105,15 +1112,18 @@ bool NavigationShortcutsOverlay::keyStateChanged(bool /*isKeyDown*/)
   return true;
 }
 
+void NavigationShortcutsPanel::focusFirstControl()
+{
+  setBox.grabKeyboardFocus();
+}
+
 void NavigationShortcutsOverlay::focusFirstControl()
 {
-  if (auto traverser = panel.createFocusTraverser())
+  auto safeThis = juce::Component::SafePointer<NavigationShortcutsOverlay>(this);
+  juce::MessageManager::callAsync([safeThis]
   {
-    if (auto *first = traverser->getDefaultComponent(&panel))
-    {
-      first->grabKeyboardFocus();
-      return;
-    }
-  }
-  grabKeyboardFocus();
+    if (auto *overlay = safeThis.getComponent())
+      if (overlay->isShowing())
+        overlay->panel.focusFirstControl();
+  });
 }

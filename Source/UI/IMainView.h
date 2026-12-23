@@ -109,9 +109,6 @@ public:
   virtual void setOnRequestHostStop(std::function<void()> callback) = 0;
   virtual void setOnRequestHostSeek(
       std::function<void(double)> callback) = 0;
-  /** Возвращает текущую позицию курсора редактирования хоста (например, REAPER) в секундах. */
-  virtual void setOnQueryHostEditCursorSeconds(
-      std::function<std::optional<double>()>) {}
   virtual void setOnRequestHostLoopRange(
       std::function<void(double, double, bool, bool)> callback) = 0;
   virtual void setOnRecordArmChanged(std::function<void(bool)> callback) = 0;

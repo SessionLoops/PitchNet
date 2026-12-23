@@ -92,6 +92,7 @@ public:
 
   void paint(juce::Graphics &g) override;
   void resized() override;
+  void focusFirstControl();
 
   // The editor's command manager, whose keys the Keyboard tab edits.
   void setCommandManager(juce::ApplicationCommandManager *manager);
