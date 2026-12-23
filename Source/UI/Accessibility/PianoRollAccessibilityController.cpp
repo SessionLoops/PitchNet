@@ -895,7 +895,7 @@ bool PianoRollAccessibilityController::handleKeyPress(const juce::KeyPress& key)
         return openRestoreContextMenu();
     }
 
-    // Ctrl-based first/last note navigation (leave standard Ctrl+Z/Y/A/S/O/E/X/C/V untouched!)
+    // Ctrl-based navigation & editing (схема Melodyne/OpenTune, без конфликтов с курсором REAPER)
     if (ctrl && !alt)
     {
         if (keyCode == juce::KeyPress::homeKey)
@@ -908,19 +908,13 @@ bool PianoRollAccessibilityController::handleKeyPress(const juce::KeyPress& key)
             flushPendingCommit();
             return navigateFirstOrLast(true);
         }
-        return false;
-    }
-
-    // Alt+Arrows boundary/fine-pitch shortcuts
-    if (alt && !ctrl)
-    {
+        // Ctrl+Влево/Вправо = конец ноты, Ctrl+Shift+Влево/Вправо = начало ноты
         if (keyCode == juce::KeyPress::leftKey || keyCode == juce::KeyPress::rightKey)
         {
             flushPendingCommit();
             const int dir = keyCode == juce::KeyPress::rightKey ? 1 : -1;
-            // Alt+Left/Right = Note Start; Alt+Shift+Left/Right = Note End
-            const bool editStart = !shift;
-            const bool editEnd = shift;
+            const bool editStart = shift;
+            const bool editEnd = !shift;
             if (owner_.isPolyphonicActive())
             {
                 return adjustPolyphonicProperty(
@@ -928,10 +922,24 @@ bool PianoRollAccessibilityController::handleKeyPress(const juce::KeyPress& key)
             }
             return adjustVocalTiming(editStart, editEnd, dir, false, false);
         }
-
+        // Ctrl+Вверх/Вниз = шаг правки, Ctrl+Shift+Вверх/Вниз = мелкий шаг (1 цент / точно)
         if (keyCode == juce::KeyPress::upKey || keyCode == juce::KeyPress::downKey)
         {
             const int dir = keyCode == juce::KeyPress::upKey ? 1 : -1;
+            return adjustActiveProperty(dir, mods);
+        }
+        return false;
+    }
+
+    // Alt+Вверх/Вниз (без Ctrl): в режиме высоты — ±1 хроматический полутон мимо тональности;
+    // Alt+Shift+Влево/Вправо намеренно НЕ перехватываем — они двигают курсор REAPER по сетке!
+    if (alt && !ctrl)
+    {
+        if (keyCode == juce::KeyPress::upKey || keyCode == juce::KeyPress::downKey)
+        {
+            const int dir = keyCode == juce::KeyPress::upKey ? 1 : -1;
+            if (activeProperty_ == PropertyMode::Pitch && !shift)
+                return adjustPitchChromaticStep(dir);
             return adjustActiveProperty(dir, mods);
         }
 
@@ -964,8 +972,10 @@ bool PianoRollAccessibilityController::handleKeyPress(const juce::KeyPress& key)
 
     if (keyCode == juce::KeyPress::upKey || keyCode == juce::KeyPress::downKey)
     {
-        const int dir = keyCode == juce::KeyPress::upKey ? 1 : -1;
-        return adjustActiveProperty(dir, mods);
+        // Как в Melodyne и OpenTune: простые Вверх/Вниз не сбивают ноту случайно,
+        // а подсказывают модификатор для правки.
+        announce(TR("a11y.hint_edit_modifier"));
+        return true;
     }
 
     if (keyCode == juce::KeyPress::returnKey &&
@@ -1887,23 +1897,23 @@ void PianoRollAccessibilityController::setPropertyMode(PropertyMode mode, bool s
 bool PianoRollAccessibilityController::adjustActiveProperty(int direction,
                                                             const juce::ModifierKeys& mods)
 {
+    // В схеме Melodyne/OpenTune:
+    // Ctrl+Вверх/Вниз = обычный шаг, Ctrl+Shift = мелкий шаг (1 цент / точно),
+    // Alt+Shift+Вверх/Вниз = крупный шаг (октава / 10x).
     const bool shift = mods.isShiftDown();
     const bool alt = mods.isAltDown();
+    const bool ctrl = mods.isCommandDown() || mods.isCtrlDown();
+    const bool fine = ctrl && shift && !alt;
+    const bool coarse = alt && shift;
 
     if (breathNavigationMode_ && focusedBreathKey_ >= 0 && !owner_.isPolyphonicActive())
-        return adjustBreathGain(direction, shift, alt);
+        return adjustBreathGain(direction, coarse, fine);
 
     if (owner_.isPolyphonicActive())
     {
         PropertyMode effectiveMode = activeProperty_;
-        bool coarse = shift;
-        bool fine = alt;
-        if (effectiveMode == PropertyMode::Pitch && alt)
-        {
+        if (effectiveMode == PropertyMode::Pitch && fine)
             effectiveMode = PropertyMode::FinePitch;
-            coarse = shift; // Alt+Shift = 10 cents, Alt = 1 cent
-            fine = !shift;
-        }
         return adjustPolyphonicProperty(effectiveMode, direction, coarse, fine);
     }
 
@@ -1911,35 +1921,32 @@ bool PianoRollAccessibilityController::adjustActiveProperty(int direction,
     {
         case PropertyMode::Pitch:
         {
-            if (alt)
-            {
-                const float cents = shift ? 10.0f : 1.0f;
-                return adjustVocalPitchSemitones(static_cast<float>(direction) * (cents / 100.0f), true);
-            }
-            const int steps = shift ? 12 : 1;
+            if (fine)
+                return adjustVocalPitchSemitones(static_cast<float>(direction) * 0.01f, true);
+            const int steps = coarse ? 12 : 1;
             return adjustVocalPitchSemitones(static_cast<float>(direction * steps), false);
         }
 
         case PropertyMode::FinePitch:
         {
-            const float cents = alt ? 50.0f : (shift ? 10.0f : 1.0f);
+            const float cents = coarse ? 10.0f : 1.0f;
             return adjustVocalPitchSemitones(static_cast<float>(direction) * (cents / 100.0f), true);
         }
 
         case PropertyMode::NoteStart:
-            return adjustVocalTiming(true, false, direction, shift, alt);
+            return adjustVocalTiming(true, false, direction, coarse, fine);
 
         case PropertyMode::NoteEnd:
-            return adjustVocalTiming(false, true, direction, shift, alt);
+            return adjustVocalTiming(false, true, direction, coarse, fine);
 
         case PropertyMode::NoteDuration:
-            return adjustVocalTiming(false, true, direction, shift, alt);
+            return adjustVocalTiming(false, true, direction, coarse, fine);
 
         case PropertyMode::Amplitude:
-            return adjustVocalGainOrSibilant(false, direction, shift, alt);
+            return adjustVocalGainOrSibilant(false, direction, coarse, fine);
 
         case PropertyMode::SibilantBalance:
-            return adjustVocalGainOrSibilant(true, direction, shift, alt);
+            return adjustVocalGainOrSibilant(true, direction, coarse, fine);
 
         case PropertyMode::PitchDrift:
         case PropertyMode::Vibrato:
@@ -1948,7 +1955,7 @@ bool PianoRollAccessibilityController::adjustActiveProperty(int direction,
         case PropertyMode::TiltRight:
         case PropertyMode::SmoothLeft:
         case PropertyMode::SmoothRight:
-            return adjustVocalTransform(activeProperty_, direction, shift, alt);
+            return adjustVocalTransform(activeProperty_, direction, coarse, fine);
     }
     return false;
 }

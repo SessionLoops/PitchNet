@@ -109,9 +109,10 @@ static void testControllerNavigationCoalescingAndUndo()
   CHECK(!project.getNotes()[1].isSelected());
   CHECK(!project.getNotes()[2].isSelected());
 
-  // Coalesced pitch nudges: press Up twice -> single undo step on flush
-  CHECK(controller.handleKeyPress(juce::KeyPress(juce::KeyPress::upKey)));
-  CHECK(controller.handleKeyPress(juce::KeyPress(juce::KeyPress::upKey)));
+  // Coalesced pitch nudges: press Ctrl+Up twice -> single undo step on flush
+  const auto ctrlUp = juce::KeyPress(juce::KeyPress::upKey, juce::ModifierKeys::ctrlModifier, 0);
+  CHECK(controller.handleKeyPress(ctrlUp));
+  CHECK(controller.handleKeyPress(ctrlUp));
   CHECK(std::abs(project.getNotes()[0].getMidiNote() - 62.0f) < 1.0e-4f);
   CHECK(!history.canUndo()); // still coalescing before flush
   CHECK(pitchEditFinishedCount == 0);
@@ -125,9 +126,9 @@ static void testControllerNavigationCoalescingAndUndo()
   CHECK(std::abs(project.getNotes()[0].getMidiNote() - 60.0f) < 1.0e-4f);
   CHECK(!history.canUndo());
 
-  // Fine pitch toggle (CommandIDs::a11yToggleFinePitch) + Up moves by +0.01 semitones (1 cent)
+  // Fine pitch toggle (CommandIDs::a11yToggleFinePitch) + Ctrl+Up moves by +0.01 semitones (1 cent)
   CHECK(controller.executeCommand(CommandIDs::a11yToggleFinePitch));
-  CHECK(controller.handleKeyPress(juce::KeyPress(juce::KeyPress::upKey)));
+  CHECK(controller.handleKeyPress(ctrlUp));
   CHECK(std::abs(project.getNotes()[0].getMidiNote() - 60.01f) < 1.0e-4f);
   controller.flushPendingCommit();
   CHECK(history.canUndo());
@@ -143,7 +144,7 @@ static void testControllerNavigationCoalescingAndUndo()
   // Source-identity matching: even if startFrame changes before flush, flush still
   // resolves the note, pushes an undo step, and undo restores the original pitch.
   CHECK(controller.executeCommand(CommandIDs::a11yPropPitch));
-  CHECK(controller.handleKeyPress(juce::KeyPress(juce::KeyPress::upKey)));
+  CHECK(controller.handleKeyPress(ctrlUp));
   CHECK(std::abs(project.getNotes()[2].getMidiNote() - 68.0f) < 1.0e-4f);
   project.getNotes()[2].setStartFrame(47);
   controller.flushPendingCommit();
@@ -193,7 +194,8 @@ static void testMouseDownFlushAndPolySelectionGuard()
     CHECK(controller != nullptr);
 
     project.getNotes()[0].setSelected(true);
-    CHECK(controller->handleKeyPress(juce::KeyPress(juce::KeyPress::upKey)));
+    CHECK(controller->handleKeyPress(
+        juce::KeyPress(juce::KeyPress::upKey, juce::ModifierKeys::ctrlModifier, 0)));
     CHECK(std::abs(project.getNotes()[0].getMidiNote() - 61.0f) < 1.0e-4f);
     CHECK(!history.canUndo());
     CHECK(pitchEditFinishedCount == 0);
@@ -253,8 +255,9 @@ static void testMouseDownFlushAndPolySelectionGuard()
 
     // Guard check: if selection changes externally before flush, pending shift
     // must NOT be committed to the newly selected note.
+    const auto ctrlUp = juce::KeyPress(juce::KeyPress::upKey, juce::ModifierKeys::ctrlModifier, 0);
     layer.select(0, false);
-    CHECK(controller->handleKeyPress(juce::KeyPress(juce::KeyPress::upKey)));
+    CHECK(controller->handleKeyPress(ctrlUp));
     layer.select(1, false);
     roll.flushPendingAccessibilityCommit();
 
@@ -263,10 +266,10 @@ static void testMouseDownFlushAndPolySelectionGuard()
     CHECK(info0AfterGuard.has_value() && std::abs(info0AfterGuard->midi - 60.0f) < 0.05f);
     CHECK(info1AfterGuard.has_value() && std::abs(info1AfterGuard->midi - 67.0f) < 0.05f);
 
-    // Mouse-down flush check: pressing Up on note 0 then clicking elsewhere
+    // Mouse-down flush check: pressing Ctrl+Up on note 0 then clicking elsewhere
     // flushes the +1 semitone shift onto note 0 before the mouse click runs.
     layer.select(0, false);
-    CHECK(controller->handleKeyPress(juce::KeyPress(juce::KeyPress::upKey)));
+    CHECK(controller->handleKeyPress(ctrlUp));
     roll.mouseDown(makeMouseEvent(roll, {50.0f, 100.0f}));
 
     const auto info0AfterMouse = layer.getNoteInfo(0);

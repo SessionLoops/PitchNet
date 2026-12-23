@@ -6125,12 +6125,12 @@ void MainComponent::getCommandInfo(juce::CommandID commandID,
         break;
       case CommandIDs::a11yNextChordGroup:
         result.setInfo(TR("a11y.cmd.next_chord_group"), TR("a11y.cmd.next_chord_group"), a11yCat, 0);
-        result.addDefaultKeypress(juce::KeyPress::pageDownKey, primaryModifier);
+        result.addDefaultKeypress(']', juce::ModifierKeys::altModifier);
         result.setActive(a11yActive && project != nullptr && pianoRoll.isPolyphonicActive());
         break;
       case CommandIDs::a11yPrevChordGroup:
         result.setInfo(TR("a11y.cmd.prev_chord_group"), TR("a11y.cmd.prev_chord_group"), a11yCat, 0);
-        result.addDefaultKeypress(juce::KeyPress::pageUpKey, primaryModifier);
+        result.addDefaultKeypress('[', juce::ModifierKeys::altModifier);
         result.setActive(a11yActive && project != nullptr && pianoRoll.isPolyphonicActive());
         break;
       default:

@@ -394,5 +394,6 @@
   "a11y.enter_value_title": "Ввод значения",
   "a11y.enter_value_prompt": "Введите число для «{name}»:",
   "a11y.invalid_number": "Некорректное число",
-  "a11y.active": "активен"
+  "a11y.active": "активен",
+  "a11y.hint_edit_modifier": "Для правки используйте Ctrl+Вверх или Вниз, Ctrl+Shift для центов, Alt мимо тональности"
 }

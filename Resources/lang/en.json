@@ -521,5 +521,6 @@
   "a11y.enter_value_title": "Enter value",
   "a11y.enter_value_prompt": "Type a number for {name}:",
   "a11y.invalid_number": "Invalid number",
-  "a11y.active": "active"
+  "a11y.active": "active",
+  "a11y.hint_edit_modifier": "Use Ctrl+Up/Down to edit, Ctrl+Shift for cents, Alt to bypass scale"
 }
