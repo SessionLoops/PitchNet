@@ -98,20 +98,24 @@ std::unique_ptr<juce::AccessibilityHandler> TrackListPanel::createAccessibilityH
 
 bool TrackListPanel::keyPressed(const juce::KeyPress& key)
 {
-    if (tracks.empty())
+    if (tracks.empty() || key.getModifiers().isAnyModifierKeyDown())
         return false;
+
+    auto resolveFocusedIndex = [this]() -> int
+    {
+        if (focusedTrackIndex >= 0 && focusedTrackIndex < static_cast<int>(tracks.size()))
+            return focusedTrackIndex;
+        for (size_t i = 0; i < tracks.size(); ++i)
+            if (tracks[i].key == activeKey)
+                return static_cast<int>(i);
+        return 0;
+    };
 
     const int code = key.getKeyCode();
     if (code == juce::KeyPress::upKey || code == juce::KeyPress::downKey)
     {
         const int dir = (code == juce::KeyPress::downKey) ? 1 : -1;
-        int cur = focusedTrackIndex;
-        if (cur < 0 || cur >= static_cast<int>(tracks.size()))
-        {
-            cur = 0;
-            for (size_t i = 0; i < tracks.size(); ++i)
-                if (tracks[i].key == activeKey) { cur = static_cast<int>(i); break; }
-        }
+        const int cur = resolveFocusedIndex();
         const int next = juce::jlimit(0, static_cast<int>(tracks.size()) - 1, cur + dir);
         if (next == focusedTrackIndex)
             return true;
@@ -127,10 +131,11 @@ bool TrackListPanel::keyPressed(const juce::KeyPress& key)
         return true;
     }
 
-    if ((code == juce::KeyPress::returnKey || code == juce::KeyPress::spaceKey) &&
-        focusedTrackIndex >= 0 && focusedTrackIndex < static_cast<int>(tracks.size()))
+    if (code == juce::KeyPress::returnKey || code == juce::KeyPress::spaceKey)
     {
-        const auto& tr = tracks[static_cast<size_t>(focusedTrackIndex)];
+        const int idx = resolveFocusedIndex();
+        focusedTrackIndex = idx;
+        const auto& tr = tracks[static_cast<size_t>(idx)];
         if (tr.key != activeKey && onTrackSelected)
         {
             onTrackSelected(tr.key);
@@ -141,11 +146,20 @@ bool TrackListPanel::keyPressed(const juce::KeyPress& key)
 
     if (key.getTextCharacter() == 'p' || key.getTextCharacter() == 'P')
     {
-        if (focusedTrackIndex >= 0 && focusedTrackIndex < static_cast<int>(pinButtons.size()))
+        const int idx = resolveFocusedIndex();
+        focusedTrackIndex = idx;
+        if (idx >= 0 && idx < static_cast<int>(pinButtons.size()))
         {
-            auto& btn = pinButtons[static_cast<size_t>(focusedTrackIndex)];
+            auto& btn = pinButtons[static_cast<size_t>(idx)];
             if (btn->isEnabled())
+            {
                 btn->triggerClick();
+                const auto& tr = tracks[static_cast<size_t>(idx)];
+                const juce::String msg = tr.name + (btn->getToggleState()
+                                                        ? (", " + TR("tooltip.reference_track"))
+                                                        : "");
+                AccessibilityUI::ScreenReaderAnnouncer::announce(*this, msg);
+            }
             return true;
         }
     }

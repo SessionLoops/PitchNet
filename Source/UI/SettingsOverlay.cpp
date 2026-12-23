@@ -11,7 +11,8 @@ SettingsOverlay::SettingsOverlay(SettingsManager *settingsManager,
   setOpaque(false);
   setInterceptsMouseClicks(true, true);
   setTitle(TR("settings.title"));
-  setWantsKeyboardFocus(true);
+  setFocusContainerType(juce::Component::FocusContainerType::focusContainer);
+  setWantsKeyboardFocus(false);
 
   settingsComponent =
       std::make_unique<SettingsComponent>(settingsManager, audioDeviceManager);

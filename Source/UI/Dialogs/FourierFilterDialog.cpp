@@ -22,7 +22,8 @@ FourierFilterDialog::FourierFilterDialog(
   }
 
   setTitle(TR("fourier.title"));
-  setWantsKeyboardFocus(true);
+  setFocusContainerType(juce::Component::FocusContainerType::focusContainer);
+  setWantsKeyboardFocus(false);
 
   // Configure sliders
   lowpassSlider.setTitle(TR("fourier.lowpass"));
@@ -90,6 +91,11 @@ bool FourierFilterDialog::keyPressed(const juce::KeyPress& key)
     return true;
   }
   if (key.getKeyCode() == juce::KeyPress::tabKey)
+    return false;
+  const auto mods = key.getModifiers();
+  if (mods.isAltDown() && !mods.isCtrlDown() && !mods.isCommandDown() && !mods.isShiftDown() &&
+      (key.getKeyCode() == juce::KeyPress::F4Key ||
+       key.getKeyCode() == juce::KeyPress::tabKey))
     return false;
   return true;
 }

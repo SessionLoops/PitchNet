@@ -341,8 +341,8 @@ static void testEdgesChromaticOutOfTuneAndCursorSplit()
   pinned.notes.push_back({0.50, 0.70, 62.0f});
   pinned.notes.push_back({0.70, 0.90, 64.0f});
   previews->push_back(std::move(pinned));
-  pianoRoll.setTrackViewMode(true);
-  pianoRoll.setRegionPreviews(previews);
+  roll.setTrackViewMode(true);
+  roll.setRegionPreviews(previews);
   CHECK(controller->executeCommand(CommandIDs::a11yCompareReference));
 }
 

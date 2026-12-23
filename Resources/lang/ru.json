@@ -383,17 +383,12 @@
   "a11y.cmd.nudge_chromatic_down": "Сдвинуть высоту вниз на 1 полутон (мимо тональности)",
   "a11y.cmd.next_out_of_tune": "Следующая фальшивая нота",
   "a11y.cmd.prev_out_of_tune": "Предыдущая фальшивая нота",
-  "a11y.cmd.split_at_cursor": "Разрезать ноту по курсору",
   "a11y.cmd.next_chord_group": "Следующий аккорд (полифония)",
   "a11y.cmd.prev_chord_group": "Предыдущий аккорд (полифония)",
   "a11y.all_notes_in_tune": "Фальшивых нот больше нет",
-  "a11y.cursor_outside_note": "Курсор вне выбранной ноты",
   "a11y.split_at_cursor": "Разрезано по курсору, {pitch}",
   "a11y.split_at_pitch_jump": "Разрезано по скачку высоты, {pitch}",
   "a11y.chord_group": "аккорд, нот: {count}",
-  "a11y.enter_value_title": "Ввод значения",
-  "a11y.enter_value_prompt": "Введите число для «{name}»:",
-  "a11y.invalid_number": "Некорректное число",
   "a11y.active": "активен",
   "a11y.hint_edit_modifier": "Для правки используйте Ctrl+Вверх или Вниз, Ctrl+Shift для центов, Alt мимо тональности",
   "a11y.help_short": "Влево и Вправо выбирают ноты. Ctrl+Вверх и Вниз меняют свойство, Ctrl+Shift по центам, Alt мимо тональности. Запятая и Точка меняют свойство. H — справка.",
@@ -431,5 +426,6 @@
   "a11y.ref.interval_M6": "большая секста",
   "a11y.ref.interval_m7": "малая септима",
   "a11y.ref.interval_M7": "большая септима",
-  "a11y.ref.interval_octave": "октава"
+  "a11y.ref.interval_octave": "октава",
+  "a11y.ref.ms_short": "{sign}{ms} мс"
 }

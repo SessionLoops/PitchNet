@@ -22,7 +22,8 @@ public:
         onRefreshPreview(std::move(refreshPreview))
   {
     setTitle(TR("tooltip.quantize_macro"));
-    setWantsKeyboardFocus(true);
+    setFocusContainerType(juce::Component::FocusContainerType::focusContainer);
+    setWantsKeyboardFocus(false);
 
     pitchCenterLabel.setText(TR("quantize.pitch_center"), juce::dontSendNotification);
     pitchCenterLabel.setFont(AppFont::getFont(15.0f));
@@ -98,6 +99,11 @@ public:
       return true;
     }
     if (key.getKeyCode() == juce::KeyPress::tabKey)
+      return false;
+    const auto mods = key.getModifiers();
+    if (mods.isAltDown() && !mods.isCtrlDown() && !mods.isCommandDown() && !mods.isShiftDown() &&
+        (key.getKeyCode() == juce::KeyPress::F4Key ||
+         key.getKeyCode() == juce::KeyPress::tabKey))
       return false;
     return true;
   }

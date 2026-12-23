@@ -2791,7 +2791,9 @@ juce::String formatEdgeDeltaShort(int diffMs)
     constexpr int kSyncThresholdMs = 10;
     if (std::abs(diffMs) <= kSyncThresholdMs)
         return TR("a11y.ref.in_sync");
-    return (diffMs > 0 ? "+" : "-") + juce::String(std::abs(diffMs)) + " ms";
+    return TR("a11y.ref.ms_short")
+        .replace("{sign}", diffMs > 0 ? "+" : "-")
+        .replace("{ms}", juce::String(std::abs(diffMs)));
 }
 
 void collectReferenceTracks(const PianoRollComponent& owner,
@@ -2846,8 +2848,8 @@ void collectReferenceTracks(const PianoRollComponent& owner,
         RefTrackGroup midiGroup { TR("param.midi_ref"), {} };
         for (const auto& n : midiReferenceNotes)
         {
-            const double s = n.startSeconds + placement.origin;
-            const double e = n.endSeconds + placement.origin;
+            const double s = std::max(placement.start, n.startSeconds + placement.origin);
+            const double e = std::min(placement.end, n.endSeconds + placement.origin);
             if (e > s + 1.0e-4)
                 midiGroup.notes.push_back({s, e, static_cast<float>(n.midiPitch) + refOffset});
         }
@@ -3140,17 +3142,11 @@ bool PianoRollAccessibilityController::speakReferenceComparison() const
         return true;
     }
 
-    // Подсказываем пользователю, почему эталон не найден: выключен Track View или не выбран эталон.
-    if (!owner_.trackViewMode && owner_.regionPreviews != nullptr)
+    // В Clip View превью эталонных дорожек сбрасываются в nullptr — честно подсказываем включить Track View.
+    if (!owner_.trackViewMode)
     {
-        for (const auto& r : *owner_.regionPreviews)
-        {
-            if (r.pinned)
-            {
-                announce(TR("a11y.ref.need_track_view"));
-                return true;
-            }
-        }
+        announce(TR("a11y.ref.need_track_view"));
+        return true;
     }
     announce(TR("a11y.ref.none"));
     return true;

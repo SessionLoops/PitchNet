@@ -174,10 +174,12 @@ class ChoicePopup final : public juce::Component,
 public:
   ChoicePopup(juce::Component &parent, juce::String messageText,
               std::vector<std::pair<juce::String, int>> choices)
-      : owner(&parent), message(std::move(messageText))
+      : owner(&parent), message(std::move(messageText)),
+        preFocus(juce::Component::getCurrentlyFocusedComponent())
   {
     setTitle(TR("app.title"));
-    setWantsKeyboardFocus(true);
+    setFocusContainerType(juce::Component::FocusContainerType::focusContainer);
+    setWantsKeyboardFocus(false);
     for (const auto &[text, result] : choices)
     {
       auto button = std::make_unique<juce::TextButton>(text);
@@ -203,6 +205,9 @@ public:
 
   ~ChoicePopup() override
   {
+    if (auto *prev = preFocus.getComponent())
+      if (prev->isShowing() && prev->getWantsKeyboardFocus())
+        prev->grabKeyboardFocus();
     if (owner != nullptr)
       owner->removeComponentListener(this);
     for (auto &button : buttons)
@@ -243,10 +248,18 @@ public:
       exitModalState(0);
       return true;
     }
-    return false;
+    if (key.getKeyCode() == juce::KeyPress::tabKey)
+      return false;
+    const auto mods = key.getModifiers();
+    if (mods.isAltDown() && !mods.isCtrlDown() && !mods.isCommandDown() && !mods.isShiftDown() &&
+        (key.getKeyCode() == juce::KeyPress::F4Key ||
+         key.getKeyCode() == juce::KeyPress::tabKey))
+      return false;
+    return true;
   }
 
 private:
+  juce::Component::SafePointer<juce::Component> preFocus;
   static constexpr int padding = 24;
   static constexpr int lineHeight = 22;
   static constexpr int buttonHeight = 30;
@@ -2054,16 +2067,16 @@ void MainComponent::timerCallback()
 
 bool MainComponent::focusInitialAccessibilityTarget()
 {
-  if (!AccessibilityUI::ScreenReaderAnnouncer::isScreenReaderActive())
-    return false;
-
   if ((settingsOverlay != nullptr && settingsOverlay->isVisible()) ||
       (shortcutsOverlay != nullptr && shortcutsOverlay->isVisible()))
     return false;
 
-  // При открытии плагина со скринридером сразу ставим фокус на пиано-ролл,
-  // чтобы NVDA озвучил его и ноты были доступны с первого нажатия.
-  syncAccessibilityCommandRegistration();
+  // Регистрируем a11y-команды только при активном скринридере, но фокус на
+  // пиано-ролл ставим всегда — иначе без фокуса на корневом окне у зрячих
+  // пользователей перестанут работать хоткеи и IPlugView::onKeyDown.
+  if (AccessibilityUI::ScreenReaderAnnouncer::isScreenReaderActive())
+    syncAccessibilityCommandRegistration();
+
   if (pianoRoll.isShowing())
   {
     pianoRoll.grabKeyboardFocus();

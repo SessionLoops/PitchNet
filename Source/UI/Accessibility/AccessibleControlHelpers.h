@@ -134,7 +134,7 @@ inline bool handleAccessibleSliderKeyPress(juce::Slider& slider, const juce::Key
             applyValue(slider.getDoubleClickReturnValue());
             return true;
         }
-        if (code == juce::KeyPress::returnKey)
+        if (code == juce::KeyPress::returnKey && slider.isTextBoxEditable())
         {
             slider.showTextBox();
             return true;
