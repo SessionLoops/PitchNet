@@ -112,6 +112,9 @@ public:
 
   void reloadInferenceModels(bool async);
   bool isSelectedPitchDetectorLoaded() const;
+  // The selected detector, except FCPE without fcpe.onnx installed runs as
+  // SwiftF0: release installers since 0.7.4 neither ship nor keep the model.
+  PitchDetectorType getEffectivePitchDetector() const;
   bool isInferenceBusy() const;
   bool isLoading() const { return isLoadingAudio.load(); }
 

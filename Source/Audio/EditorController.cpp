@@ -554,14 +554,23 @@ bool EditorController::isInferenceBusy() const
   return false;
 }
 
+PitchDetectorType EditorController::getEffectivePitchDetector() const
+{
+  if (pitchDetectorType == PitchDetectorType::FCPE &&
+      !fcpeModelPath.existsAsFile())
+    return PitchDetectorType::SwiftF0;
+  return pitchDetectorType;
+}
+
 bool EditorController::isSelectedPitchDetectorLoaded() const
 {
+  const auto detector = getEffectivePitchDetector();
   const std::lock_guard<std::mutex> lock(modelPtrMutex);
-  if (pitchDetectorType == PitchDetectorType::FCPE)
+  if (detector == PitchDetectorType::FCPE)
     return fcpePitchDetector && fcpePitchDetector->isLoaded();
-  if (pitchDetectorType == PitchDetectorType::RMVPE)
+  if (detector == PitchDetectorType::RMVPE)
     return rmvpePitchDetector && rmvpePitchDetector->isLoaded();
-  if (pitchDetectorType == PitchDetectorType::SwiftF0)
+  if (detector == PitchDetectorType::SwiftF0)
     return swiftF0PitchDetector && swiftF0PitchDetector->isLoaded();
   return false;
 }
@@ -1457,7 +1466,14 @@ void EditorController::analyzeAudioImpl(
     swiftF0Model = swiftF0PitchDetector;
   }
 
-  if (pitchDetectorType == PitchDetectorType::RMVPE)
+  // FCPE without its model (not installed since 0.7.4) runs as SwiftF0
+  // instead of stopping the analysis with a missing-model error.
+  const PitchDetectorType detector = getEffectivePitchDetector();
+  if (detector != pitchDetectorType)
+    LOG("fcpe.onnx not found at " + fcpeModelPath.getFullPathName() +
+        "; using SwiftF0");
+
+  if (detector == PitchDetectorType::RMVPE)
   {
     if (!rmvpeModelPath.existsAsFile())
     {
@@ -1470,7 +1486,7 @@ void EditorController::analyzeAudioImpl(
       return;
     }
   }
-  else if (pitchDetectorType == PitchDetectorType::FCPE)
+  else if (detector == PitchDetectorType::FCPE)
   {
     if (!fcpeModelPath.existsAsFile())
     {
@@ -1493,7 +1509,7 @@ void EditorController::analyzeAudioImpl(
       return;
     }
   }
-  else if (pitchDetectorType == PitchDetectorType::SwiftF0)
+  else if (detector == PitchDetectorType::SwiftF0)
   {
     if (!swiftF0ModelPath.existsAsFile())
     {
@@ -1509,7 +1525,7 @@ void EditorController::analyzeAudioImpl(
 
   LOG("========== PITCH DETECTOR SELECTION ==========");
   LOG("Selected detector: " +
-      juce::String(pitchDetectorTypeToString(pitchDetectorType)));
+      juce::String(pitchDetectorTypeToString(detector)));
   LOG("RMVPE loaded: " +
       juce::String(
           rmvpeModel && rmvpeModel->isLoaded() ? "YES" : "NO"));
@@ -1519,7 +1535,7 @@ void EditorController::analyzeAudioImpl(
 
   std::vector<float> extractedF0;
   juce::String pitchInferenceError;
-  if (pitchDetectorType == PitchDetectorType::RMVPE)
+  if (detector == PitchDetectorType::RMVPE)
   {
     const auto modelLock =
         lockModel(models, rmvpeModel, &SharedInferenceModels::rmvpe,
@@ -1530,7 +1546,7 @@ void EditorController::analyzeAudioImpl(
                                         audioData.sampleRate);
     pitchInferenceError = rmvpeModel->getLastError();
   }
-  else if (pitchDetectorType == PitchDetectorType::FCPE)
+  else if (detector == PitchDetectorType::FCPE)
   {
     const auto modelLock =
         lockModel(models, fcpeModel, &SharedInferenceModels::fcpe,
@@ -1541,7 +1557,7 @@ void EditorController::analyzeAudioImpl(
         fcpeModel->extractF0(samples, numSamples, audioData.sampleRate);
     pitchInferenceError = fcpeModel->getLastError();
   }
-  else if (pitchDetectorType == PitchDetectorType::SwiftF0)
+  else if (detector == PitchDetectorType::SwiftF0)
   {
     const auto modelLock =
         lockModel(models, swiftF0Model, &SharedInferenceModels::swiftF0,
@@ -1569,18 +1585,18 @@ void EditorController::analyzeAudioImpl(
   // so systems without a usable GPU do not fail with a misleading model-file
   // error. Keep the successful CPU detector for subsequent analyses.
   if (extractedF0.empty() &&
-      pitchDetectorType != PitchDetectorType::SwiftF0 &&
+      detector != PitchDetectorType::SwiftF0 &&
       getProviderFromDevice(device) == GPUProvider::DirectML)
   {
     const auto detectorName =
-        juce::String(pitchDetectorTypeToString(pitchDetectorType));
+        juce::String(pitchDetectorTypeToString(detector));
     LOG(detectorName + " DirectML inference failed: " +
         (pitchInferenceError.isNotEmpty() ? pitchInferenceError
                                            : "unknown error") +
         "; retrying with CPU");
 
     juce::String cpuRetryError;
-    if (pitchDetectorType == PitchDetectorType::RMVPE)
+    if (detector == PitchDetectorType::RMVPE)
     {
       auto cpuDetector = std::make_unique<RMVPEPitchDetector>();
       if (cpuDetector->loadModel(rmvpeModelPath, GPUProvider::CPU, 0))
@@ -1601,7 +1617,7 @@ void EditorController::analyzeAudioImpl(
         cpuRetryError = cpuDetector->getLastError();
       }
     }
-    else if (pitchDetectorType == PitchDetectorType::FCPE)
+    else if (detector == PitchDetectorType::FCPE)
     {
       auto cpuDetector = std::make_unique<FCPEPitchDetector>();
       if (cpuDetector->loadModel(fcpeModelPath, melFilterbankPath,
@@ -1696,7 +1712,7 @@ void EditorController::analyzeAudioImpl(
 
     // FCPE/RMVPE: 160-sample hop at 16 kHz (10 ms); SwiftF0: 256 (16 ms).
     const double neuralFrameTime =
-        pitchDetectorType == PitchDetectorType::SwiftF0
+        detector == PitchDetectorType::SwiftF0
             ? SwiftF0PitchDetector::FRAME_TIME
             : 160.0 / 16000.0;
 
