@@ -1207,7 +1207,8 @@ void ParameterPanel::showMidiReferenceTrackMenu()
             {
                 if (result == 0 && AccessibilityUI::ScreenReaderAnnouncer::isScreenReaderActive())
                     AccessibilityUI::ScreenReaderAnnouncer::announce(
-                        safeThis->midiReferenceTrackButton, TR("dialog.cancel"));
+                        safeThis->midiReferenceTrackButton,
+                        TR("dialog.cancel") + ", " + safeThis->midiReferenceTrackButton.getTitle());
                 return;
             }
 
@@ -1287,7 +1288,8 @@ void ParameterPanel::showLanguageMenu()
             {
                 if (AccessibilityUI::ScreenReaderAnnouncer::isScreenReaderActive())
                     AccessibilityUI::ScreenReaderAnnouncer::announce(
-                        safeThis->languageSelectorButton, TR("dialog.cancel"));
+                        safeThis->languageSelectorButton,
+                        TR("dialog.cancel") + ", " + safeThis->languageSelectorButton.getTitle());
                 return;
             }
 
@@ -1324,6 +1326,9 @@ void ParameterPanel::applyLanguageSelection(const juce::String& languageCode)
         Localization::detectSystemLanguage();
     else
         Localization::getInstance().setLanguage(languageCode);
+
+    // Обновляем подпись кнопки синхронно, чтобы озвучка сразу после выбора говорила новый язык.
+    refreshLanguageButtonText();
 
     // Localization broadcasts the change, so this panel and every other
     // listening component re-read their strings. The owner only persists it.
@@ -1589,7 +1594,8 @@ void ParameterPanel::showAnalysisModeMenu()
             {
                 if (AccessibilityUI::ScreenReaderAnnouncer::isScreenReaderActive())
                     AccessibilityUI::ScreenReaderAnnouncer::announce(
-                        safeThis->analysisModeButton, TR("dialog.cancel"));
+                        safeThis->analysisModeButton,
+                        TR("dialog.cancel") + ", " + safeThis->analysisModeButton.getTitle());
                 return;
             }
             auto next = safeThis->project->getAnalysisMode();
@@ -1730,7 +1736,8 @@ void ParameterPanel::showRenderDeviceMenu()
             {
                 if (AccessibilityUI::ScreenReaderAnnouncer::isScreenReaderActive())
                     AccessibilityUI::ScreenReaderAnnouncer::announce(
-                        safeThis->renderDeviceButton, TR("dialog.cancel"));
+                        safeThis->renderDeviceButton,
+                        TR("dialog.cancel") + ", " + safeThis->renderDeviceButton.getTitle());
                 return;
             }
             if (result < kRenderDeviceMenuBaseId)
@@ -1954,7 +1961,8 @@ void ParameterPanel::showDragSnapModeMenu()
             {
                 if (AccessibilityUI::ScreenReaderAnnouncer::isScreenReaderActive())
                     AccessibilityUI::ScreenReaderAnnouncer::announce(
-                        safeThis->dragSnapModeButton, TR("dialog.cancel"));
+                        safeThis->dragSnapModeButton,
+                        TR("dialog.cancel") + ", " + safeThis->dragSnapModeButton.getTitle());
                 return;
             }
             if (result == 7301)
@@ -2007,7 +2015,8 @@ void ParameterPanel::showDoubleClickSnapModeMenu()
             {
                 if (AccessibilityUI::ScreenReaderAnnouncer::isScreenReaderActive())
                     AccessibilityUI::ScreenReaderAnnouncer::announce(
-                        safeThis->doubleClickSnapBox, TR("dialog.cancel"));
+                        safeThis->doubleClickSnapBox,
+                        TR("dialog.cancel") + ", " + safeThis->doubleClickSnapBox.getTitle());
                 return;
             }
             if (safeThis->project != openedProject ||
@@ -2067,7 +2076,8 @@ void ParameterPanel::showTimelineBeatMenu()
                            {
                                if (AccessibilityUI::ScreenReaderAnnouncer::isScreenReaderActive())
                                    AccessibilityUI::ScreenReaderAnnouncer::announce(
-                                       safeThis->timelineBeatButton, TR("dialog.cancel"));
+                                       safeThis->timelineBeatButton,
+                                       TR("dialog.cancel") + ", " + safeThis->timelineBeatButton.getTitle());
                                return;
                            }
 
@@ -2121,7 +2131,8 @@ void ParameterPanel::showTimelineGridMenu()
                            {
                                if (AccessibilityUI::ScreenReaderAnnouncer::isScreenReaderActive())
                                    AccessibilityUI::ScreenReaderAnnouncer::announce(
-                                       safeThis->timelineGridButton, TR("dialog.cancel"));
+                                       safeThis->timelineGridButton,
+                                       TR("dialog.cancel") + ", " + safeThis->timelineGridButton.getTitle());
                                return;
                            }
 
