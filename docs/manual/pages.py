@@ -937,7 +937,7 @@ When it is off, <kbd>Space</kbd> pauses where playback is.</p>
 <h2 id="keyboard">Keyboard</h2>
 <p>Every command with a key is listed by category, with its key.</p>
 <ul>
-<li>To change a key, click it (it shows <i>Press a key&hellip; (click to cancel)</i>) and press the new key. If another command had that key, it moves over,
+<li>To change a key, click it or press <kbd>Enter</kbd> (it shows <i>Press a key&hellip; (click to cancel)</i>) and press the new key, or press <kbd>Esc</kbd> to cancel. If another command had that key, it moves over,
 and the popup says which command now has no key.</li>
 <li>Click <b>&times;</b> beside a command to remove its key.</li>
 <li>In the plug-in on macOS and Windows, <b>Play/Pause</b> shows <i>Space (handled by your DAW)</i>: <kbd>Space</kbd> plays and stops the DAW itself.
@@ -997,18 +997,20 @@ page("shortcuts", "Keyboard Shortcuts", """
 <h2 id="accessibility">Accessibility (Screen Reader)</h2>
 <p>These piano-roll shortcuts are active only when a screen reader (NVDA, JAWS, Narrator or VoiceOver) is running.
 While active, <kbd>,</kbd> and <kbd>.</kbd> (or <kbd>Option</kbd>+<kbd>1</kbd>&ndash;<kbd>0</kbd>) choose which property
-<kbd>Up</kbd> and <kbd>Down</kbd> edit, and every change is spoken aloud. The commands below that have a name in
+<kbd>Cmd</kbd>+<kbd>Up</kbd> and <kbd>Cmd</kbd>+<kbd>Down</kbd> edit, and every change is spoken aloud. The commands below that have a name in
 <a href="preferences.html#keyboard">Preferences</a> are listed there under <b>Accessibility</b> while a screen reader is running, and their keys can be changed.</p>
 <table><tr><th>Shortcut</th><th>Command</th></tr>
 <tr><td><kbd>F6</kbd> / <kbd>Shift</kbd>+<kbd>F6</kbd></td><td>Cycle focus between Toolbar, Piano Roll, Parameters Panel and Tracks Panel</td></tr>
 <tr><td><kbd>Shift</kbd>+<kbd>Cmd</kbd>+<kbd>P</kbd></td><td>Show or hide the Parameters panel</td></tr>
 <tr><td><kbd>Left</kbd> / <kbd>Right</kbd></td><td>Select previous / next note (hold <kbd>Shift</kbd> to extend selection)</td></tr>
 <tr><td><kbd>Cmd</kbd>+<kbd>Home</kbd> / <kbd>Cmd</kbd>+<kbd>End</kbd></td><td>Jump to first / last note</td></tr>
-<tr><td><kbd>Up</kbd> / <kbd>Down</kbd></td><td>Adjust the active property (<kbd>Shift</kbd> for coarse step, <kbd>Option</kbd> for fine step)</td></tr>
+<tr><td><kbd>N</kbd> / <kbd>Shift</kbd>+<kbd>N</kbd></td><td>Jump to next / previous out-of-tune note</td></tr>
+<tr><td><kbd>Option</kbd>+<kbd>[</kbd> / <kbd>Option</kbd>+<kbd>]</kbd></td><td>Jump to previous / next chord group (polyphonic takes)</td></tr>
+<tr><td><kbd>Cmd</kbd>+<kbd>Up</kbd> / <kbd>Down</kbd></td><td>Adjust the active property (<kbd>Shift</kbd>+<kbd>Cmd</kbd> for fine step, <kbd>Option</kbd>+<kbd>Cmd</kbd> for chromatic step bypassing scale snap, <kbd>Option</kbd>+<kbd>Shift</kbd> for coarse step)</td></tr>
 <tr><td><kbd>,</kbd> / <kbd>.</kbd></td><td>Cycle active editing property (Pitch, Fine Pitch, Note Start/End/Duration, Pitch Drift, Vibrato, Formant, Amplitude, Sibilant Balance, Tilt, Smooth)</td></tr>
 <tr><td><kbd>F</kbd></td><td>Toggle between Pitch and Fine Pitch mode</td></tr>
 <tr><td><kbd>Option</kbd>+<kbd>1</kbd>&ndash;<kbd>9</kbd>, <kbd>Option</kbd>+<kbd>0</kbd></td><td>Select editing property directly</td></tr>
-<tr><td><kbd>Option</kbd>+<kbd>Left</kbd> / <kbd>Right</kbd></td><td>Nudge Note Start (<kbd>Option</kbd>+<kbd>Shift</kbd>+<kbd>Left</kbd>/<kbd>Right</kbd> for Note End)</td></tr>
+<tr><td><kbd>Cmd</kbd>+<kbd>Left</kbd> / <kbd>Right</kbd></td><td>Nudge Note End (<kbd>Shift</kbd>+<kbd>Cmd</kbd>+<kbd>Left</kbd>/<kbd>Right</kbd> for Note Start)</td></tr>
 <tr><td><kbd>Q</kbd> / <kbd>Shift</kbd>+<kbd>Q</kbd></td><td>Snap selected notes to pitch centre / open Correct Pitch Macro</td></tr>
 <tr><td><kbd>K</kbd> / <kbd>Shift</kbd>+<kbd>K</kbd></td><td>Split selected note at playhead / merge selected notes</td></tr>
 <tr><td><kbd>R</kbd> / <kbd>Shift</kbd>+<kbd>R</kbd></td><td>Restore pitch edits / restore all edits on selected notes</td></tr>
@@ -1019,9 +1021,10 @@ While active, <kbd>,</kbd> and <kbd>.</kbd> (or <kbd>Option</kbd>+<kbd>1</kbd>&n
 <tr><td><kbd>G</kbd> / <kbd>Shift</kbd>+<kbd>G</kbd></td><td>Move playhead to selected note / select note at playhead</td></tr>
 <tr><td><kbd>[</kbd> / <kbd>]</kbd></td><td>Step playhead backward / forward (hold <kbd>Shift</kbd> for full bar)</td></tr>
 <tr><td><kbd>B</kbd> / <kbd>C</kbd></td><td>Toggle Breath note navigation / Chord Track navigation</td></tr>
-<tr><td><kbd>S</kbd> / <kbd>I</kbd> / <kbd>T</kbd></td><td>Speak pitch and cents / full note inspector / timeline and transport status</td></tr>
+<tr><td><kbd>S</kbd> / <kbd>I</kbd> / <kbd>Shift</kbd>+<kbd>I</kbd> / <kbd>T</kbd></td><td>Speak pitch and cents / full note inspector / reference track comparison (in Track view) / timeline and transport status</td></tr>
 <tr><td><kbd>H</kbd></td><td>Speak keyboard shortcut help</td></tr>
 </table>
+<p>In the <b>Tracks</b> panel, use <kbd>Up</kbd> and <kbd>Down</kbd> to move through tracks, <kbd>Enter</kbd> or <kbd>Space</kbd> to switch the active track, and <kbd>P</kbd> to pin or unpin a track as a reference.</p>
 <p>For mouse actions with modifier keys, see <a href="mouse.html">Mouse and trackpad</a>.</p>
 """)
 
