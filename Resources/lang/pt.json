@@ -15,7 +15,6 @@
   "dialog.dont_save": "Descartar",
   "dialog.save_failed": "Falha ao salvar",
   "dialog.project_save_failed": "Não foi possível salvar o projeto. Tente outro local.",
-
   "pitch_drawing.apply_prompt": "Aplicar a nova curva de afinação?",
   "canvas.pitch_drawing": "Desenho",
   "canvas.select": "Selecionar",
@@ -379,5 +378,21 @@
   "update.download_now": "Baixar agora",
   "update.message": "Uma nova versão do PitchNet está disponível. Deseja baixá-la?",
   "update.skip_version": "Pular esta versão",
-  "update.title": "Atualização disponível"
+  "update.title": "Atualização disponível",
+  "a11y.cmd.nudge_chromatic_up": "Nudge Pitch Up 1 Semitone (Bypass Scale)",
+  "a11y.cmd.nudge_chromatic_down": "Nudge Pitch Down 1 Semitone (Bypass Scale)",
+  "a11y.cmd.next_out_of_tune": "Next Out-of-Tune Note",
+  "a11y.cmd.prev_out_of_tune": "Previous Out-of-Tune Note",
+  "a11y.cmd.split_at_cursor": "Split Note at Edit Cursor",
+  "a11y.cmd.next_chord_group": "Next Polyphonic Chord",
+  "a11y.cmd.prev_chord_group": "Previous Polyphonic Chord",
+  "a11y.all_notes_in_tune": "No more out-of-tune notes",
+  "a11y.cursor_outside_note": "Cursor is outside the selected note",
+  "a11y.split_at_cursor": "Split at cursor, {pitch}",
+  "a11y.split_at_pitch_jump": "Split at pitch jump, {pitch}",
+  "a11y.chord_group": "chord, {count} notes",
+  "a11y.enter_value_title": "Enter value",
+  "a11y.enter_value_prompt": "Type a number for {name}:",
+  "a11y.invalid_number": "Invalid number",
+  "a11y.active": "active"
 }

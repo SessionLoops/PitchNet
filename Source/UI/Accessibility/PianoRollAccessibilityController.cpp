@@ -24,28 +24,6 @@ namespace AccessibilityUI
 
 namespace
 {
-class PianoRollValueInterface final : public juce::AccessibilityTextValueInterface
-{
-public:
-    explicit PianoRollValueInterface(const PianoRollAccessibilityController& controller)
-        : controller_(controller) {}
-
-    bool isReadOnly() const override { return true; }
-
-    juce::String getCurrentValueAsString() const override
-    {
-        const auto last = ScreenReaderAnnouncer::getLastAnnouncement();
-        if (last.isNotEmpty())
-            return last;
-        return controller_.getFocusSummaryString();
-    }
-
-    void setValueAsString(const juce::String&) override {}
-
-private:
-    const PianoRollAccessibilityController& controller_;
-};
-
 class PianoRollAccessibilityHandler final : public juce::AccessibilityHandler
 {
 public:
@@ -53,16 +31,19 @@ public:
                                   PianoRollAccessibilityController& controller)
         : juce::AccessibilityHandler(
               component,
-              juce::AccessibilityRole::group,
-              makeActions(component),
-              juce::AccessibilityHandler::Interfaces{
-                  std::make_unique<PianoRollValueInterface>(controller)
-              })
+              juce::AccessibilityRole::list,
+              makeActions(component)),
+          controller_(controller)
     {
     }
 
     juce::String getTitle() const override
     {
+        // Живое состояние пиано-ролла прямо в заголовке: скринридер сразу читает
+        // актуальную ноту и свойство при входе фокуса и по NVDA+Tab, без «только для чтения».
+        const auto summary = controller_.getFocusSummaryString();
+        if (summary.isNotEmpty())
+            return TR("titlebar.pitch_editor") + ", " + summary;
         return TR("titlebar.pitch_editor");
     }
 
@@ -81,6 +62,8 @@ private:
         });
         return actions;
     }
+
+    const PianoRollAccessibilityController& controller_;
 };
 
 std::vector<breathnotes::Placement> collectDrawnBreathNotes(const Project& project)
@@ -863,6 +846,32 @@ bool PianoRollAccessibilityController::executeCommand(juce::CommandID commandID)
         case CommandIDs::a11yPropAmplitude:       setPropertyMode(PropertyMode::Amplitude); return true;
         case CommandIDs::a11yPropSibilantBalance: setPropertyMode(PropertyMode::SibilantBalance); return true;
 
+        case CommandIDs::a11yNudgePitchUpChromatic:
+            return adjustPitchChromaticStep(1);
+
+        case CommandIDs::a11yNudgePitchDownChromatic:
+            return adjustPitchChromaticStep(-1);
+
+        case CommandIDs::a11yNextOutOfTuneNote:
+            flushPendingCommit();
+            return navigateOutOfTuneNotes(1);
+
+        case CommandIDs::a11yPrevOutOfTuneNote:
+            flushPendingCommit();
+            return navigateOutOfTuneNotes(-1);
+
+        case CommandIDs::a11ySplitAtCursor:
+            flushPendingCommit();
+            return splitSelectedNoteAtCursorOnly();
+
+        case CommandIDs::a11yNextChordGroup:
+            flushPendingCommit();
+            return navigatePolyphonicChordGroup(1);
+
+        case CommandIDs::a11yPrevChordGroup:
+            flushPendingCommit();
+            return navigatePolyphonicChordGroup(-1);
+
         default:
             return false;
     }
@@ -927,6 +936,18 @@ bool PianoRollAccessibilityController::handleKeyPress(const juce::KeyPress& key)
         }
 
         return false;
+    }
+
+    // Home / End без модификаторов для быстрого перехода к первой/последней ноте
+    if (!shift && keyCode == juce::KeyPress::homeKey)
+    {
+        flushPendingCommit();
+        return navigateFirstOrLast(false);
+    }
+    if (!shift && keyCode == juce::KeyPress::endKey)
+    {
+        flushPendingCommit();
+        return navigateFirstOrLast(true);
     }
 
     // Unmodified or Shift-only navigation & continuous keys inside the Piano Roll:
@@ -1075,6 +1096,9 @@ bool PianoRollAccessibilityController::navigateNotes(int direction, bool extendS
         else
         {
             nextIdx = juce::jlimit(0, static_cast<int>(ordered.size()) - 1, curIdx + direction);
+            // На краях списка — тишина, не повторяем выделение и превью той же ноты.
+            if (nextIdx == curIdx)
+                return true;
         }
 
         if (!extendSelection || polyAnchorOrderIndex_ < 0 ||
@@ -1094,6 +1118,10 @@ bool PianoRollAccessibilityController::navigateNotes(int direction, bool extendS
                 layer.select(ordered[static_cast<size_t>(i)].key, true);
         }
 
+        const double prevStartSec = (curIdx >= 0 && curIdx < static_cast<int>(ordered.size()))
+                                        ? ordered[static_cast<size_t>(curIdx)].startSeconds
+                                        : -1.0e9;
+
         const auto& target = ordered[static_cast<size_t>(nextIdx)];
         ensureNoteVisibleInViewport(target.startSeconds, target.endSeconds, target.midi);
         owner_.repaint();
@@ -1108,6 +1136,19 @@ bool PianoRollAccessibilityController::navigateNotes(int direction, bool extendS
         juce::String msg = MusicalSpeechFormatter::formatPitchAndCents(target.midi, refHz);
         if (target.muted)
             msg += ", " + TR("a11y.muted");
+        // В полифонии сообщаем о входе в новый аккорд (кластер нот в пределах 30 мс),
+        // чтобы на слух отличать смену аккорда от перехода к соседней ноте того же аккорда.
+        if (std::abs(target.startSeconds - prevStartSec) > 0.03)
+        {
+            int clusterCount = 0;
+            for (const auto& entry : ordered)
+            {
+                if (std::abs(entry.startSeconds - target.startSeconds) <= 0.03)
+                    ++clusterCount;
+            }
+            if (clusterCount > 1)
+                msg += ", " + TR("a11y.chord_group").replace("{count}", juce::String(clusterCount));
+        }
         if (extendSelection && layer.getSelection().size() > 1)
             msg = TR("a11y.notes_prefix")
                       .replace("{count}", juce::String(layer.getSelection().size()))
@@ -1159,6 +1200,9 @@ bool PianoRollAccessibilityController::navigateNotes(int direction, bool extendS
     else
     {
         nextIdx = juce::jlimit(0, static_cast<int>(ordered.size()) - 1, curIdx + direction);
+        // На краях списка — тишина, не повторяем выделение и превью той же ноты.
+        if (nextIdx == curIdx)
+            return true;
     }
 
     proj->deselectAllNotes();
@@ -1308,7 +1352,11 @@ bool PianoRollAccessibilityController::navigateBreaths(int direction)
     if (curIdx < 0)
         nextIdx = direction >= 0 ? 0 : static_cast<int>(breaths.size()) - 1;
     else
+    {
         nextIdx = juce::jlimit(0, static_cast<int>(breaths.size()) - 1, curIdx + direction);
+        if (nextIdx == curIdx)
+            return true;
+    }
 
     const auto& breath = breaths[static_cast<size_t>(nextIdx)];
     focusedBreathKey_ = breath.key();
@@ -1345,7 +1393,11 @@ bool PianoRollAccessibilityController::navigateChords(int direction)
     if (focusedChordIndex_ < 0 || focusedChordIndex_ >= static_cast<int>(spans.size()))
         nextIdx = direction >= 0 ? 0 : static_cast<int>(spans.size()) - 1;
     else
+    {
         nextIdx = juce::jlimit(0, static_cast<int>(spans.size()) - 1, focusedChordIndex_ + direction);
+        if (nextIdx == focusedChordIndex_)
+            return true;
+    }
 
     focusedChordIndex_ = nextIdx;
     const auto& span = spans[static_cast<size_t>(nextIdx)];
@@ -1510,13 +1562,199 @@ bool PianoRollAccessibilityController::movePlayheadToSelectedNote()
     return true;
 }
 
+double PianoRollAccessibilityController::getEffectiveCursorProjectSeconds() const
+{
+    // В остановленном REAPER читаем курсор редактирования напрямую через VST3-мост,
+    // иначе используем внутренний курсор пиано-ролла.
+    if (onQueryHostEditCursorSeconds)
+    {
+        if (const auto hostSec = onQueryHostEditCursorSeconds())
+            return owner_.timelineToProject(*hostSec);
+    }
+    return owner_.getCursorTime();
+}
+
+bool PianoRollAccessibilityController::navigateOutOfTuneNotes(int direction)
+{
+    auto* proj = owner_.getProject();
+    if (proj == nullptr)
+    {
+        announce(TR("a11y.no_audio"));
+        return true;
+    }
+
+    constexpr float kOutOfTuneThresholdSemitones = 0.15f; // > 15 центов от целевой ступени
+    const int refHz = proj->getPitchReferenceHz();
+    const int step = direction >= 0 ? 1 : -1;
+
+    if (owner_.isPolyphonicActive())
+    {
+        auto& layer = owner_.getPolyphonicLayer();
+        const auto ordered = layer.getOrderedNotesForNavigation();
+        if (ordered.empty())
+        {
+            announce(TR("a11y.no_notes"));
+            return true;
+        }
+
+        const int curIdx = (polyFocusOrderIndex_ >= 0 && polyFocusOrderIndex_ < static_cast<int>(ordered.size()))
+                               ? polyFocusOrderIndex_
+                               : (step > 0 ? -1 : static_cast<int>(ordered.size()));
+
+        for (int i = curIdx + step; i >= 0 && i < static_cast<int>(ordered.size()); i += step)
+        {
+            const auto& n = ordered[static_cast<size_t>(i)];
+            if (n.muted)
+                continue;
+            const float target = owner_.getDoubleClickSnapTarget(n.midi, n.startSeconds, n.endSeconds);
+            if (std::abs(n.midi - target) > kOutOfTuneThresholdSemitones)
+            {
+                polyAnchorOrderIndex_ = i;
+                polyFocusOrderIndex_ = i;
+                layer.select(n.key, false);
+                ensureNoteVisibleInViewport(n.startSeconds, n.endSeconds, n.midi);
+                owner_.repaint();
+                if (autoPreviewOnNavigate_)
+                {
+                    const int sf = std::max(0, secondsToFrames(static_cast<float>(n.startSeconds)));
+                    const int ef = std::max(sf + 1, secondsToFrames(static_cast<float>(n.endSeconds)));
+                    playSingleNoteAutoPreview(sf, ef);
+                }
+                announce(MusicalSpeechFormatter::formatPitchAndCents(n.midi, refHz));
+                return true;
+            }
+        }
+
+        announce(TR("a11y.all_notes_in_tune"));
+        return true;
+    }
+
+    const auto ordered = getOrderedVocalNotes();
+    if (ordered.empty())
+    {
+        announce(TR("a11y.no_notes"));
+        return true;
+    }
+
+    const int curIdx = findFocusedVocalIndex(ordered);
+    const int startIdx = (curIdx >= 0) ? (curIdx + step) : (step > 0 ? 0 : static_cast<int>(ordered.size()) - 1);
+
+    for (int i = startIdx; i >= 0 && i < static_cast<int>(ordered.size()); i += step)
+    {
+        Note* note = ordered[static_cast<size_t>(i)];
+        const float midi = note->getAdjustedMidiNote();
+        const float target = owner_.getDoubleClickSnapTarget(*note);
+        if (std::abs(midi - target) > kOutOfTuneThresholdSemitones)
+        {
+            proj->deselectAllNotes();
+            vocalAnchorIndex_ = i;
+            vocalFocusIndex_ = i;
+            note->setSelected(true);
+            ensureNoteVisibleInViewport(framesToSeconds(note->getStartFrame()),
+                                        framesToSeconds(note->getEndFrame()),
+                                        midi);
+            owner_.updatePitchToolHandlesFromSelection();
+            owner_.updatePreviewButtonBounds();
+            if (owner_.onNoteSelected)
+                owner_.onNoteSelected(note);
+            owner_.repaint();
+            if (autoPreviewOnNavigate_)
+                playSingleNoteAutoPreview(note->getStartFrame(), note->getEndFrame());
+            announce(TR("a11y.note_of")
+                         .replace("{index}", juce::String(i + 1))
+                         .replace("{total}", juce::String(ordered.size())) +
+                     ", " + MusicalSpeechFormatter::formatPitchAndCents(midi, refHz));
+            return true;
+        }
+    }
+
+    announce(TR("a11y.all_notes_in_tune"));
+    return true;
+}
+
+bool PianoRollAccessibilityController::navigatePolyphonicChordGroup(int direction)
+{
+    auto* proj = owner_.getProject();
+    if (proj == nullptr || !owner_.isPolyphonicActive())
+        return false;
+
+    auto& layer = owner_.getPolyphonicLayer();
+    const auto ordered = layer.getOrderedNotesForNavigation();
+    if (ordered.empty())
+    {
+        announce(TR("a11y.no_notes"));
+        return true;
+    }
+
+    const int refHz = proj->getPitchReferenceHz();
+    const int step = direction >= 0 ? 1 : -1;
+    const int curIdx = (polyFocusOrderIndex_ >= 0 && polyFocusOrderIndex_ < static_cast<int>(ordered.size()))
+                           ? polyFocusOrderIndex_
+                           : (step > 0 ? -1 : static_cast<int>(ordered.size()));
+
+    const double curStart = (curIdx >= 0 && curIdx < static_cast<int>(ordered.size()))
+                                ? ordered[static_cast<size_t>(curIdx)].startSeconds
+                                : -1.0e9;
+
+    int targetIdx = -1;
+    for (int i = curIdx + step; i >= 0 && i < static_cast<int>(ordered.size()); i += step)
+    {
+        if (std::abs(ordered[static_cast<size_t>(i)].startSeconds - curStart) > 0.03)
+        {
+            targetIdx = i;
+            break;
+        }
+    }
+
+    if (targetIdx < 0)
+        return true; // Край списка аккордов — тишина.
+
+    // При движении назад встаём на первую ноту найденного кластера.
+    if (step < 0)
+    {
+        const double clusterStart = ordered[static_cast<size_t>(targetIdx)].startSeconds;
+        while (targetIdx > 0 &&
+               std::abs(ordered[static_cast<size_t>(targetIdx - 1)].startSeconds - clusterStart) <= 0.03)
+        {
+            --targetIdx;
+        }
+    }
+
+    const auto& target = ordered[static_cast<size_t>(targetIdx)];
+    polyAnchorOrderIndex_ = targetIdx;
+    polyFocusOrderIndex_ = targetIdx;
+    layer.select(target.key, false);
+    ensureNoteVisibleInViewport(target.startSeconds, target.endSeconds, target.midi);
+    owner_.repaint();
+
+    if (autoPreviewOnNavigate_ && !target.muted)
+    {
+        const int sf = std::max(0, secondsToFrames(static_cast<float>(target.startSeconds)));
+        const int ef = std::max(sf + 1, secondsToFrames(static_cast<float>(target.endSeconds)));
+        playSingleNoteAutoPreview(sf, ef);
+    }
+
+    int clusterCount = 0;
+    for (const auto& entry : ordered)
+    {
+        if (std::abs(entry.startSeconds - target.startSeconds) <= 0.03)
+            ++clusterCount;
+    }
+
+    juce::String msg = MusicalSpeechFormatter::formatPitchAndCents(target.midi, refHz);
+    if (clusterCount > 1)
+        msg += ", " + TR("a11y.chord_group").replace("{count}", juce::String(clusterCount));
+    announce(msg);
+    return true;
+}
+
 bool PianoRollAccessibilityController::selectNoteAtPlayhead()
 {
     auto* proj = owner_.getProject();
     if (proj == nullptr)
         return false;
 
-    const double cursor = owner_.getCursorTime();
+    const double cursor = getEffectiveCursorProjectSeconds();
     const int refHz = proj->getPitchReferenceHz();
 
     if (owner_.isPolyphonicActive())
@@ -1715,7 +1953,17 @@ bool PianoRollAccessibilityController::adjustActiveProperty(int direction,
     return false;
 }
 
-bool PianoRollAccessibilityController::adjustVocalPitchSemitones(float deltaSemitones, bool fineCents)
+bool PianoRollAccessibilityController::adjustPitchChromaticStep(int direction)
+{
+    const int dir = direction >= 0 ? 1 : -1;
+    if (owner_.isPolyphonicActive())
+        return adjustPolyphonicProperty(PropertyMode::Pitch, dir, false, false);
+    return adjustVocalPitchSemitones(static_cast<float>(dir), false, /*bypassScaleSnap=*/true);
+}
+
+bool PianoRollAccessibilityController::adjustVocalPitchSemitones(float deltaSemitones,
+                                                                 bool fineCents,
+                                                                 bool bypassScaleSnap)
 {
     auto* proj = owner_.getProject();
     if (proj == nullptr || std::abs(deltaSemitones) < 1.0e-6f)
@@ -1732,6 +1980,7 @@ bool PianoRollAccessibilityController::adjustVocalPitchSemitones(float deltaSemi
 
     const int refHz = proj->getPitchReferenceHz();
     const bool useScaleSteps = !fineCents &&
+                               !bypassScaleSnap &&
                                std::abs(std::abs(deltaSemitones) - 1.0f) < 1.0e-4f &&
                                owner_.snapToSemitoneDrag &&
                                owner_.dragSnapMode == DragSnapMode::Scale &&
@@ -2382,9 +2631,44 @@ bool PianoRollAccessibilityController::splitOrMergeSelectedNotes(bool merge)
         return true;
     }
 
-    int splitFrame = secondsToFrames(static_cast<float>(owner_.getCursorTime()));
-    if (splitFrame <= startFrame || splitFrame >= endFrame)
-        splitFrame = startFrame + (endFrame - startFrame) / 2;
+    int splitFrame = secondsToFrames(static_cast<float>(getEffectiveCursorProjectSeconds()));
+    bool usedCursor = (splitFrame > startFrame + 1 && splitFrame < endFrame - 1);
+    bool usedPitchJump = false;
+
+    if (!usedCursor)
+    {
+        // Если курсор вне ноты, ищем наибольший скачок спетой высоты F0 внутри ноты,
+        // а не рубим ноту вслепую строго пополам.
+        const auto& f0 = proj->getAudioData().f0;
+        const int margin = std::max(2, (endFrame - startFrame) / 8);
+        const int searchStart = std::max(startFrame + margin, 1);
+        const int searchEnd = std::min(endFrame - margin, static_cast<int>(f0.size()) - 1);
+        double bestJumpSemitones = 0.05;
+        int bestFrame = -1;
+        for (int f = searchStart; f < searchEnd; ++f)
+        {
+            const float prev = f0[static_cast<size_t>(f - 1)];
+            const float cur = f0[static_cast<size_t>(f)];
+            if (prev > 20.0f && cur > 20.0f)
+            {
+                const double jump = std::abs(12.0 * std::log2(static_cast<double>(cur) / static_cast<double>(prev)));
+                if (jump > bestJumpSemitones)
+                {
+                    bestJumpSemitones = jump;
+                    bestFrame = f;
+                }
+            }
+        }
+        if (bestFrame > startFrame && bestFrame < endFrame)
+        {
+            splitFrame = bestFrame;
+            usedPitchJump = true;
+        }
+        else
+        {
+            splitFrame = startFrame + (endFrame - startFrame) / 2;
+        }
+    }
 
     if (!owner_.noteSplitter->splitNoteAtFrame(target, splitFrame))
     {
@@ -2403,7 +2687,69 @@ bool PianoRollAccessibilityController::splitOrMergeSelectedNotes(bool merge)
             vocalFocusIndex_ = static_cast<int>(i);
             owner_.updatePitchToolHandlesFromSelection();
             owner_.repaint();
-            announce(TR("a11y.split_note_pitch")
+            const auto pitchStr = MusicalSpeechFormatter::formatPitchAndCents(
+                ordered[i]->getAdjustedMidiNote(), refHz);
+            const char* key = usedCursor ? "a11y.split_at_cursor"
+                                         : (usedPitchJump ? "a11y.split_at_pitch_jump"
+                                                          : "a11y.split_note_pitch");
+            announce(TR(key).replace("{pitch}", pitchStr));
+            return true;
+        }
+    }
+
+    owner_.repaint();
+    announce(TR("a11y.split_note"));
+    return true;
+}
+
+bool PianoRollAccessibilityController::splitSelectedNoteAtCursorOnly()
+{
+    auto* proj = owner_.getProject();
+    if (proj == nullptr || owner_.isPolyphonicActive() || owner_.noteSplitter == nullptr)
+        return false;
+
+    auto selected = proj->getSelectedNotes();
+    if (selected.empty())
+    {
+        announce(TR("param.no_selection"));
+        return true;
+    }
+
+    Note* target = selected.front();
+    const int startFrame = target->getStartFrame();
+    const int endFrame = target->getEndFrame();
+    if (endFrame - startFrame < 4)
+    {
+        announce(TR("a11y.note_too_short_split"));
+        return true;
+    }
+
+    const int splitFrame = secondsToFrames(static_cast<float>(getEffectiveCursorProjectSeconds()));
+    if (splitFrame <= startFrame + 1 || splitFrame >= endFrame - 1)
+    {
+        announce(TR("a11y.cursor_outside_note"));
+        return true;
+    }
+
+    if (!owner_.noteSplitter->splitNoteAtFrame(target, splitFrame))
+    {
+        announce(TR("a11y.could_not_split"));
+        return true;
+    }
+
+    const int refHz = proj->getPitchReferenceHz();
+    proj->deselectAllNotes();
+    const auto ordered = getOrderedVocalNotes();
+    for (size_t i = 0; i < ordered.size(); ++i)
+    {
+        if (ordered[i]->getStartFrame() == splitFrame)
+        {
+            ordered[i]->setSelected(true);
+            vocalAnchorIndex_ = static_cast<int>(i);
+            vocalFocusIndex_ = static_cast<int>(i);
+            owner_.updatePitchToolHandlesFromSelection();
+            owner_.repaint();
+            announce(TR("a11y.split_at_cursor")
                          .replace("{pitch}",
                                   MusicalSpeechFormatter::formatPitchAndCents(
                                       ordered[i]->getAdjustedMidiNote(), refHz)));

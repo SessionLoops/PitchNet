@@ -276,6 +276,66 @@ static void testMouseDownFlushAndPolySelectionGuard()
   }
 }
 
+static void testEdgesChromaticOutOfTuneAndCursorSplit()
+{
+  Project project;
+  project.getAudioData().sampleRate = SAMPLE_RATE;
+  project.getAudioData().f0.assign(100, 440.0f);
+  project.getAudioData().basePitch.assign(100, 69.0f);
+  project.getAudioData().deltaPitch.assign(100, 0.0f);
+
+  project.addNote(Note(5, 25, 60.0f));   // C4 (в строе)
+  project.addNote(Note(30, 50, 62.30f)); // D4 +30 центов (фальшивая)
+  project.addNote(Note(55, 75, 64.0f));  // E4 (в строе)
+
+  PianoRollComponent roll;
+  PitchUndoManager history;
+  roll.setSize(800, 400);
+  roll.setProject(&project);
+  roll.setUndoManager(&history);
+
+  int previewCount = 0;
+  roll.onPreviewRegionRequested = [&](int, int) { ++previewCount; };
+
+  auto* controller = roll.getAccessibilityController();
+  CHECK(controller != nullptr);
+
+  // Живой заголовок без ValueInterface (нет "read only")
+  auto handler = controller->createAccessibilityHandler();
+  CHECK(handler != nullptr);
+  CHECK(handler->getValueInterface() == nullptr);
+  CHECK(handler->getTitle().isNotEmpty());
+
+  // Home / End без Ctrl
+  CHECK(controller->handleKeyPress(juce::KeyPress(juce::KeyPress::endKey)));
+  CHECK(project.getNotes()[2].isSelected());
+  const int previewsAtEnd = previewCount;
+  // Повторная стрелка вправо на последней ноте — тишина (не дёргает превью)
+  CHECK(controller->handleKeyPress(juce::KeyPress(juce::KeyPress::rightKey)));
+  CHECK(previewCount == previewsAtEnd);
+
+  CHECK(controller->handleKeyPress(juce::KeyPress(juce::KeyPress::homeKey)));
+  CHECK(project.getNotes()[0].isSelected());
+
+  // Поиск следующей фальшивой ноты -> должна выбраться нота #1 (D4 +30 центов)
+  CHECK(controller->executeCommand(CommandIDs::a11yNextOutOfTuneNote));
+  CHECK(project.getNotes()[1].isSelected());
+
+  // Хроматический сдвиг вверх на +1 полутон в обход тональности
+  CHECK(controller->executeCommand(CommandIDs::a11yNudgePitchUpChromatic));
+  CHECK(std::abs(project.getNotes()[1].getMidiNote() - 63.30f) < 1.0e-4f);
+  controller->flushPendingCommit();
+  CHECK(history.canUndo());
+  history.undo();
+  CHECK(std::abs(project.getNotes()[1].getMidiNote() - 62.30f) < 1.0e-4f);
+
+  // Резка по курсору REAPER: когда курсор вне ноты — ничего не режет
+  controller->onQueryHostEditCursorSeconds = []() -> std::optional<double> { return 0.0; };
+  const size_t notesBefore = project.getNotes().size();
+  CHECK(controller->executeCommand(CommandIDs::a11ySplitAtCursor));
+  CHECK(project.getNotes().size() == notesBefore);
+}
+
 int main()
 {
   juce::ScopedJuceInitialiser_GUI gui;
@@ -283,6 +343,7 @@ int main()
   testLocalizationKeys();
   testControllerNavigationCoalescingAndUndo();
   testMouseDownFlushAndPolySelectionGuard();
+  testEdgesChromaticOutOfTuneAndCursorSplit();
   std::cout << "AccessibilityTests: ALL PASSED\n";
   return 0;
 }

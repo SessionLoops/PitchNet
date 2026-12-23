@@ -289,10 +289,12 @@ PitchNetAudioProcessorEditor::PitchNetAudioProcessorEditor(
   // that when the host forwards a key event (see the IPlugView::onKeyDown patch
   // in juce_audio_plugin_client_VST3.cpp), MainComponent is the focused
   // component and its command-key mappings sit in the dispatch chain.
+  setTitle("PitchNet");
   setWantsKeyboardFocus(true);
   setMouseClickGrabsKeyboardFocus(true);
 
   addAndMakeVisible(*mainView->getComponent());
+  mainView->getComponent()->setTitle("PitchNet");
   mainView->getComponent()->setWantsKeyboardFocus(true);
   mainView->getComponent()->setMouseClickGrabsKeyboardFocus(true);
   audioProcessor.setMainComponent(mainView.get());
@@ -1693,6 +1695,10 @@ void PitchNetAudioProcessorEditor::syncHostLoopSnapshotFromPlayHead() {
 }
 
 void PitchNetAudioProcessorEditor::setupCallbacks() {
+  mainView->setOnQueryHostEditCursorSeconds([this]() {
+    return audioProcessor.getHostEditCursorSeconds();
+  });
+
   // When project data changes (analysis complete or synthesis complete)
   mainView->setOnProjectDataChanged([this]() {
     if (auto *project = mainView->getProject())
@@ -1749,6 +1755,9 @@ void PitchNetAudioProcessorEditor::requestMainViewKeyboardFocus() {
 
   if (auto *peer = getPeer())
     peer->grabFocus();
+
+  if (mainView->focusInitialAccessibilityTarget())
+    return;
 
   grabKeyboardFocus();
   component->grabKeyboardFocus();

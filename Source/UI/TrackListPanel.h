@@ -43,6 +43,7 @@ public:
     void mouseMove(const juce::MouseEvent& e) override;
     void mouseExit(const juce::MouseEvent& e) override;
     void mouseUp(const juce::MouseEvent& e) override;
+    bool keyPressed(const juce::KeyPress& key) override;
 
     /** Fired with a track key when the user clicks an inactive track. */
     std::function<void(const juce::String&)> onTrackSelected;
@@ -81,6 +82,7 @@ private:
 
     std::vector<MainViewTrackEntry> tracks;
     juce::String activeKey;
+    int focusedTrackIndex = -1;
     bool useDawTrackColour = true;
     StyledToggleButton useDawColourToggle;
     juce::Image pinImage;

@@ -182,6 +182,8 @@ public:
   void resized() override;
   void mouseDown(const juce::MouseEvent &e) override;
   bool keyPressed(const juce::KeyPress &key) override;
+  bool keyStateChanged(bool isKeyDown) override;
+  void focusFirstControl();
 
   NavigationShortcutsPanel &getPanel() { return panel; }
 

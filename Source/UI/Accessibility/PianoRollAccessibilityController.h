@@ -70,6 +70,7 @@ public:
 
     // Host / MainComponent integration callbacks
     std::function<void(double projectSeconds)> onRequestSeek;
+    std::function<std::optional<double>()> onQueryHostEditCursorSeconds;
     std::function<void()> onRequestPitchMacroPopup;
     std::function<void(bool reverse)> onCycleLandmarkFocus;
 
@@ -88,6 +89,8 @@ private:
     // Navigation & selection
     bool navigateNotes(int direction, bool extendSelection);
     bool navigateFirstOrLast(bool toLast);
+    bool navigateOutOfTuneNotes(int direction);
+    bool navigatePolyphonicChordGroup(int direction);
     bool stepPlayhead(int direction, bool fullBar);
     bool movePlayheadToSelectedNote();
     bool selectNoteAtPlayhead();
@@ -100,7 +103,8 @@ private:
     void cycleProperty(int direction);
     void setPropertyMode(PropertyMode mode, bool speak = true);
     bool adjustActiveProperty(int direction, const juce::ModifierKeys& mods);
-    bool adjustVocalPitchSemitones(float deltaSemitones, bool fineCents);
+    bool adjustVocalPitchSemitones(float deltaSemitones, bool fineCents, bool bypassScaleSnap = false);
+    bool adjustPitchChromaticStep(int direction);
     bool adjustVocalTiming(bool moveStart, bool moveEnd, int direction, bool coarse, bool bypassSnap);
     bool adjustVocalTransform(PropertyMode mode, int direction, bool coarse, bool fine);
     bool adjustVocalGainOrSibilant(bool sibilant, int direction, bool coarse, bool fine);
@@ -112,6 +116,8 @@ private:
     void playSingleNoteAutoPreview(int startFrame, int endFrame);
     bool quickSnapSelectedNotes();
     bool splitOrMergeSelectedNotes(bool merge);
+    bool splitSelectedNoteAtCursorOnly();
+    double getEffectiveCursorProjectSeconds() const;
     bool resetSelectedNotes(bool restoreAll);
     bool openRestoreContextMenu();
 

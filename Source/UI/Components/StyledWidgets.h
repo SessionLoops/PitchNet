@@ -1,6 +1,7 @@
 #pragma once
 
 #include "../../JuceHeader.h"
+#include "../Accessibility/AccessibleControlHelpers.h"
 #include "../../Utils/UI/Theme.h"
 #include "DarkLookAndFeel.h"
 #include "AppFont.h"
@@ -344,6 +345,20 @@ public:
     {
         setLookAndFeel(nullptr);
     }
+
+    std::unique_ptr<juce::AccessibilityHandler> createAccessibilityHandler() override
+    {
+        return AccessibilityUI::createCleanToggleHandler(*this, juce::AccessibilityRole::toggleButton);
+    }
+
+protected:
+    void clicked() override
+    {
+        juce::ToggleButton::clicked();
+        if (auto* handler = getAccessibilityHandler())
+            handler->notifyAccessibilityEvent(juce::AccessibilityEvent::valueChanged);
+        AccessibilityUI::ScreenReaderAnnouncer::notifyToggleChanged(*this, getToggleState());
+    }
 };
 
 /**
@@ -356,6 +371,20 @@ public:
         : juce::ToggleButton(buttonText)
     {
         setMouseCursor(juce::MouseCursor::PointingHandCursor);
+    }
+
+    std::unique_ptr<juce::AccessibilityHandler> createAccessibilityHandler() override
+    {
+        return AccessibilityUI::createCleanToggleHandler(*this, juce::AccessibilityRole::radioButton);
+    }
+
+protected:
+    void clicked() override
+    {
+        juce::ToggleButton::clicked();
+        if (auto* handler = getAccessibilityHandler())
+            handler->notifyAccessibilityEvent(juce::AccessibilityEvent::valueChanged);
+        AccessibilityUI::ScreenReaderAnnouncer::notifyToggleChanged(*this, getToggleState());
     }
 
     void paintButton(juce::Graphics& g, bool highlighted, bool /*down*/) override

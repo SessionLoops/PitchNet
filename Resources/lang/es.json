@@ -15,7 +15,6 @@
   "dialog.dont_save": "No guardar",
   "dialog.save_failed": "Error al guardar",
   "dialog.project_save_failed": "No se pudo guardar el proyecto. Prueba otra ubicación.",
-
   "pitch_drawing.apply_prompt": "¿Aplicar la nueva curva de tono?",
   "canvas.pitch_drawing": "Dibujo",
   "canvas.select": "Seleccionar",
@@ -499,5 +498,21 @@
   "a11y.cmd.reset_all_edits": "Restaurar todas las ediciones",
   "a11y.cmd.toggle_breath_mode": "Alternar navegación de respiraciones",
   "a11y.cmd.toggle_chord_mode": "Alternar navegación de pista de acordes",
-  "a11y.cmd.select_property": "Seleccionar propiedad: {property}"
+  "a11y.cmd.select_property": "Seleccionar propiedad: {property}",
+  "a11y.cmd.nudge_chromatic_up": "Nudge Pitch Up 1 Semitone (Bypass Scale)",
+  "a11y.cmd.nudge_chromatic_down": "Nudge Pitch Down 1 Semitone (Bypass Scale)",
+  "a11y.cmd.next_out_of_tune": "Next Out-of-Tune Note",
+  "a11y.cmd.prev_out_of_tune": "Previous Out-of-Tune Note",
+  "a11y.cmd.split_at_cursor": "Split Note at Edit Cursor",
+  "a11y.cmd.next_chord_group": "Next Polyphonic Chord",
+  "a11y.cmd.prev_chord_group": "Previous Polyphonic Chord",
+  "a11y.all_notes_in_tune": "No more out-of-tune notes",
+  "a11y.cursor_outside_note": "Cursor is outside the selected note",
+  "a11y.split_at_cursor": "Split at cursor, {pitch}",
+  "a11y.split_at_pitch_jump": "Split at pitch jump, {pitch}",
+  "a11y.chord_group": "chord, {count} notes",
+  "a11y.enter_value_title": "Enter value",
+  "a11y.enter_value_prompt": "Type a number for {name}:",
+  "a11y.invalid_number": "Invalid number",
+  "a11y.active": "active"
 }

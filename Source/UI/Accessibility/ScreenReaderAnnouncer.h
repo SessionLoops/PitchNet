@@ -6,38 +6,35 @@ namespace AccessibilityUI
 {
 
 /**
- * Sends live spoken announcements to active screen readers (NVDA, Narrator, JAWS, VoiceOver)
- * without moving keyboard focus.
+ * Отправляет голосовые уведомления активному скринридеру (NVDA, Экранный диктор,
+ * JAWS, VoiceOver), не перехватывая фокус клавиатуры.
  *
- * Windows delivery strategy (in priority order, avoiding duplicate speech and focus stealing):
- *   1. If nvdaControllerClient is already loaded in the host process (e.g., REAPER + OSARA)
- *      and NVDA is running, speak + braille directly via NVDA's controller client.
- *   2. Otherwise, if an accessibility client is active (UiaClientsAreListening or
- *      SPI_GETSCREENREADER) and contextComponent's AccessibilityHandler already holds focus,
- *      raise JUCE's native AccessibilityEvent::valueChanged (UIA_ValueValuePropertyId) so
- *      NVDA / JAWS / Narrator speak through their own synthesizer.
- *   3. If an accessibility client is active but contextComponent is not focused (or on
- *      macOS/Linux), fall back to juce::AccessibilityHandler::postAnnouncement().
+ * Стратегия доставки на Windows:
+ *   1. Если загружен JAWS или Dolphin (они игнорируют UIA-уведомления), используется
+ *      запасной путь через временное MSAA-имя сфокусированного окна (как в OSARA).
+ *   2. Иначе отправляется нативное уведомление UI Automation (UiaRaiseNotificationEvent)
+ *      от скрытого дочернего окна 1x1 внутри окна редактора. Оно работает независимо от
+ *      текущего фокуса и не требует OSARA или nvdaControllerClient.
+ *   3. Штатный postAnnouncement на Windows НЕ используется, так как говорит через SAPI.
+ *
+ * На macOS используется postAnnouncement (VoiceOver обрабатывает его штатно).
  */
 class ScreenReaderAnnouncer
 {
 public:
-    /** Returns true when a screen reader (NVDA, JAWS, Narrator, VoiceOver, etc.) is running. */
+    /** Возвращает true, если в системе запущен скринридер. */
     static bool isScreenReaderActive() noexcept;
 
+    /** Озвучивает сообщение. interrupt=true перебивает предыдущее, false ставит в очередь. */
     static void announce(juce::Component& contextComponent,
                          const juce::String& message,
                          bool interrupt = true);
 
-    /** Returns true if message was spoken directly via an active in-process NVDA controller client. */
-    static bool trySpeakViaNvdaController(const juce::String& message, bool interrupt);
-
-    /** Stores the latest spoken text for a component's AccessibilityTextValueInterface. */
-    static juce::String getLastAnnouncement();
-
-private:
-    static juce::String& lastAnnouncementStorage();
-    static bool& repeatToggleStorage();
+    /**
+     * Поднимает UIA-событие смены состояния переключателя (ToggleState) на Windows
+     * для JUCE младше 9.0.2, чтобы NVDA озвучивала «отмечено» / «не отмечено» по Пробелу.
+     */
+    static void notifyToggleChanged(juce::Component& toggle, bool checked);
 };
 
 } // namespace AccessibilityUI

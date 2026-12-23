@@ -15,7 +15,6 @@
   "dialog.dont_save": "Не сохранять",
   "dialog.save_failed": "Не удалось сохранить",
   "dialog.project_save_failed": "Не удалось сохранить проект. Попробуйте другое расположение.",
-
   "pitch_drawing.apply_prompt": "Применить новую кривую высоты тона?",
   "canvas.pitch_drawing": "Рисование",
   "canvas.select": "Выделение",
@@ -379,5 +378,21 @@
   "update.download_now": "Скачать сейчас",
   "update.message": "Доступна новая версия PitchNet. Скачать её?",
   "update.skip_version": "Пропустить эту версию",
-  "update.title": "Доступно обновление"
+  "update.title": "Доступно обновление",
+  "a11y.cmd.nudge_chromatic_up": "Сдвинуть высоту вверх на 1 полутон (мимо тональности)",
+  "a11y.cmd.nudge_chromatic_down": "Сдвинуть высоту вниз на 1 полутон (мимо тональности)",
+  "a11y.cmd.next_out_of_tune": "Следующая фальшивая нота",
+  "a11y.cmd.prev_out_of_tune": "Предыдущая фальшивая нота",
+  "a11y.cmd.split_at_cursor": "Разрезать ноту по курсору",
+  "a11y.cmd.next_chord_group": "Следующий аккорд (полифония)",
+  "a11y.cmd.prev_chord_group": "Предыдущий аккорд (полифония)",
+  "a11y.all_notes_in_tune": "Фальшивых нот больше нет",
+  "a11y.cursor_outside_note": "Курсор вне выбранной ноты",
+  "a11y.split_at_cursor": "Разрезано по курсору, {pitch}",
+  "a11y.split_at_pitch_jump": "Разрезано по скачку высоты, {pitch}",
+  "a11y.chord_group": "аккорд, нот: {count}",
+  "a11y.enter_value_title": "Ввод значения",
+  "a11y.enter_value_prompt": "Введите число для «{name}»:",
+  "a11y.invalid_number": "Некорректное число",
+  "a11y.active": "активен"
 }

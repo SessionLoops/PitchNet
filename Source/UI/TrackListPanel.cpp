@@ -1,4 +1,5 @@
 #include "TrackListPanel.h"
+#include "Accessibility/ScreenReaderAnnouncer.h"
 #include "Components/AppFont.h"
 #include "../Utils/Localization.h"
 #include "../Utils/UI/Theme.h"
@@ -18,6 +19,8 @@ const juce::Colour inactiveText{0xFF9A9A9Au};
 TrackListPanel::TrackListPanel()
 {
     setOpaque(false);
+    setTitle(TR("panel.tracks"));
+    setWantsKeyboardFocus(true);
 
     pinImage = juce::ImageFileFormat::loadFrom(BinaryData::pin_png,
                                                static_cast<size_t>(BinaryData::pin_pngSize));
@@ -33,10 +36,74 @@ TrackListPanel::TrackListPanel()
 
 void TrackListPanel::refreshLocalisedText()
 {
+    setTitle(TR("panel.tracks"));
     useDawColourToggle.setTitle(TR("panel.use_daw_track_color"));
-    for (auto& button : pinButtons)
-        button->setTooltip(TR("tooltip.reference_track"));
+    for (size_t i = 0; i < pinButtons.size(); ++i)
+    {
+        const auto name = (i < tracks.size()) ? tracks[i].name : juce::String();
+        pinButtons[i]->setTitle(name.isNotEmpty()
+                                    ? (TR("tooltip.reference_track") + ": " + name)
+                                    : TR("tooltip.reference_track"));
+        pinButtons[i]->setTooltip(TR("tooltip.reference_track"));
+    }
     repaint();
+}
+
+bool TrackListPanel::keyPressed(const juce::KeyPress& key)
+{
+    if (tracks.empty())
+        return false;
+
+    const int code = key.getKeyCode();
+    if (code == juce::KeyPress::upKey || code == juce::KeyPress::downKey)
+    {
+        const int dir = (code == juce::KeyPress::downKey) ? 1 : -1;
+        int cur = focusedTrackIndex;
+        if (cur < 0 || cur >= static_cast<int>(tracks.size()))
+        {
+            cur = 0;
+            for (size_t i = 0; i < tracks.size(); ++i)
+                if (tracks[i].key == activeKey) { cur = static_cast<int>(i); break; }
+        }
+        const int next = juce::jlimit(0, static_cast<int>(tracks.size()) - 1, cur + dir);
+        if (next == focusedTrackIndex)
+            return true;
+        focusedTrackIndex = next;
+        const auto& tr = tracks[static_cast<size_t>(next)];
+        juce::String msg = tr.name;
+        if (tr.key == activeKey)
+            msg += ", " + TR("a11y.active");
+        else if (tr.pinned)
+            msg += ", " + TR("tooltip.reference_track");
+        AccessibilityUI::ScreenReaderAnnouncer::announce(*this, msg);
+        repaint();
+        return true;
+    }
+
+    if ((code == juce::KeyPress::returnKey || code == juce::KeyPress::spaceKey) &&
+        focusedTrackIndex >= 0 && focusedTrackIndex < static_cast<int>(tracks.size()))
+    {
+        const auto& tr = tracks[static_cast<size_t>(focusedTrackIndex)];
+        if (tr.key != activeKey && onTrackSelected)
+        {
+            onTrackSelected(tr.key);
+            AccessibilityUI::ScreenReaderAnnouncer::announce(*this, tr.name);
+        }
+        return true;
+    }
+
+    if (key.getTextCharacter() == 'p' || key.getTextCharacter() == 'P')
+    {
+        if (focusedTrackIndex >= 0 && focusedTrackIndex < static_cast<int>(pinButtons.size()))
+        {
+            auto& btn = pinButtons[static_cast<size_t>(focusedTrackIndex)];
+            if (btn->isEnabled())
+                btn->triggerClick();
+            return true;
+        }
+    }
+
+    return false;
 }
 
 void TrackListPanel::setUseDawTrackColour(bool use)
@@ -72,6 +139,7 @@ void TrackListPanel::rebuildPinButtons()
     {
         auto button = std::make_unique<ToggleButton>();
         button->setImage(pinImage);
+        button->setTitle(TR("tooltip.reference_track") + ": " + tracks[i].name);
         button->setTooltip(TR("tooltip.reference_track"));
         button->setClickingTogglesState(true);
         button->onClick = [this, i]

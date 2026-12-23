@@ -1,4 +1,5 @@
 #include "FourierFilterDialog.h"
+#include "../Accessibility/AccessibleControlHelpers.h"
 #include "../../Utils/Localization.h"
 #include <algorithm>
 #include <cmath>
@@ -20,15 +21,24 @@ FourierFilterDialog::FourierFilterDialog(
     }
   }
 
+  setTitle(TR("fourier.title"));
+  setWantsKeyboardFocus(true);
+
   // Configure sliders
+  lowpassSlider.setTitle(TR("fourier.lowpass"));
+  lowpassSlider.setWantsKeyboardFocus(true);
   lowpassSlider.setRange(0.1, 20.0, 0.1);
+  lowpassSlider.setTextValueSuffix(" Hz");
   lowpassSlider.setValue(8.0);  // Default
   lowpassSlider.setSliderStyle(juce::Slider::LinearHorizontal);
   lowpassSlider.setTextBoxStyle(juce::Slider::TextBoxRight, false, 60, 20);
   lowpassSlider.onValueChange = [this]() { onSliderValueChanged(); };
   addAndMakeVisible(lowpassSlider);
 
+  highpassSlider.setTitle(TR("fourier.highpass"));
+  highpassSlider.setWantsKeyboardFocus(true);
   highpassSlider.setRange(0.01, 10.0, 0.01);
+  highpassSlider.setTextValueSuffix(" Hz");
   highpassSlider.setValue(0.5);  // Default
   highpassSlider.setSliderStyle(juce::Slider::LinearHorizontal);
   highpassSlider.setTextBoxStyle(juce::Slider::TextBoxRight, false, 60, 20);
@@ -57,6 +67,36 @@ FourierFilterDialog::FourierFilterDialog(
   updateFilter();
 
   setSize(600, 500);
+
+  auto safeThis = juce::Component::SafePointer<FourierFilterDialog>(this);
+  juce::MessageManager::callAsync([safeThis]
+  {
+    if (auto* d = safeThis.getComponent())
+      if (d->isShowing())
+        d->lowpassSlider.grabKeyboardFocus();
+  });
+}
+
+bool FourierFilterDialog::keyPressed(const juce::KeyPress& key)
+{
+  if (key == juce::KeyPress::escapeKey)
+  {
+    onCancelClicked();
+    return true;
+  }
+  if (key == juce::KeyPress::returnKey)
+  {
+    onOkClicked();
+    return true;
+  }
+  if (key.getKeyCode() == juce::KeyPress::tabKey)
+    return false;
+  return true;
+}
+
+bool FourierFilterDialog::keyStateChanged(bool /*isKeyDown*/)
+{
+  return true;
 }
 
 FourierFilterDialog::~FourierFilterDialog() {

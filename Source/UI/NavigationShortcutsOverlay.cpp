@@ -488,6 +488,9 @@ NavigationShortcutsPanel::NavigationShortcutsPanel()
   // and feel, with the gutter painted behind it in paint().
   viewport.setScrollBarThickness(APP_SCROLLBAR_THICKNESS);
   viewport.setScrollOnDragMode(juce::Viewport::ScrollOnDragMode::never);
+  // Убираем безымянную остановку Tab на контейнере прокрутки.
+  viewport.setWantsKeyboardFocus(false);
+  viewport.setAccessible(false);
   styleCanvasScrollBar(viewport.getVerticalScrollBar());
   addAndMakeVisible(viewport);
 
@@ -1022,9 +1025,12 @@ NavigationShortcutsOverlay::NavigationShortcutsOverlay()
 {
   setOpaque(false);
   setInterceptsMouseClicks(true, true);
+  setTitle(TR("shortcuts.title"));
   setWantsKeyboardFocus(true);
 
   addAndMakeVisible(panel);
+
+  closeButton.setTitle(TR("dialog.close"));
 
   closeButton.setColour(juce::TextButton::buttonColourId, APP_COLOR_SURFACE);
   closeButton.setColour(juce::TextButton::textColourOffId, APP_COLOR_TEXT_PRIMARY);
@@ -1084,5 +1090,30 @@ bool NavigationShortcutsOverlay::keyPressed(const juce::KeyPress &key)
       onClose();
     return true;
   }
-  return false;
+  if (key.getKeyCode() == juce::KeyPress::tabKey)
+    return false;
+  const auto mods = key.getModifiers();
+  if (mods.isAltDown() && !mods.isCtrlDown() && !mods.isCommandDown() && !mods.isShiftDown() &&
+      (key.getKeyCode() == juce::KeyPress::F4Key ||
+       key.getKeyCode() == juce::KeyPress::tabKey))
+    return false;
+  return true;
+}
+
+bool NavigationShortcutsOverlay::keyStateChanged(bool /*isKeyDown*/)
+{
+  return true;
+}
+
+void NavigationShortcutsOverlay::focusFirstControl()
+{
+  if (auto traverser = panel.createFocusTraverser())
+  {
+    if (auto *first = traverser->getDefaultComponent(&panel))
+    {
+      first->grabKeyboardFocus();
+      return;
+    }
+  }
+  grabKeyboardFocus();
 }

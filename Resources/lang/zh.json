@@ -15,7 +15,6 @@
   "dialog.dont_save": "不保存",
   "dialog.save_failed": "保存失败",
   "dialog.project_save_failed": "无法保存项目，请尝试其他位置。",
-
   "pitch_drawing.apply_prompt": "应用新的音高曲线？",
   "canvas.pitch_drawing": "绘制",
   "canvas.select": "选择",
@@ -382,5 +381,21 @@
   "update.download_now": "立即下载",
   "update.message": "PitchNet 有新版本可用，是否下载？",
   "update.skip_version": "跳过此版本",
-  "update.title": "有可用更新"
+  "update.title": "有可用更新",
+  "a11y.cmd.nudge_chromatic_up": "Nudge Pitch Up 1 Semitone (Bypass Scale)",
+  "a11y.cmd.nudge_chromatic_down": "Nudge Pitch Down 1 Semitone (Bypass Scale)",
+  "a11y.cmd.next_out_of_tune": "Next Out-of-Tune Note",
+  "a11y.cmd.prev_out_of_tune": "Previous Out-of-Tune Note",
+  "a11y.cmd.split_at_cursor": "Split Note at Edit Cursor",
+  "a11y.cmd.next_chord_group": "Next Polyphonic Chord",
+  "a11y.cmd.prev_chord_group": "Previous Polyphonic Chord",
+  "a11y.all_notes_in_tune": "No more out-of-tune notes",
+  "a11y.cursor_outside_note": "Cursor is outside the selected note",
+  "a11y.split_at_cursor": "Split at cursor, {pitch}",
+  "a11y.split_at_pitch_jump": "Split at pitch jump, {pitch}",
+  "a11y.chord_group": "chord, {count} notes",
+  "a11y.enter_value_title": "Enter value",
+  "a11y.enter_value_prompt": "Type a number for {name}:",
+  "a11y.invalid_number": "Invalid number",
+  "a11y.active": "active"
 }

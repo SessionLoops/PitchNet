@@ -209,6 +209,8 @@ public:
       std::function<void(double)> callback) override {
     onRequestHostSeek = std::move(callback);
   }
+  void setOnQueryHostEditCursorSeconds(
+      std::function<std::optional<double>()> callback) override;
   void setOnRequestHostLoopRange(
       std::function<void(double, double, bool, bool)> callback) override {
     onRequestHostLoopRange = std::move(callback);
@@ -311,7 +313,8 @@ public:
   void updateHostLoopRange(double startSeconds, double endSeconds,
                            bool enabled, bool hasRange) override;
   void notifyHostStopped() override; // Called when host stops playback
-  void triggerResynthesis() override; // Triggered by DAW parameter automation
+  void triggerResynthesis() override;
+  bool focusInitialAccessibilityTarget() override; // Triggered by DAW parameter automation
 
 private:
   void openFile();
@@ -545,6 +548,7 @@ private:
 
   std::unique_ptr<SettingsOverlay> settingsOverlay;
   std::unique_ptr<NavigationShortcutsOverlay> shortcutsOverlay;
+  juce::Component::SafePointer<juce::Component> preOverlayFocus;
   int appliedKeyMappingsVersion = -1;
   bool accessibilityCommandsRegistered = false;
   int screenReaderPollCounter = 0;
