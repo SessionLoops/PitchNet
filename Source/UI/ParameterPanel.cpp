@@ -1,4 +1,5 @@
 #include "ParameterPanel.h"
+#include "Accessibility/ScreenReaderAnnouncer.h"
 #include "../Audio/IO/MidiExporter.h"
 #include "../Utils/Localization.h"
 #include <array>
@@ -1178,22 +1179,37 @@ void ParameterPanel::showMidiReferenceTrackMenu()
 
     juce::PopupMenu menu;
     menu.setLookAndFeel(&getPitchPopupLookAndFeel());
+    int selectedId = 0;
     for (size_t index = 0; index < state.guide->tracks.size(); ++index)
     {
+        const int id = static_cast<int>(index) + 1;
+        const bool selected = index == state.selectedTrack;
+        if (selected)
+            selectedId = id;
         const auto label = getMidiReferenceTrackLabel(state.guide->tracks[index]);
-        menu.addCustomItem(static_cast<int>(index) + 1,
+        menu.addCustomItem(id,
                            std::make_unique<HoverMenuItemComponent>(
-                               label, index == state.selectedTrack),
+                               label, selected),
                            nullptr, label);
     }
-    menu.showMenuAsync(juce::PopupMenu::Options()
-                           .withTargetComponent(&midiReferenceTrackButton)
-                           .withMinimumWidth(midiReferenceTrackButton.getWidth()),
+    auto options = juce::PopupMenu::Options()
+                       .withTargetComponent(&midiReferenceTrackButton)
+                       .withMinimumWidth(midiReferenceTrackButton.getWidth());
+    if (selectedId > 0)
+        options = options.withInitiallySelectedItem(selectedId).withItemThatMustBeVisible(selectedId);
+    menu.showMenuAsync(options,
         [safeThis = juce::Component::SafePointer<ParameterPanel>(this),
          revision = midiReferenceRevision](int result)
         {
-            if (!safeThis || revision != safeThis->midiReferenceRevision || result <= 0)
+            if (!safeThis)
                 return;
+            if (revision != safeThis->midiReferenceRevision || result <= 0)
+            {
+                if (result == 0 && AccessibilityUI::ScreenReaderAnnouncer::isScreenReaderActive())
+                    AccessibilityUI::ScreenReaderAnnouncer::announce(
+                        safeThis->midiReferenceTrackButton, TR("dialog.cancel"));
+                return;
+            }
 
             auto selection = safeThis->project->getMidiReference();
             const auto trackIndex = static_cast<size_t>(result - 1);
@@ -1202,6 +1218,9 @@ void ParameterPanel::showMidiReferenceTrackMenu()
 
             selection.selectedTrack = trackIndex;
             safeThis->editMidiReference(std::move(selection));
+            if (AccessibilityUI::ScreenReaderAnnouncer::isScreenReaderActive())
+                AccessibilityUI::ScreenReaderAnnouncer::announce(
+                    safeThis->midiReferenceTrackButton, safeThis->midiReferenceTrackButton.getTitle());
         });
 }
 
@@ -1233,6 +1252,7 @@ void ParameterPanel::showLanguageMenu()
     menu.setLookAndFeel(&getPitchPopupLookAndFeel());
 
     const auto autoText = TR("lang.system_default");
+    int selectedId = (selectedLanguageCode == "auto") ? kLanguageMenuAutoId : 0;
     menu.addCustomItem(kLanguageMenuAutoId,
                        std::make_unique<HoverMenuItemComponent>(
                            autoText, selectedLanguageCode == "auto"),
@@ -1241,25 +1261,42 @@ void ParameterPanel::showLanguageMenu()
     for (int i = 0; i < static_cast<int>(langs.size()); ++i)
     {
         const auto& lang = langs[static_cast<size_t>(i)];
+        const bool selected = lang.code == selectedLanguageCode;
+        if (selected)
+            selectedId = kLanguageMenuBaseId + i;
         menu.addCustomItem(kLanguageMenuBaseId + i,
                            std::make_unique<HoverMenuItemComponent>(
-                               lang.nativeName, lang.code == selectedLanguageCode),
+                               lang.nativeName, selected),
                            nullptr, lang.nativeName);
     }
 
+    auto options = juce::PopupMenu::Options()
+        .withTargetComponent(&languageSelectorButton)
+        .withParentComponent(this)
+        .withMinimumWidth(languageSelectorButton.getWidth());
+    if (selectedId > 0)
+        options = options.withInitiallySelectedItem(selectedId).withItemThatMustBeVisible(selectedId);
+
     menu.showMenuAsync(
-        juce::PopupMenu::Options()
-            .withTargetComponent(&languageSelectorButton)
-            .withParentComponent(this)
-            .withMinimumWidth(languageSelectorButton.getWidth()),
+        options,
         [safeThis = juce::Component::SafePointer<ParameterPanel>(this)](int result)
         {
-            if (safeThis == nullptr || result == 0)
+            if (safeThis == nullptr)
                 return;
+            if (result == 0)
+            {
+                if (AccessibilityUI::ScreenReaderAnnouncer::isScreenReaderActive())
+                    AccessibilityUI::ScreenReaderAnnouncer::announce(
+                        safeThis->languageSelectorButton, TR("dialog.cancel"));
+                return;
+            }
 
             if (result == kLanguageMenuAutoId)
             {
                 safeThis->applyLanguageSelection("auto");
+                if (AccessibilityUI::ScreenReaderAnnouncer::isScreenReaderActive())
+                    AccessibilityUI::ScreenReaderAnnouncer::announce(
+                        safeThis->languageSelectorButton, safeThis->languageSelectorButton.getTitle());
                 return;
             }
 
@@ -1267,7 +1304,12 @@ void ParameterPanel::showLanguageMenu()
             const auto& available =
                 Localization::getInstance().getAvailableLanguages();
             if (index < available.size())
+            {
                 safeThis->applyLanguageSelection(available[index].code);
+                if (AccessibilityUI::ScreenReaderAnnouncer::isScreenReaderActive())
+                    AccessibilityUI::ScreenReaderAnnouncer::announce(
+                        safeThis->languageSelectorButton, safeThis->languageSelectorButton.getTitle());
+            }
         });
 }
 
@@ -1527,15 +1569,29 @@ void ParameterPanel::showAnalysisModeMenu()
     addItem(kAnalysisModeMenuPolyphonicId, modeName(AnalysisMode::Polyphonic),
             state.userChosen && state.mode == AnalysisMode::Polyphonic);
 
+    const int selectedId = !state.userChosen
+                               ? kAnalysisModeMenuAutoId
+                               : (state.mode == AnalysisMode::Vocal ? kAnalysisModeMenuVocalId
+                                                                    : kAnalysisModeMenuPolyphonicId);
+
     menu.showMenuAsync(
         juce::PopupMenu::Options()
             .withTargetComponent(&analysisModeButton)
             .withParentComponent(this)
-            .withMinimumWidth(analysisModeButton.getWidth()),
+            .withMinimumWidth(analysisModeButton.getWidth())
+            .withInitiallySelectedItem(selectedId)
+            .withItemThatMustBeVisible(selectedId),
         [safeThis = juce::Component::SafePointer<ParameterPanel>(this)](int result)
         {
             if (safeThis == nullptr || safeThis->project == nullptr)
                 return;
+            if (result == 0)
+            {
+                if (AccessibilityUI::ScreenReaderAnnouncer::isScreenReaderActive())
+                    AccessibilityUI::ScreenReaderAnnouncer::announce(
+                        safeThis->analysisModeButton, TR("dialog.cancel"));
+                return;
+            }
             auto next = safeThis->project->getAnalysisMode();
             if (result == kAnalysisModeMenuAutoId)
             {
@@ -1554,6 +1610,9 @@ void ParameterPanel::showAnalysisModeMenu()
                 return;
             }
             safeThis->requestAnalysisMode(next);
+            if (AccessibilityUI::ScreenReaderAnnouncer::isScreenReaderActive())
+                AccessibilityUI::ScreenReaderAnnouncer::announce(
+                    safeThis->analysisModeButton, safeThis->analysisModeButton.getTitle());
         });
 }
 
@@ -1640,35 +1699,56 @@ void ParameterPanel::showRenderDeviceMenu()
 
     juce::PopupMenu menu;
     menu.setLookAndFeel(&getPitchPopupLookAndFeel());
+    int selectedId = 0;
     for (int i = 0; i < renderDeviceNames.size(); ++i)
     {
+        const int id = kRenderDeviceMenuBaseId + i;
+        const bool selected = i == renderDeviceIndex;
+        if (selected)
+            selectedId = id;
         const auto label = getRenderDeviceLabel(renderDeviceNames[i]);
-        menu.addCustomItem(kRenderDeviceMenuBaseId + i,
+        menu.addCustomItem(id,
                            std::make_unique<HoverMenuItemComponent>(
-                               label, i == renderDeviceIndex),
+                               label, selected),
                            nullptr, label);
     }
 
+    auto options = juce::PopupMenu::Options()
+        .withTargetComponent(&renderDeviceButton)
+        .withParentComponent(this)
+        .withMinimumWidth(renderDeviceButton.getWidth());
+    if (selectedId > 0)
+        options = options.withInitiallySelectedItem(selectedId).withItemThatMustBeVisible(selectedId);
+
     menu.showMenuAsync(
-        juce::PopupMenu::Options()
-            .withTargetComponent(&renderDeviceButton)
-            .withParentComponent(this)
-            .withMinimumWidth(renderDeviceButton.getWidth()),
+        options,
         [safeThis = juce::Component::SafePointer<ParameterPanel>(this)](int result)
         {
-            if (safeThis == nullptr || result < kRenderDeviceMenuBaseId)
+            if (safeThis == nullptr)
+                return;
+            if (result == 0)
+            {
+                if (AccessibilityUI::ScreenReaderAnnouncer::isScreenReaderActive())
+                    AccessibilityUI::ScreenReaderAnnouncer::announce(
+                        safeThis->renderDeviceButton, TR("dialog.cancel"));
+                return;
+            }
+            if (result < kRenderDeviceMenuBaseId)
                 return;
 
             const int index = result - kRenderDeviceMenuBaseId;
             if (!juce::isPositiveAndBelow(index, safeThis->renderDeviceNames.size()))
                 return;
-            if (index == safeThis->renderDeviceIndex)
-                return;
-
-            safeThis->renderDeviceIndex = index;
-            safeThis->refreshRenderDeviceRow();
-            if (safeThis->onRenderDeviceChanged)
-                safeThis->onRenderDeviceChanged(index);
+            if (index != safeThis->renderDeviceIndex)
+            {
+                safeThis->renderDeviceIndex = index;
+                safeThis->refreshRenderDeviceRow();
+                if (safeThis->onRenderDeviceChanged)
+                    safeThis->onRenderDeviceChanged(index);
+            }
+            if (AccessibilityUI::ScreenReaderAnnouncer::isScreenReaderActive())
+                AccessibilityUI::ScreenReaderAnnouncer::announce(
+                    safeThis->renderDeviceButton, safeThis->renderDeviceButton.getTitle());
         });
 }
 
@@ -1858,20 +1938,33 @@ void ParameterPanel::showDragSnapModeMenu()
             scaleText, dragSnapMode == DragSnapMode::Scale),
         nullptr, scaleText);
 
+    const int selectedId = (dragSnapMode == DragSnapMode::Scale) ? scaleId : chromaticId;
     menu.showMenuAsync(
         juce::PopupMenu::Options()
             .withTargetComponent(&dragSnapModeButton)
             .withParentComponent(this)
-            .withMinimumWidth(dragSnapModeButton.getWidth()),
+            .withMinimumWidth(dragSnapModeButton.getWidth())
+            .withInitiallySelectedItem(selectedId)
+            .withItemThatMustBeVisible(selectedId),
         [safeThis = juce::Component::SafePointer<ParameterPanel>(this)](int result)
         {
             if (safeThis == nullptr)
                 return;
+            if (result == 0)
+            {
+                if (AccessibilityUI::ScreenReaderAnnouncer::isScreenReaderActive())
+                    AccessibilityUI::ScreenReaderAnnouncer::announce(
+                        safeThis->dragSnapModeButton, TR("dialog.cancel"));
+                return;
+            }
             if (result == 7301)
                 safeThis->setDragSnapModeInternal(
                     DragSnapMode::Chromatic, true);
             else if (result == 7302)
                 safeThis->setDragSnapModeInternal(DragSnapMode::Scale, true);
+            if (AccessibilityUI::ScreenReaderAnnouncer::isScreenReaderActive())
+                AccessibilityUI::ScreenReaderAnnouncer::announce(
+                    safeThis->dragSnapModeButton, safeThis->dragSnapModeButton.getTitle());
         });
 }
 
@@ -1885,11 +1978,16 @@ void ParameterPanel::showDoubleClickSnapModeMenu()
     juce::PopupMenu menu;
     menu.setLookAndFeel(&getPitchPopupLookAndFeel());
     const auto selectedMode = project->getDoubleClickSnapMode();
+    int selectedId = 1;
     for (size_t index = 0; index < modes.size(); ++index)
     {
+        const int id = static_cast<int>(index) + 1;
+        const bool selected = modes[index] == selectedMode;
+        if (selected)
+            selectedId = id;
         const auto text = getDoubleClickSnapModeLabel(modes[index]);
-        menu.addCustomItem(static_cast<int>(index) + 1,
-                           std::make_unique<HoverMenuItemComponent>(text, modes[index] == selectedMode),
+        menu.addCustomItem(id,
+                           std::make_unique<HoverMenuItemComponent>(text, selected),
                            nullptr, text);
     }
 
@@ -1897,24 +1995,38 @@ void ParameterPanel::showDoubleClickSnapModeMenu()
         juce::PopupMenu::Options()
             .withTargetComponent(&doubleClickSnapBox)
             .withParentComponent(this)
-            .withMinimumWidth(doubleClickSnapBox.getWidth()),
+            .withMinimumWidth(doubleClickSnapBox.getWidth())
+            .withInitiallySelectedItem(selectedId)
+            .withItemThatMustBeVisible(selectedId),
         [safeThis = juce::Component::SafePointer<ParameterPanel>(this),
          openedProject = project, modes](int result)
         {
-            if (!safeThis || safeThis->project != openedProject ||
+            if (!safeThis)
+                return;
+            if (result == 0)
+            {
+                if (AccessibilityUI::ScreenReaderAnnouncer::isScreenReaderActive())
+                    AccessibilityUI::ScreenReaderAnnouncer::announce(
+                        safeThis->doubleClickSnapBox, TR("dialog.cancel"));
+                return;
+            }
+            if (safeThis->project != openedProject ||
                 !juce::isPositiveAndBelow(result - 1, static_cast<int>(modes.size())))
                 return;
 
             const auto mode = modes[static_cast<size_t>(result - 1)];
-            if (openedProject->getDoubleClickSnapMode() == mode)
-                return;
-
-            openedProject->setDoubleClickSnapMode(mode);
-            const auto modeLabel = getDoubleClickSnapModeLabel(mode);
-            safeThis->doubleClickSnapBox.setButtonText(modeLabel);
-            safeThis->doubleClickSnapBox.setTitle(TR("param.double_click_snap") + ": " + modeLabel);
-            if (safeThis->onDoubleClickSnapModeChanged)
-                safeThis->onDoubleClickSnapModeChanged();
+            if (openedProject->getDoubleClickSnapMode() != mode)
+            {
+                openedProject->setDoubleClickSnapMode(mode);
+                const auto modeLabel = getDoubleClickSnapModeLabel(mode);
+                safeThis->doubleClickSnapBox.setButtonText(modeLabel);
+                safeThis->doubleClickSnapBox.setTitle(TR("param.double_click_snap") + ": " + modeLabel);
+                if (safeThis->onDoubleClickSnapModeChanged)
+                    safeThis->onDoubleClickSnapModeChanged();
+            }
+            if (AccessibilityUI::ScreenReaderAnnouncer::isScreenReaderActive())
+                AccessibilityUI::ScreenReaderAnnouncer::announce(
+                    safeThis->doubleClickSnapBox, safeThis->doubleClickSnapBox.getTitle());
         });
 }
 
@@ -1924,12 +2036,16 @@ void ParameterPanel::showTimelineBeatMenu()
     juce::PopupMenu menu;
     menu.setLookAndFeel(&getPitchPopupLookAndFeel());
 
+    int selectedId = 0;
     for (size_t i = 0; i < kTimelineBeatOptions.size(); ++i)
     {
         const auto& option = kTimelineBeatOptions[i];
         const bool selected = timelineBeatNumerator == option.numerator &&
                               timelineBeatDenominator == option.denominator;
-        menu.addCustomItem(menuBaseId + static_cast<int>(i),
+        const int id = menuBaseId + static_cast<int>(i);
+        if (selected)
+            selectedId = id;
+        menu.addCustomItem(id,
                            std::make_unique<HoverMenuItemComponent>(
                                option.label, selected),
                            nullptr, option.label);
@@ -1939,12 +2055,21 @@ void ParameterPanel::showTimelineBeatMenu()
         .withTargetComponent(&timelineBeatButton)
         .withParentComponent(this)
         .withMinimumWidth(timelineBeatButton.getWidth());
+    if (selectedId > 0)
+        options = options.withInitiallySelectedItem(selectedId).withItemThatMustBeVisible(selectedId);
 
     menu.showMenuAsync(options,
                        [safeThis = juce::Component::SafePointer<ParameterPanel>(this)](int result)
                        {
-                           if (safeThis == nullptr || result == 0)
+                           if (safeThis == nullptr)
                                return;
+                           if (result == 0)
+                           {
+                               if (AccessibilityUI::ScreenReaderAnnouncer::isScreenReaderActive())
+                                   AccessibilityUI::ScreenReaderAnnouncer::announce(
+                                       safeThis->timelineBeatButton, TR("dialog.cancel"));
+                               return;
+                           }
 
                            constexpr int menuBaseId = 7500;
                            const int idx = result - menuBaseId;
@@ -1953,6 +2078,9 @@ void ParameterPanel::showTimelineBeatMenu()
                                const auto& option = kTimelineBeatOptions[static_cast<size_t>(idx)];
                                safeThis->setTimelineBeatSignatureInternal(
                                    option.numerator, option.denominator, true);
+                               if (AccessibilityUI::ScreenReaderAnnouncer::isScreenReaderActive())
+                                   AccessibilityUI::ScreenReaderAnnouncer::announce(
+                                       safeThis->timelineBeatButton, safeThis->timelineBeatButton.getTitle());
                            }
                        });
 }
@@ -1963,12 +2091,17 @@ void ParameterPanel::showTimelineGridMenu()
     juce::PopupMenu menu;
     menu.setLookAndFeel(&getPitchPopupLookAndFeel());
 
+    int selectedId = 0;
     for (size_t i = 0; i < kTimelineGridOptions.size(); ++i)
     {
         const auto& option = kTimelineGridOptions[i];
-        menu.addCustomItem(menuBaseId + static_cast<int>(i),
+        const bool selected = timelineGridDivision == option.division;
+        const int id = menuBaseId + static_cast<int>(i);
+        if (selected)
+            selectedId = id;
+        menu.addCustomItem(id,
                            std::make_unique<HoverMenuItemComponent>(
-                               option.label, timelineGridDivision == option.division),
+                               option.label, selected),
                            nullptr, option.label);
     }
 
@@ -1976,12 +2109,21 @@ void ParameterPanel::showTimelineGridMenu()
         .withTargetComponent(&timelineGridButton)
         .withParentComponent(this)
         .withMinimumWidth(timelineGridButton.getWidth());
+    if (selectedId > 0)
+        options = options.withInitiallySelectedItem(selectedId).withItemThatMustBeVisible(selectedId);
 
     menu.showMenuAsync(options,
                        [safeThis = juce::Component::SafePointer<ParameterPanel>(this)](int result)
                        {
-                           if (safeThis == nullptr || result == 0)
+                           if (safeThis == nullptr)
                                return;
+                           if (result == 0)
+                           {
+                               if (AccessibilityUI::ScreenReaderAnnouncer::isScreenReaderActive())
+                                   AccessibilityUI::ScreenReaderAnnouncer::announce(
+                                       safeThis->timelineGridButton, TR("dialog.cancel"));
+                               return;
+                           }
 
                            constexpr int menuBaseId = 7600;
                            const int idx = result - menuBaseId;
@@ -1989,6 +2131,34 @@ void ParameterPanel::showTimelineGridMenu()
                            {
                                safeThis->setTimelineGridDivisionInternal(
                                    kTimelineGridOptions[static_cast<size_t>(idx)].division, true);
+                               if (AccessibilityUI::ScreenReaderAnnouncer::isScreenReaderActive())
+                                   AccessibilityUI::ScreenReaderAnnouncer::announce(
+                                       safeThis->timelineGridButton, safeThis->timelineGridButton.getTitle());
                            }
                        });
+}
+
+void ParameterPanel::focusFirstControl()
+{
+    // Ставим фокус явно на первую видимую радиокнопку верхнего блока (AI Resynthesis / Harmonic),
+    // чтобы не зависеть от геометрического порядка getDefaultComponent().
+    juce::Component* candidates[] = {
+        showsAnalysisCard ? static_cast<juce::Component*>(&harmonicDetectorToggle)
+                          : static_cast<juce::Component*>(&vocoderEngineToggle),
+        showsAnalysisCard ? static_cast<juce::Component*>(&guidedDetectorToggle)
+                          : static_cast<juce::Component*>(&psolaEngineToggle),
+        &analysisModeButton,
+        &languageSelectorButton
+    };
+    for (auto* c : candidates)
+    {
+        if (c != nullptr && c->isShowing() && c->isEnabled() && c->getWantsKeyboardFocus())
+        {
+            c->grabKeyboardFocus();
+            return;
+        }
+    }
+    if (auto traverser = createFocusTraverser())
+        if (auto* first = traverser->getDefaultComponent(this))
+            first->grabKeyboardFocus();
 }

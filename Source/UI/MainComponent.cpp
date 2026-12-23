@@ -1084,12 +1084,7 @@ MainComponent::MainComponent(bool enableAudioDevice)
         return;
       if (visible)
       {
-        if (auto traverser = self->parameterPanel.createFocusTraverser())
-          if (auto *first = traverser->getDefaultComponent(&self->parameterPanel))
-          {
-            first->grabKeyboardFocus();
-            return;
-          }
+        self->parameterPanel.focusFirstControl();
       }
       else if (self->parameterPanel.hasKeyboardFocus(true))
       {
