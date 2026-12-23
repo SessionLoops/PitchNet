@@ -1657,7 +1657,7 @@ void PitchNetAudioProcessor::requestCapturedAudioAnalysis(
   if (mode.has_value()) {
     captureOptions.trackMode = mode->mode;
     captureOptions.trackDetector = mode->detector;
-    captureOptions.trackModeUserChosen = true;
+    captureOptions.trackModeUserChosen = mode->userChosen; // false: Auto
   } else if (previousCapturedProject &&
       previousCapturedProject->getAudioData().waveform.getNumSamples() > 0) {
     const auto &state = previousCapturedProject->getAnalysisMode();
@@ -1899,7 +1899,8 @@ void PitchNetAudioProcessor::requestCapturedAudioAnalysis(
           publishPersistentProjectSnapshot(*araAnalysisProjectSnapshot);
           bindRealtimeProcessorHeadless();
         }
-      });
+      },
+      std::move(captureOptions));
 }
 
 PitchUndoManager* PitchNetAudioProcessor::getTrackUndoManager(const juce::String& key)
