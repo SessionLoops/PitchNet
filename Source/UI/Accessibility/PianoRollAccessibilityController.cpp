@@ -931,31 +931,17 @@ bool PianoRollAccessibilityController::handleKeyPress(const juce::KeyPress& key)
         return false;
     }
 
-    // Alt+Вверх/Вниз (без Ctrl): в режиме высоты — ±1 хроматический полутон мимо тональности;
-    // Alt+Shift+Влево/Вправо намеренно НЕ перехватываем — они двигают курсор REAPER по сетке!
+    // Alt+Shift+Вверх/Вниз: крупный шаг (октава). Хроматический полутон — на переназначаемой
+    // команде Ctrl+Alt+Вверх/Вниз; Alt+Shift+Влево/Вправо отданы курсору REAPER.
     if (alt && !ctrl)
     {
-        if (keyCode == juce::KeyPress::upKey || keyCode == juce::KeyPress::downKey)
+        if (shift && (keyCode == juce::KeyPress::upKey || keyCode == juce::KeyPress::downKey))
         {
             const int dir = keyCode == juce::KeyPress::upKey ? 1 : -1;
-            if (activeProperty_ == PropertyMode::Pitch && !shift)
-                return adjustPitchChromaticStep(dir);
             return adjustActiveProperty(dir, mods);
         }
 
         return false;
-    }
-
-    // Home / End без модификаторов для быстрого перехода к первой/последней ноте
-    if (!shift && keyCode == juce::KeyPress::homeKey)
-    {
-        flushPendingCommit();
-        return navigateFirstOrLast(false);
-    }
-    if (!shift && keyCode == juce::KeyPress::endKey)
-    {
-        flushPendingCommit();
-        return navigateFirstOrLast(true);
     }
 
     // Unmodified or Shift-only navigation & continuous keys inside the Piano Roll:
@@ -1586,9 +1572,84 @@ bool PianoRollAccessibilityController::navigateOutOfTuneNotes(int direction)
         return true;
     }
 
-    constexpr float kOutOfTuneThresholdSemitones = 0.15f; // > 15 центов от целевой ступени
     const int refHz = proj->getPitchReferenceHz();
+    const float refOffset = ScaleUtils::getReferenceOffsetSemitones(refHz);
     const int step = direction >= 0 ? 1 : -1;
+    const double cursor = owner_.getCursorTime();
+
+    struct OutOfTuneCheck
+    {
+        bool isOutOfTune = false;
+        juce::String reason;
+    };
+
+    // Умный каскад цели: MIDI-референс (если видим и есть нота) -> выбранная тональность -> полутон.
+    auto checkOutOfTune = [&](float midi, double startSec, double endSec, float threshold) -> OutOfTuneCheck
+    {
+        if (owner_.midiReferenceVisible && !owner_.midiReferenceNotes.empty())
+        {
+            const auto placement = owner_.getMidiReferencePlacement();
+            const double s = std::max<double>(placement.start, startSec);
+            const double e = std::min<double>(placement.end, endSec);
+            if (e > s)
+            {
+                const auto refTarget = MidiReference::findPitchWithGreatestOverlap(
+                    owner_.midiReferenceNotes, s - placement.origin, e - placement.origin);
+                if (refTarget.has_value())
+                {
+                    const float targetMidi = static_cast<float>(*refTarget) + refOffset;
+                    if (std::abs(midi - targetMidi) > threshold)
+                    {
+                        return {true, TR("a11y.ref_target")
+                                          .replace("{note}", MusicalSpeechFormatter::midiNoteName(*refTarget))};
+                    }
+                    return {};
+                }
+            }
+        }
+
+        const bool hasScale = owner_.selectedScaleMode != ScaleMode::Chromatic &&
+                              owner_.selectedScaleMode != ScaleMode::None &&
+                              owner_.selectedScaleRootNote >= 0;
+        if (hasScale)
+        {
+            const float targetMidi = ScaleUtils::snapMidiToScale(
+                midi, owner_.selectedScaleMode, owner_.selectedScaleRootNote, refHz);
+            if (std::abs(midi - targetMidi) > threshold)
+            {
+                const int roundedMidi = static_cast<int>(std::round(midi - refOffset));
+                juce::String reason;
+                if (!ScaleUtils::isPitchClassInScale(
+                        owner_.selectedScaleMode, roundedMidi, owner_.selectedScaleRootNote))
+                {
+                    const int targetNote = static_cast<int>(std::round(targetMidi - refOffset));
+                    reason = TR("a11y.out_of_scale_target")
+                                 .replace("{note}", MusicalSpeechFormatter::midiNoteName(targetNote));
+                }
+                return {true, reason};
+            }
+            return {};
+        }
+
+        const float targetMidi = ScaleUtils::snapMidiToSemitone(midi, refHz);
+        if (std::abs(midi - targetMidi) > threshold)
+            return {true, {}};
+        return {};
+    };
+
+    auto formatHitMessage = [&](int index, int total, float midi, const juce::String& reason, bool wrapped)
+    {
+        juce::String msg;
+        if (wrapped)
+            msg += TR(step > 0 ? "a11y.wrapped_from_start" : "a11y.wrapped_from_end") + ": ";
+        msg += TR("a11y.note_of")
+                   .replace("{index}", juce::String(index + 1))
+                   .replace("{total}", juce::String(total)) +
+               ", " + MusicalSpeechFormatter::formatPitchAndCents(midi, refHz);
+        if (reason.isNotEmpty())
+            msg += ", " + reason;
+        return msg;
+    };
 
     if (owner_.isPolyphonicActive())
     {
@@ -1600,20 +1661,62 @@ bool PianoRollAccessibilityController::navigateOutOfTuneNotes(int direction)
             return true;
         }
 
-        const int curIdx = (polyFocusOrderIndex_ >= 0 && polyFocusOrderIndex_ < static_cast<int>(ordered.size()))
-                               ? polyFocusOrderIndex_
-                               : (step > 0 ? -1 : static_cast<int>(ordered.size()));
-
-        for (int i = curIdx + step; i >= 0 && i < static_cast<int>(ordered.size()); i += step)
+        const int total = static_cast<int>(ordered.size());
+        const bool hasFocus = polyFocusOrderIndex_ >= 0 && polyFocusOrderIndex_ < total;
+        int startIdx = 0;
+        if (hasFocus)
         {
-            const auto& n = ordered[static_cast<size_t>(i)];
+            startIdx = polyFocusOrderIndex_ + step;
+        }
+        else if (step > 0)
+        {
+            startIdx = 0;
+            for (int i = 0; i < total; ++i)
+            {
+                if (ordered[static_cast<size_t>(i)].startSeconds >= cursor - 1.0e-3)
+                {
+                    startIdx = i;
+                    break;
+                }
+            }
+        }
+        else
+        {
+            startIdx = total - 1;
+            for (int i = total - 1; i >= 0; --i)
+            {
+                if (ordered[static_cast<size_t>(i)].startSeconds <= cursor + 1.0e-3)
+                {
+                    startIdx = i;
+                    break;
+                }
+            }
+        }
+
+        const int maxChecks = hasFocus ? (total - 1) : total;
+        bool wrapped = false;
+        int idx = startIdx;
+        for (int checked = 0; checked < maxChecks; ++checked, idx += step)
+        {
+            if (idx >= total)
+            {
+                idx = 0;
+                wrapped = true;
+            }
+            else if (idx < 0)
+            {
+                idx = total - 1;
+                wrapped = true;
+            }
+
+            const auto& n = ordered[static_cast<size_t>(idx)];
             if (n.muted)
                 continue;
-            const float target = owner_.getDoubleClickSnapTarget(n.midi, n.startSeconds, n.endSeconds);
-            if (std::abs(n.midi - target) > kOutOfTuneThresholdSemitones)
+            const auto res = checkOutOfTune(n.midi, n.startSeconds, n.endSeconds, 0.15f);
+            if (res.isOutOfTune)
             {
-                polyAnchorOrderIndex_ = i;
-                polyFocusOrderIndex_ = i;
+                polyAnchorOrderIndex_ = idx;
+                polyFocusOrderIndex_ = idx;
                 layer.select(n.key, false);
                 ensureNoteVisibleInViewport(n.startSeconds, n.endSeconds, n.midi);
                 owner_.repaint();
@@ -1623,7 +1726,7 @@ bool PianoRollAccessibilityController::navigateOutOfTuneNotes(int direction)
                     const int ef = std::max(sf + 1, secondsToFrames(static_cast<float>(n.endSeconds)));
                     playSingleNoteAutoPreview(sf, ef);
                 }
-                announce(MusicalSpeechFormatter::formatPitchAndCents(n.midi, refHz));
+                announce(formatHitMessage(idx, total, n.midi, res.reason, wrapped));
                 return true;
             }
         }
@@ -1639,23 +1742,96 @@ bool PianoRollAccessibilityController::navigateOutOfTuneNotes(int direction)
         return true;
     }
 
+    const auto& audioData = proj->getAudioData();
+    const int total = static_cast<int>(ordered.size());
     const int curIdx = findFocusedVocalIndex(ordered);
-    const int startIdx = (curIdx >= 0) ? (curIdx + step) : (step > 0 ? 0 : static_cast<int>(ordered.size()) - 1);
+    const bool hasFocus = curIdx >= 0 && curIdx < total;
 
-    for (int i = startIdx; i >= 0 && i < static_cast<int>(ordered.size()); i += step)
+    int startIdx = 0;
+    if (hasFocus)
     {
-        Note* note = ordered[static_cast<size_t>(i)];
+        startIdx = curIdx + step;
+    }
+    else if (step > 0)
+    {
+        startIdx = 0;
+        for (int i = 0; i < total; ++i)
+        {
+            if (framesToSeconds(ordered[static_cast<size_t>(i)]->getStartFrame()) >= cursor - 1.0e-3)
+            {
+                startIdx = i;
+                break;
+            }
+        }
+    }
+    else
+    {
+        startIdx = total - 1;
+        for (int i = total - 1; i >= 0; --i)
+        {
+            if (framesToSeconds(ordered[static_cast<size_t>(i)]->getStartFrame()) <= cursor + 1.0e-3)
+            {
+                startIdx = i;
+                break;
+            }
+        }
+    }
+
+    // Отсеиваем короткие транзиенты (< 60 мс) и почти полностью шипящие/невокализованные фрагменты.
+    auto isMostlyUnvoicedOrSibilant = [&](const Note& note) -> bool
+    {
+        if (audioData.voicedMask.empty())
+            return false;
+        const int sf = std::max(0, note.getStartFrame());
+        const int ef = std::min(static_cast<int>(audioData.voicedMask.size()), note.getEndFrame());
+        const int len = ef - sf;
+        if (len <= 0)
+            return false;
+        int cleanVoiced = 0;
+        for (int f = sf; f < ef; ++f)
+        {
+            const bool voiced = audioData.voicedMask[static_cast<size_t>(f)];
+            const bool cleanLabel = static_cast<size_t>(f) >= audioData.breathSibilance.size() ||
+                                    audioData.breathSibilance[static_cast<size_t>(f)] == 0;
+            if (voiced && cleanLabel)
+                ++cleanVoiced;
+        }
+        return cleanVoiced < 3 && (static_cast<float>(cleanVoiced) / static_cast<float>(len)) < 0.35f;
+    };
+
+    const int maxChecks = hasFocus ? (total - 1) : total;
+    bool wrapped = false;
+    int idx = startIdx;
+    for (int checked = 0; checked < maxChecks; ++checked, idx += step)
+    {
+        if (idx >= total)
+        {
+            idx = 0;
+            wrapped = true;
+        }
+        else if (idx < 0)
+        {
+            idx = total - 1;
+            wrapped = true;
+        }
+
+        Note* note = ordered[static_cast<size_t>(idx)];
+        const double durSec = framesToSeconds(note->getDurationFrames());
+        if (durSec < 0.06 || isMostlyUnvoicedOrSibilant(*note))
+            continue;
+
+        const float threshold = (durSec < 0.13) ? 0.30f : 0.15f;
         const float midi = note->getAdjustedMidiNote();
-        const float target = owner_.getDoubleClickSnapTarget(*note);
-        if (std::abs(midi - target) > kOutOfTuneThresholdSemitones)
+        const double startSec = framesToSeconds(note->getStartFrame());
+        const double endSec = framesToSeconds(note->getEndFrame());
+        const auto res = checkOutOfTune(midi, startSec, endSec, threshold);
+        if (res.isOutOfTune)
         {
             proj->deselectAllNotes();
-            vocalAnchorIndex_ = i;
-            vocalFocusIndex_ = i;
+            vocalAnchorIndex_ = idx;
+            vocalFocusIndex_ = idx;
             note->setSelected(true);
-            ensureNoteVisibleInViewport(framesToSeconds(note->getStartFrame()),
-                                        framesToSeconds(note->getEndFrame()),
-                                        midi);
+            ensureNoteVisibleInViewport(startSec, endSec, midi);
             owner_.updatePitchToolHandlesFromSelection();
             owner_.updatePreviewButtonBounds();
             if (owner_.onNoteSelected)
@@ -1663,10 +1839,7 @@ bool PianoRollAccessibilityController::navigateOutOfTuneNotes(int direction)
             owner_.repaint();
             if (autoPreviewOnNavigate_)
                 playSingleNoteAutoPreview(note->getStartFrame(), note->getEndFrame());
-            announce(TR("a11y.note_of")
-                         .replace("{index}", juce::String(i + 1))
-                         .replace("{total}", juce::String(ordered.size())) +
-                     ", " + MusicalSpeechFormatter::formatPitchAndCents(midi, refHz));
+            announce(formatHitMessage(idx, total, midi, res.reason, wrapped));
             return true;
         }
     }
