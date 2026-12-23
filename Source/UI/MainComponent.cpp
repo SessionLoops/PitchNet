@@ -5703,7 +5703,7 @@ void MainComponent::getAllCommands(juce::Array<juce::CommandID> &commands)
         CommandIDs::a11yNudgePitchDownChromatic,
         CommandIDs::a11yNextOutOfTuneNote,
         CommandIDs::a11yPrevOutOfTuneNote,
-        CommandIDs::a11ySplitAtCursor,
+        CommandIDs::a11yCompareReference,
         CommandIDs::a11yNextChordGroup,
         CommandIDs::a11yPrevChordGroup};
     commands.addArray(a11yCommands, sizeof(a11yCommands) / sizeof(a11yCommands[0]));
@@ -5937,7 +5937,7 @@ void MainComponent::getCommandInfo(juce::CommandID commandID,
   case CommandIDs::a11yNudgePitchDownChromatic:
   case CommandIDs::a11yNextOutOfTuneNote:
   case CommandIDs::a11yPrevOutOfTuneNote:
-  case CommandIDs::a11ySplitAtCursor:
+  case CommandIDs::a11yCompareReference:
   case CommandIDs::a11yNextChordGroup:
   case CommandIDs::a11yPrevChordGroup:
   {
@@ -6147,10 +6147,10 @@ void MainComponent::getCommandInfo(juce::CommandID commandID,
         result.addDefaultKeypress('n', juce::ModifierKeys::shiftModifier);
         result.setActive(a11yActive && project != nullptr);
         break;
-      case CommandIDs::a11ySplitAtCursor:
-        result.setInfo(TR("a11y.cmd.split_at_cursor"), TR("a11y.cmd.split_at_cursor"), a11yCat, 0);
-        result.addDefaultKeypress('x', juce::ModifierKeys::shiftModifier);
-        result.setActive(a11yActive && project != nullptr && !pianoRoll.isPolyphonicActive());
+      case CommandIDs::a11yCompareReference:
+        result.setInfo(TR("a11y.cmd.compare_reference"), TR("a11y.cmd.compare_reference"), a11yCat, 0);
+        result.addDefaultKeypress('i', juce::ModifierKeys::shiftModifier);
+        result.setActive(a11yActive && project != nullptr);
         break;
       case CommandIDs::a11yNextChordGroup:
         result.setInfo(TR("a11y.cmd.next_chord_group"), TR("a11y.cmd.next_chord_group"), a11yCat, 0);
@@ -6404,7 +6404,7 @@ bool MainComponent::perform(const ApplicationCommandTarget::InvocationInfo &info
   case CommandIDs::a11yNudgePitchDownChromatic:
   case CommandIDs::a11yNextOutOfTuneNote:
   case CommandIDs::a11yPrevOutOfTuneNote:
-  case CommandIDs::a11ySplitAtCursor:
+  case CommandIDs::a11yCompareReference:
   case CommandIDs::a11yNextChordGroup:
   case CommandIDs::a11yPrevChordGroup:
     if (auto *a11y = pianoRoll.getAccessibilityController();

@@ -1014,38 +1014,55 @@ void ParameterPanel::setProject(Project* proj)
 
 void ParameterPanel::refreshLocalisedText()
 {
+    const auto renderingTitle = TR(showsAnalysisCard ? "panel.analysis" : "panel.rendering");
+    const auto pitchTitle = TR("panel.pitch");
+    const auto timeTitle = TR("panel.time");
+    const auto midiTitle = TR("panel.midi");
+    const auto uiTitle = TR("panel.ui");
+
     languageSectionLabel.setText(TR("panel.language"), juce::dontSendNotification);
     refreshLanguageButtonText();
 
-    pitchSectionLabel.setText(TR("panel.pitch"), juce::dontSendNotification);
-    timeSectionLabel.setText(TR("panel.time"), juce::dontSendNotification);
-    synthesisSectionLabel.setText(TR(showsAnalysisCard ? "panel.analysis" : "panel.rendering"),
-                                  juce::dontSendNotification);
+    pitchSectionLabel.setText(pitchTitle, juce::dontSendNotification);
+    timeSectionLabel.setText(timeTitle, juce::dontSendNotification);
+    synthesisSectionLabel.setText(renderingTitle, juce::dontSendNotification);
     harmonicDetectorToggle.setButtonText(TR("param.detector_harmonic"));
     guidedDetectorToggle.setButtonText(TR("param.detector_guided"));
+    harmonicDetectorToggle.setTitle(renderingTitle + ": " + TR("param.detector_harmonic"));
+    guidedDetectorToggle.setTitle(renderingTitle + ": " + TR("param.detector_guided"));
     harmonicDetectorToggle.setTooltip(TR("tooltip.detector_harmonic"));
     guidedDetectorToggle.setTooltip(TR("tooltip.detector_guided"));
-    uiSectionLabel.setText(TR("panel.ui"), juce::dontSendNotification);
+    uiSectionLabel.setText(uiTitle, juce::dontSendNotification);
     brightnessLabel.setText(TR("param.brightness"), juce::dontSendNotification);
     brightnessSlider.setName(TR("param.brightness"));
-    brightnessSlider.setTitle(TR("param.brightness"));
+    brightnessSlider.setTitle(uiTitle + ": " + TR("param.brightness"));
     showBreathsAndSibilanceToggle.setButtonText(TR("param.show_breaths_and_sibilance"));
+    showBreathsAndSibilanceToggle.setTitle(uiTitle + ": " + TR("param.show_breaths_and_sibilance"));
     showChordTrackToggle.setButtonText(TR("param.show_chord_track"));
+    showChordTrackToggle.setTitle(uiTitle + ": " + TR("param.show_chord_track"));
     shortcutsButton.setButtonText(TR("param.navigation_shortcuts"));
+    shortcutsButton.setTitle(uiTitle + ": " + TR("param.navigation_shortcuts"));
     shortcutsButton.setTooltip(TR("tooltip.navigation_shortcuts"));
     midiDragButton.setButtonText(TR("param.midi_drag"));
+    midiDragButton.setTitle(midiTitle + ": " + TR("param.midi_drag"));
     midiDragButton.setTooltip(TR("tooltip.midi_drag"));
-    midiReferenceSectionLabel.setText(TR("panel.midi"), juce::dontSendNotification);
+    midiReferenceSectionLabel.setText(midiTitle, juce::dontSendNotification);
     midiReferenceVisibilityToggle.setButtonText(TR("param.show_midi_reference"));
+    midiReferenceVisibilityToggle.setTitle(midiTitle + ": " + TR("param.show_midi_reference"));
     midiReferenceAlignToSongToggle.setButtonText(TR("param.midi_reference_align_song"));
+    midiReferenceAlignToSongToggle.setTitle(midiTitle + ": " + TR("param.midi_reference_align_song"));
     midiReferenceAlignToSongToggle.setTooltip(TR("tooltip.midi_reference_align_song"));
     refreshMidiReferenceControls();
 
     chromaticToggle.setButtonText(TR("param.chromatic"));
+    chromaticToggle.setTitle(pitchTitle + ": " + TR("param.chromatic"));
     scaleToggle.setButtonText(TR("param.scale"));
+    scaleToggle.setTitle(pitchTitle + ": " + TR("param.scale"));
 
     vocoderEngineToggle.setButtonText(TR("param.engine_vocoder"));
+    vocoderEngineToggle.setTitle(renderingTitle + ": " + TR("param.engine_vocoder"));
     psolaEngineToggle.setButtonText(TR("param.engine_psola"));
+    psolaEngineToggle.setTitle(renderingTitle + ": " + TR("param.engine_psola"));
     vocoderEngineToggle.setTooltip(TR(aiResynthesisAvailable ? "tooltip.engine_vocoder"
                                                              : "tooltip.engine_vocoder_unavailable"));
     psolaEngineToggle.setTooltip(TR("tooltip.engine_psola"));
@@ -1056,24 +1073,37 @@ void ParameterPanel::refreshLocalisedText()
 
     referenceLabel.setText(TR("param.reference_a4"), juce::dontSendNotification);
     referenceSlider.setName(TR("param.pitch_reference"));
+    referenceSlider.setTitle(pitchTitle + ": " + TR("param.reference_a4"));
 
     snapToSemitonesToggle.setButtonText(TR("param.drag_snap"));
+    snapToSemitonesToggle.setTitle(pitchTitle + ": " + TR("param.drag_snap"));
 
     beatsTimelineToggle.setButtonText(TR("param.beats"));
+    beatsTimelineToggle.setTitle(timeTitle + ": " + TR("param.beats"));
     timeTimelineToggle.setButtonText(TR("param.time_mode"));
+    timeTimelineToggle.setTitle(timeTitle + ": " + TR("param.time_mode"));
     timelineBeatLabel.setText(TR("param.beat"), juce::dontSendNotification);
     timelineTempoLabel.setText(TR("param.tempo"), juce::dontSendNotification);
     timelineTempoSlider.setName(TR("param.tempo"));
+    timelineTempoSlider.setTitle(timeTitle + ": " + TR("param.tempo"));
     timelineGridLabel.setText(TR("param.grid"), juce::dontSendNotification);
     timelineDragSnapToggle.setButtonText(TR("param.timeline_drag_snap"));
+    timelineDragSnapToggle.setTitle(timeTitle + ": " + TR("param.timeline_drag_snap"));
 
     // Values whose text is itself a translated word.
-    dragSnapModeButton.setButtonText(getDragSnapModeLabel(dragSnapMode));
+    const auto dragSnapLabelText = getDragSnapModeLabel(dragSnapMode);
+    dragSnapModeButton.setButtonText(dragSnapLabelText);
+    dragSnapModeButton.setTitle(TR("param.drag_snap") + ": " + dragSnapLabelText);
     const auto doubleClickSnapText = TR("param.double_click_snap");
+    const auto doubleClickValueText = getDoubleClickSnapModeLabel(
+        project ? project->getDoubleClickSnapMode() : DoubleClickSnapMode::PitchCenter);
     doubleClickSnapLabel.setText(doubleClickSnapText, juce::dontSendNotification);
-    doubleClickSnapBox.setTitle(doubleClickSnapText);
-    doubleClickSnapBox.setButtonText(getDoubleClickSnapModeLabel(
-        project ? project->getDoubleClickSnapMode() : DoubleClickSnapMode::PitchCenter));
+    doubleClickSnapBox.setButtonText(doubleClickValueText);
+    doubleClickSnapBox.setTitle(doubleClickSnapText + ": " + doubleClickValueText);
+    const auto beatLabelText = getTimelineBeatLabel(timelineBeatNumerator, timelineBeatDenominator);
+    timelineBeatButton.setTitle(TR("param.beat") + ": " + beatLabelText);
+    const auto gridLabelText = getTimelineGridLabel(timelineGridDivision);
+    timelineGridButton.setTitle(TR("param.grid") + ": " + gridLabelText);
     refreshRenderDeviceRow();
     if (!getLocalBounds().isEmpty())
         resized();
@@ -1106,9 +1136,10 @@ void ParameterPanel::refreshMidiReferenceControls()
     const auto state = project ? project->getMidiReference() : MidiReference::State{};
     const bool loaded = state.guide != nullptr;
     midiReferenceFileButton.setEnabled(project != nullptr);
-    midiReferenceFileButton.setButtonText(
-        loaded ? state.guide->filename : TR("param.midi_reference_import"));
-    midiReferenceFileButton.setTooltip(midiReferenceFileButton.getButtonText());
+    const auto midiFileText = loaded ? state.guide->filename : TR("param.midi_reference_import");
+    midiReferenceFileButton.setButtonText(midiFileText);
+    midiReferenceFileButton.setTitle(TR("panel.midi") + ": " + midiFileText);
+    midiReferenceFileButton.setTooltip(midiFileText);
     midiReferenceTrackButton.setEnabled(loaded);
     midiReferenceVisibilityToggle.setEnabled(loaded);
     midiReferenceVisibilityToggle.setToggleState(state.visible, juce::dontSendNotification);
@@ -1119,6 +1150,9 @@ void ParameterPanel::refreshMidiReferenceControls()
         ? getMidiReferenceTrackLabel(state.guide->tracks[state.selectedTrack])
         : juce::String{};
     midiReferenceTrackButton.setButtonText(trackName);
+    midiReferenceTrackButton.setTitle(trackName.isNotEmpty()
+                                          ? (TR("panel.midi") + ": " + trackName)
+                                          : (TR("panel.midi") + ": " + TR("param.midi_reference_track")));
     midiReferenceTrackButton.setTooltip(trackName);
 }
 
@@ -1188,6 +1222,7 @@ void ParameterPanel::refreshLanguageButtonText()
     }
 
     languageSelectorButton.setButtonText(text);
+    languageSelectorButton.setTitle(TR("panel.language") + ": " + text);
 }
 
 void ParameterPanel::showLanguageMenu()
@@ -1315,8 +1350,10 @@ void ParameterPanel::updateGlobalSliders()
 {
     isUpdating = true;
     doubleClickSnapBox.setEnabled(project != nullptr);
-    doubleClickSnapBox.setButtonText(getDoubleClickSnapModeLabel(
-        project ? project->getDoubleClickSnapMode() : DoubleClickSnapMode::PitchCenter));
+    const auto dcLabel = getDoubleClickSnapModeLabel(
+        project ? project->getDoubleClickSnapMode() : DoubleClickSnapMode::PitchCenter);
+    doubleClickSnapBox.setButtonText(dcLabel);
+    doubleClickSnapBox.setTitle(TR("param.double_click_snap") + ": " + dcLabel);
     lastNonChromaticMode = ScaleMode::Major;
 
     if (project != nullptr)
@@ -1361,12 +1398,17 @@ void ParameterPanel::updateGlobalSliders()
 
     referenceSlider.setValue(pitchReferenceHz, juce::dontSendNotification);
     snapToSemitonesToggle.setToggleState(snapToSemitones, juce::dontSendNotification);
-    dragSnapModeButton.setButtonText(getDragSnapModeLabel(dragSnapMode));
+    const auto dragSnapText = getDragSnapModeLabel(dragSnapMode);
+    dragSnapModeButton.setButtonText(dragSnapText);
+    dragSnapModeButton.setTitle(TR("param.drag_snap") + ": " + dragSnapText);
     dragSnapModeButton.setEnabled(snapToSemitones);
-    timelineBeatButton.setButtonText(
-        getTimelineBeatLabel(timelineBeatNumerator, timelineBeatDenominator));
+    const auto beatText = getTimelineBeatLabel(timelineBeatNumerator, timelineBeatDenominator);
+    timelineBeatButton.setButtonText(beatText);
+    timelineBeatButton.setTitle(TR("param.beat") + ": " + beatText);
     timelineTempoSlider.setValue(timelineTempoBpm, juce::dontSendNotification);
-    timelineGridButton.setButtonText(getTimelineGridLabel(timelineGridDivision));
+    const auto gridText = getTimelineGridLabel(timelineGridDivision);
+    timelineGridButton.setButtonText(gridText);
+    timelineGridButton.setTitle(TR("param.grid") + ": " + gridText);
     timelineDragSnapToggle.setToggleState(timelineDragSnap, juce::dontSendNotification);
 
     refreshModeToggles();
@@ -1430,15 +1472,19 @@ void ParameterPanel::refreshAnalysisModeRow()
     analysisModeButton.setEnabled(classified);
     if (!classified)
     {
-        analysisModeButton.setButtonText(TR("param.input_type_none"));
+        const auto noneText = TR("param.input_type_none");
+        analysisModeButton.setButtonText(noneText);
+        analysisModeButton.setTitle(TR("param.input_type") + ": " + noneText);
         analysisModeButton.setTooltip({});
         return;
     }
 
     const auto& state = project->getAnalysisMode();
-    analysisModeButton.setButtonText(TR(state.mode == AnalysisMode::Polyphonic
-                                            ? "param.input_polyphonic"
-                                            : "param.input_vocal"));
+    const auto modeText = TR(state.mode == AnalysisMode::Polyphonic
+                                 ? "param.input_polyphonic"
+                                 : "param.input_vocal");
+    analysisModeButton.setButtonText(modeText);
+    analysisModeButton.setTitle(TR("param.input_type") + ": " + modeText);
 
     // Diagnostic detail while the classifier is being tested (English, like
     // the log line in EditorController::classifyInputType).
@@ -1562,10 +1608,11 @@ void ParameterPanel::refreshRenderDeviceRow()
                             synthesisEngine == SynthesisEngineType::Vocoder &&
                             renderDeviceNames.size() > 1;
 
-    renderDeviceButton.setButtonText(
-        juce::isPositiveAndBelow(renderDeviceIndex, renderDeviceNames.size())
-            ? getRenderDeviceLabel(renderDeviceNames[renderDeviceIndex])
-            : TR("param.default_device"));
+    const auto deviceText = juce::isPositiveAndBelow(renderDeviceIndex, renderDeviceNames.size())
+                                ? getRenderDeviceLabel(renderDeviceNames[renderDeviceIndex])
+                                : TR("param.default_device");
+    renderDeviceButton.setButtonText(deviceText);
+    renderDeviceButton.setTitle(TR("param.device") + ": " + deviceText);
 
     if (shouldShow == renderDeviceRowVisible)
     {
@@ -1684,7 +1731,9 @@ void ParameterPanel::setDragSnapModeInternal(DragSnapMode mode, bool notify)
 {
     const bool changed = dragSnapMode != mode;
     dragSnapMode = mode;
-    dragSnapModeButton.setButtonText(getDragSnapModeLabel(mode));
+    const auto dragSnapText = getDragSnapModeLabel(mode);
+    dragSnapModeButton.setButtonText(dragSnapText);
+    dragSnapModeButton.setTitle(TR("param.drag_snap") + ": " + dragSnapText);
 
     if (project != nullptr && changed)
         project->setDragSnapMode(mode);
@@ -1734,8 +1783,9 @@ void ParameterPanel::setTimelineBeatSignatureInternal(int numerator, int denomin
 
     timelineBeatNumerator = normalizedNumerator;
     timelineBeatDenominator = normalizedDenominator;
-    timelineBeatButton.setButtonText(
-        getTimelineBeatLabel(timelineBeatNumerator, timelineBeatDenominator));
+    const auto beatText = getTimelineBeatLabel(timelineBeatNumerator, timelineBeatDenominator);
+    timelineBeatButton.setButtonText(beatText);
+    timelineBeatButton.setTitle(TR("param.beat") + ": " + beatText);
 
     if (project != nullptr && changed)
         project->setTimelineBeatSignature(normalizedNumerator, normalizedDenominator);
@@ -1765,7 +1815,9 @@ void ParameterPanel::setTimelineGridDivisionInternal(TimelineGridDivision divisi
         return;
 
     timelineGridDivision = division;
-    timelineGridButton.setButtonText(getTimelineGridLabel(division));
+    const auto gridText = getTimelineGridLabel(division);
+    timelineGridButton.setButtonText(gridText);
+    timelineGridButton.setTitle(TR("param.grid") + ": " + gridText);
 
     if (project != nullptr && changed)
         project->setTimelineGridDivision(division);
@@ -1858,7 +1910,9 @@ void ParameterPanel::showDoubleClickSnapModeMenu()
                 return;
 
             openedProject->setDoubleClickSnapMode(mode);
-            safeThis->doubleClickSnapBox.setButtonText(getDoubleClickSnapModeLabel(mode));
+            const auto modeLabel = getDoubleClickSnapModeLabel(mode);
+            safeThis->doubleClickSnapBox.setButtonText(modeLabel);
+            safeThis->doubleClickSnapBox.setTitle(TR("param.double_click_snap") + ": " + modeLabel);
             if (safeThis->onDoubleClickSnapModeChanged)
                 safeThis->onDoubleClickSnapModeChanged();
         });

@@ -332,11 +332,18 @@ static void testEdgesChromaticOutOfTuneAndCursorSplit()
   history.undo();
   CHECK(std::abs(project.getNotes()[1].getMidiNote() - 62.30f) < 1.0e-4f);
 
-  // Резка по курсору: когда курсор вне ноты — ничего не режет
-  pianoRoll.setCursorTime(0.0);
-  const size_t notesBefore = project.getNotes().size();
-  CHECK(controller->executeCommand(CommandIDs::a11ySplitAtCursor));
-  CHECK(project.getNotes().size() == notesBefore);
+  // Сравнение с эталонной дорожкой (включая случай 2 слогов под 1 выделенной нотой)
+  auto previews = std::make_shared<std::vector<MainViewRegionPreview>>();
+  MainViewRegionPreview pinned;
+  pinned.key = "lead";
+  pinned.name = "Lead";
+  pinned.pinned = true;
+  pinned.notes.push_back({0.50, 0.70, 62.0f});
+  pinned.notes.push_back({0.70, 0.90, 64.0f});
+  previews->push_back(std::move(pinned));
+  pianoRoll.setTrackViewMode(true);
+  pianoRoll.setRegionPreviews(previews);
+  CHECK(controller->executeCommand(CommandIDs::a11yCompareReference));
 }
 
 int main()

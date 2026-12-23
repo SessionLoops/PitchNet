@@ -115,7 +115,7 @@ private:
     void playSingleNoteAutoPreview(int startFrame, int endFrame);
     bool quickSnapSelectedNotes();
     bool splitOrMergeSelectedNotes(bool merge);
-    bool splitSelectedNoteAtCursorOnly();
+    bool speakReferenceComparison() const;
     double getEffectiveCursorProjectSeconds() const;
     bool resetSelectedNotes(bool restoreAll);
     bool openRestoreContextMenu();
@@ -133,6 +133,10 @@ private:
     juce::String propertyName(PropertyMode mode) const;
     juce::String currentPropertyValueString(PropertyMode mode) const;
     juce::String formatProjectSeconds(double projectSeconds) const;
+    juce::String buildReferenceSummary(double noteStartSec, double noteEndSec,
+                                       float noteMidi, int refHz, bool brief) const;
+    juce::String buildReferenceEdgeHint(double noteStartSec, double noteEndSec,
+                                        bool isStartEdge) const;
 
     void beginVocalMidiCoalesce(const std::vector<Note*>& notes);
     void beginVocalToolCoalesce(const std::vector<Note*>& notes);

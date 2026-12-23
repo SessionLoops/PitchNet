@@ -44,6 +44,7 @@ public:
     void mouseExit(const juce::MouseEvent& e) override;
     void mouseUp(const juce::MouseEvent& e) override;
     bool keyPressed(const juce::KeyPress& key) override;
+    std::unique_ptr<juce::AccessibilityHandler> createAccessibilityHandler() override;
 
     /** Fired with a track key when the user clicks an inactive track. */
     std::function<void(const juce::String&)> onTrackSelected;

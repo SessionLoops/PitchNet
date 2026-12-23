@@ -87,7 +87,7 @@ namespace CommandIDs
         a11yNudgePitchDownChromatic = 0x208B,
         a11yNextOutOfTuneNote       = 0x208C,
         a11yPrevOutOfTuneNote       = 0x208D,
-        a11ySplitAtCursor           = 0x208E,
+        a11yCompareReference        = 0x208E,
         a11yNextChordGroup          = 0x208F,
         a11yPrevChordGroup          = 0x2090
     };

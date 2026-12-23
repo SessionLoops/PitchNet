@@ -49,6 +49,53 @@ void TrackListPanel::refreshLocalisedText()
     repaint();
 }
 
+std::unique_ptr<juce::AccessibilityHandler> TrackListPanel::createAccessibilityHandler()
+{
+    class TrackListHandler final : public juce::AccessibilityHandler
+    {
+    public:
+        explicit TrackListHandler(TrackListPanel& p)
+            : juce::AccessibilityHandler(p, juce::AccessibilityRole::list), panel(p)
+        {
+        }
+
+        juce::String getTitle() const override
+        {
+            juce::String title = TR("panel.tracks");
+            if (panel.tracks.empty())
+                return title;
+
+            int idx = panel.focusedTrackIndex;
+            if (idx < 0 || idx >= static_cast<int>(panel.tracks.size()))
+            {
+                for (size_t i = 0; i < panel.tracks.size(); ++i)
+                {
+                    if (panel.tracks[i].key == panel.activeKey)
+                    {
+                        idx = static_cast<int>(i);
+                        break;
+                    }
+                }
+            }
+            if (idx < 0 || idx >= static_cast<int>(panel.tracks.size()))
+                idx = 0;
+
+            const auto& t = panel.tracks[static_cast<size_t>(idx)];
+            title += ", " + t.name;
+            if (t.key == panel.activeKey)
+                title += ", " + TR("a11y.active");
+            else if (t.pinned)
+                title += ", " + TR("tooltip.reference_track");
+            return title;
+        }
+
+    private:
+        TrackListPanel& panel;
+    };
+
+    return std::make_unique<TrackListHandler>(*this);
+}
+
 bool TrackListPanel::keyPressed(const juce::KeyPress& key)
 {
     if (tracks.empty())

@@ -1,4 +1,5 @@
 #include "NavigationShortcutsOverlay.h"
+#include "Accessibility/ScreenReaderAnnouncer.h"
 #include "../Utils/UI/Theme.h"
 #include <utility>
 
@@ -117,7 +118,24 @@ public:
   bool keyPressed(const juce::KeyPress &key) override
   {
     if (!capturing)
-      return false; // not even Return clicks it: Return may be the new key
+    {
+      // Enter или Space начинают запись нового сочетания клавиш с клавиатуры.
+      if (!key.getModifiers().isAnyModifierKeyDown() &&
+          (key.getKeyCode() == juce::KeyPress::returnKey ||
+           key.getKeyCode() == juce::KeyPress::spaceKey))
+      {
+        clicked();
+        return true;
+      }
+      return false;
+    }
+    // Escape во время записи отменяет ввод клавиши, не закрывая окно настроек.
+    if (key == juce::KeyPress::escapeKey)
+    {
+      stopCapture();
+      AccessibilityUI::ScreenReaderAnnouncer::announce(this, TR("dialog.cancel"));
+      return true;
+    }
     stopCapture();
     if (onKeyChosen)
       onKeyChosen(key);
@@ -166,6 +184,7 @@ protected:
     capturing = true;
     grabKeyboardFocus();
     repaint();
+    AccessibilityUI::ScreenReaderAnnouncer::announce(this, TR("shortcuts.press_key"));
   }
 
 private:
@@ -332,6 +351,8 @@ void KeyShortcutsEditor::assignKey(juce::CommandID command, const juce::KeyPress
   mappings->addKeyPress(command, key);
   commit();
   this->note(note);
+  AccessibilityUI::ScreenReaderAnnouncer::announce(
+      this, note.isNotEmpty() ? note : key.getTextDescriptionWithIcons());
 }
 
 void KeyShortcutsEditor::clearKeys(juce::CommandID command)
@@ -341,6 +362,7 @@ void KeyShortcutsEditor::clearKeys(juce::CommandID command)
   commandManager->getKeyMappings()->clearAllKeyPresses(command);
   commit();
   note({});
+  AccessibilityUI::ScreenReaderAnnouncer::announce(this, TR("shortcuts.no_key"));
 }
 
 void KeyShortcutsEditor::resetToDefaults()
@@ -647,30 +669,41 @@ void NavigationShortcutsPanel::refreshLocalisedText()
 
   titleLabel.setText(TR("shortcuts.title"), juce::dontSendNotification);
   setLabel.setText(TR("shortcuts.set"), juce::dontSendNotification);
+  setBox.setTitle(TR("shortcuts.set"));
   saveSetButton.setButtonText(TR("shortcuts.save"));
   saveSetButton.setTooltip(TR("shortcuts.save_tooltip"));
   setMenuButton.setTooltip(TR("shortcuts.set_menu_tooltip"));
+  setMenuButton.setTitle(TR("shortcuts.set_menu_tooltip"));
   confirmNameButton.setButtonText(TR("shortcuts.save"));
   cancelNameButton.setButtonText(TR("shortcuts.cancel"));
+  setNameEditor.setTitle(TR("shortcuts.set_name"));
   setNameEditor.setTextToShowWhenEmpty(TR("shortcuts.set_name"),
                                        juce::Colour(0xFF7A7A7Au));
   mouseHeading.setText(TR("shortcuts.tab_mouse"), juce::dontSendNotification);
   playbackHeading.setText(TR("shortcuts.playback"), juce::dontSendNotification);
   keyboardHeading.setText(TR("shortcuts.tab_keyboard"), juce::dontSendNotification);
 
-  wheelSectionLabel.setText(TR("shortcuts.mouse_wheel"), juce::dontSendNotification);
+  const auto wheelTitle = TR("shortcuts.mouse_wheel");
+  wheelSectionLabel.setText(wheelTitle, juce::dontSendNotification);
   for (size_t i = 0; i < wheelBoxes.size(); ++i)
   {
-    wheelLabels[i].setText(TR(wheelActionKey(i)), juce::dontSendNotification);
+    const auto actionText = TR(wheelActionKey(i));
+    wheelLabels[i].setText(actionText, juce::dontSendNotification);
+    wheelBoxes[i].setTitle(wheelTitle + ": " + actionText);
     fillBindingBox(wheelBoxes[i]);
   }
   rulerZoomToggle.setButtonText(TR("shortcuts.ruler_zoom"));
+  rulerZoomToggle.setTitle(wheelTitle + ": " + TR("shortcuts.ruler_zoom"));
   invertZoomToggle.setButtonText(TR("shortcuts.invert_zoom"));
+  invertZoomToggle.setTitle(wheelTitle + ": " + TR("shortcuts.invert_zoom"));
   returnOnStopToggle.setButtonText(TR("shortcuts.return_on_stop"));
+  returnOnStopToggle.setTitle(TR("shortcuts.playback") + ": " + TR("shortcuts.return_on_stop"));
   returnOnStopToggle.setTooltip(TR("shortcuts.return_on_stop_tooltip"));
 
-  middleSectionLabel.setText(TR("shortcuts.middle_button"), juce::dontSendNotification);
+  const auto middleTitle = TR("shortcuts.middle_button");
+  middleSectionLabel.setText(middleTitle, juce::dontSendNotification);
   middleDragLabel.setText(TR("shortcuts.middle_drag"), juce::dontSendNotification);
+  middleDragBox.setTitle(middleTitle + ": " + TR("shortcuts.middle_drag"));
   middleDragBox.clear(juce::dontSendNotification);
   middleDragBox.addItem(TR("shortcuts.middle_scrub"), 1);
   middleDragBox.addItem(TR("shortcuts.middle_pan"), 2);

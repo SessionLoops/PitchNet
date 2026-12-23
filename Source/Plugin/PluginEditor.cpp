@@ -1375,10 +1375,13 @@ void PitchNetAudioProcessorEditor::publishAraRegionPreviews(
         MainViewTrackEntry track;
         track.colour = araTrackColour(*sequence, track.hasHostColour);
         const auto outline = resolveTrackColour(track, useDawColour);
+        juce::String pinnedName;
+        if (const char *seqName = sequence->getName())
+          pinnedName = juce::String::fromUTF8(seqName).trim();
         for (auto *region :
              sequence->getPlaybackRegions<juce::ARAPlaybackRegion>())
           if (region != nullptr && region->getAudioModification() != nullptr)
-            addPreview(region, pitchnetRegionSelector(*region), {}, false, true,
+            addPreview(region, pitchnetRegionSelector(*region), pinnedName, false, true,
                        outline);
       }
   }

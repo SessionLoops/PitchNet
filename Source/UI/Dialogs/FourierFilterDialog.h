@@ -1,6 +1,7 @@
 #pragma once
 
 #include "../../JuceHeader.h"
+#include "../Components/StyledWidgets.h"
 #include "../../Models/Note.h"
 #include "../../Utils/FourierPitchFilter.h"
 #include <vector>
@@ -48,9 +49,9 @@ private:
   std::vector<float> originalPitchCurve;  // Combined from all notes
 
   // UI Components
-  juce::Slider lowpassSlider;
+  StyledSlider lowpassSlider;
   juce::Label lowpassLabel;
-  juce::Slider highpassSlider;
+  StyledSlider highpassSlider;
   juce::Label highpassLabel;
   juce::TextButton okButton;
   juce::TextButton cancelButton;
