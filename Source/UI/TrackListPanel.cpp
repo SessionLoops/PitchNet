@@ -138,8 +138,10 @@ bool TrackListPanel::keyPressed(const juce::KeyPress& key)
         const auto& tr = tracks[static_cast<size_t>(idx)];
         if (tr.key != activeKey && onTrackSelected)
         {
+            const juce::String name = tr.name;
             onTrackSelected(tr.key);
-            AccessibilityUI::ScreenReaderAnnouncer::announce(*this, tr.name);
+            AccessibilityUI::ScreenReaderAnnouncer::announce(
+                *this, name + ", " + TR("a11y.active"));
         }
         return true;
     }
@@ -153,12 +155,20 @@ bool TrackListPanel::keyPressed(const juce::KeyPress& key)
             auto& btn = pinButtons[static_cast<size_t>(idx)];
             if (btn->isEnabled())
             {
-                btn->triggerClick();
-                const auto& tr = tracks[static_cast<size_t>(idx)];
-                const juce::String msg = tr.name + (btn->getToggleState()
-                                                        ? (", " + TR("tooltip.reference_track"))
-                                                        : "");
+                // Переключаем синхронно: triggerClick() в JUCE асинхронный (~150 мс),
+                // из-за чего getToggleState() сразу после него возвращал старое значение.
+                const bool nextPinned = !btn->getToggleState();
+                const juce::String trackKey = tracks[static_cast<size_t>(idx)].key;
+                const juce::String trackName = tracks[static_cast<size_t>(idx)].name;
+                btn->setToggleState(nextPinned, juce::dontSendNotification);
+                tracks[static_cast<size_t>(idx)].pinned = nextPinned;
+                if (onTrackPinChanged)
+                    onTrackPinChanged(trackKey, nextPinned);
+                const juce::String msg = trackName + (nextPinned
+                                                          ? (", " + TR("tooltip.reference_track"))
+                                                          : "");
                 AccessibilityUI::ScreenReaderAnnouncer::announce(*this, msg);
+                repaint();
             }
             return true;
         }
