@@ -1002,7 +1002,7 @@ While active, <kbd>,</kbd> and <kbd>.</kbd> (or <kbd>Option</kbd>+<kbd>1</kbd>&n
 <table><tr><th>Shortcut</th><th>Command</th></tr>
 <tr><td><kbd>F6</kbd> / <kbd>Shift</kbd>+<kbd>F6</kbd></td><td>Cycle focus between Toolbar, Piano Roll, Parameters Panel and Tracks Panel</td></tr>
 <tr><td><kbd>Shift</kbd>+<kbd>Cmd</kbd>+<kbd>P</kbd></td><td>Show or hide the Parameters panel</td></tr>
-<tr><td><kbd>Left</kbd> / <kbd>Right</kbd></td><td>Select previous / next note (hold <kbd>Shift</kbd> to extend selection)</td></tr>
+<tr><td><kbd>Left</kbd> / <kbd>Right</kbd></td><td>Select previous / next note (hold <kbd>Shift</kbd> to extend selection). In polyphonic takes, steps through each note inside a chord before moving to the next chord</td></tr>
 <tr><td><kbd>Cmd</kbd>+<kbd>Home</kbd> / <kbd>Cmd</kbd>+<kbd>End</kbd></td><td>Jump to first / last note</td></tr>
 <tr><td><kbd>N</kbd> / <kbd>Shift</kbd>+<kbd>N</kbd></td><td>Jump to next / previous out-of-tune note</td></tr>
 <tr><td><kbd>Option</kbd>+<kbd>[</kbd> / <kbd>Option</kbd>+<kbd>]</kbd></td><td>Jump to previous / next chord group (polyphonic takes)</td></tr>
