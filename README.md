@@ -188,7 +188,7 @@ PitchNet builds on [HachiTune](https://github.com/KCKT0112/HachiTune) by the Hac
 - [FCPE](https://github.com/CNChTu/FCPE) — pitch detector, by CN_ChiTu (MIT)
 - [RMVPE](https://github.com/yxlllc/RMVPE) — optional pitch detector, by [yxlllc](https://github.com/yxlllc)
 - [GAME](https://github.com/openvpi/GAME) — note segmentation, by [OpenVPI](https://github.com/openvpi) (MIT)
-- [PC-NSF-HiFiGAN](https://github.com/openvpi/vocoders) — neural vocoder, by [OpenVPI](https://github.com/openvpi) (AGPLv3)
+- [PC-NSF-HiFiGAN](https://github.com/openvpi/vocoders) — neural vocoder, by [OpenVPI](https://github.com/openvpi) (code: AGPLv3; model weights: [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/), non-commercial)
 - [Basic Pitch](https://github.com/spotify/basic-pitch) — note evidence for polyphonic analysis, by Spotify (Apache-2.0)
 - [YAMNet](https://github.com/tensorflow/models/tree/master/research/audioset/yamnet) — audio event model used to tell voice from instruments, by Google (Apache-2.0)
 
@@ -209,4 +209,6 @@ The full notices and license texts are in [`THIRD_PARTY_NOTICES.txt`](THIRD_PART
 
 ## License
 
-See `LICENSE`.
+PitchNet's source code is licensed under the AGPLv3; see [`LICENSE`](LICENSE).
+
+Bundled model files keep their own licenses. In particular, the PC-NSF-HiFiGAN vocoder weights are licensed under [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/) and may not be sold. According to [OpenVPI](https://openvpi.github.io/vocoders/), that license does not constrain commercial work produced with the vocoder. See [`THIRD_PARTY_NOTICES.txt`](THIRD_PARTY_NOTICES.txt).
