@@ -165,6 +165,9 @@ private:
     finished = true;
     if (onComplete)
       onComplete(accepted);
+    if (auto *prev = preFocus.getComponent())
+      if (prev->isShowing() && prev->getWantsKeyboardFocus())
+        prev->grabKeyboardFocus();
     auto safeThis = juce::Component::SafePointer<Content>(this);
     juce::MessageManager::callAsync([safeThis]
     {
@@ -202,6 +205,8 @@ private:
   std::function<void(float, bool, bool, float, bool)> onPreview;
   std::function<void(bool)> onComplete;
   std::function<void()> onRefreshPreview;
+  juce::Component::SafePointer<juce::Component> preFocus{
+      juce::Component::getCurrentlyFocusedComponent()};
   bool sliderDragging = false;
   bool previewPending = false;
   juce::Label pitchCenterLabel;

@@ -177,7 +177,8 @@ public:
       : owner(&parent), message(std::move(messageText)),
         preFocus(juce::Component::getCurrentlyFocusedComponent())
   {
-    setTitle(TR("app.title"));
+    // Передаём сам текст вопроса в заголовок окна, чтобы скринридер озвучил его при открытии.
+    setTitle(message.isNotEmpty() ? message : TR("app.title"));
     setFocusContainerType(juce::Component::FocusContainerType::focusContainer);
     setWantsKeyboardFocus(false);
     for (const auto &[text, result] : choices)
@@ -327,7 +328,9 @@ public:
     releaseNotesEditor.setReadOnly(true);
     releaseNotesEditor.setScrollbarsShown(true);
     releaseNotesEditor.setScrollBarThickness(8);
-    releaseNotesEditor.setCaretVisible(false);
+    // Оставляем каретку для построчного чтения в NVDA (CTL-05).
+    releaseNotesEditor.setCaretVisible(true);
+    releaseNotesEditor.setTitle(TR("update.title") + ": " + TR("update.message"));
     releaseNotesEditor.setPopupMenuEnabled(false);
     releaseNotesEditor.setText(releaseNotes, juce::dontSendNotification);
     releaseNotesEditor.applyFontToAllText(AppFont::getFont(updateSubtitleFontSize));
@@ -433,7 +436,8 @@ public:
                         const juce::String &releaseNotes,
                         std::function<void()> onSkipVersion,
                         std::function<void()> onDownloadUpdate)
-      : juce::DialogWindow("", APP_COLOR_BACKGROUND, true),
+      : juce::DialogWindow(TR("update.title"), APP_COLOR_BACKGROUND, true),
+        preFocus(juce::Component::getCurrentlyFocusedComponent()),
         skipCallback(std::move(onSkipVersion)),
         downloadCallback(std::move(onDownloadUpdate))
   {
@@ -446,6 +450,7 @@ public:
     auto *content = new UpdateAvailableContent(latestVersion,
                                                getCurrentApplicationVersion(),
                                                releaseNotes);
+    content->setTitle(TR("update.title") + ": " + TR("update.message"));
     content->onCancel = [this] { closeButtonPressed(); };
     content->onSkip = [this]
     {
@@ -470,6 +475,21 @@ public:
       centreAroundComponent(parent, getWidth(), getHeight());
     else
       centreWithSize(getWidth(), getHeight());
+
+    auto safeContent = juce::Component::SafePointer<UpdateAvailableContent>(content);
+    juce::MessageManager::callAsync([safeContent]
+    {
+      if (auto *c = safeContent.getComponent())
+        if (c->isShowing())
+          c->downloadButton.grabKeyboardFocus();
+    });
+  }
+
+  ~UpdateAvailableDialog() override
+  {
+    if (auto *prev = preFocus.getComponent())
+      if (prev->isShowing() && prev->getWantsKeyboardFocus())
+        prev->grabKeyboardFocus();
   }
 
   void closeButtonPressed() override
@@ -483,6 +503,7 @@ public:
   }
 
 private:
+  juce::Component::SafePointer<juce::Component> preFocus;
   std::function<void()> skipCallback;
   std::function<void()> downloadCallback;
 };
@@ -523,7 +544,9 @@ public:
     noticesEditor.setReadOnly(true);
     noticesEditor.setScrollbarsShown(true);
     noticesEditor.setScrollBarThickness(APP_SCROLLBAR_THICKNESS);
-    noticesEditor.setCaretVisible(false);
+    // Оставляем каретку для построчного чтения лицензий в NVDA (CTL-05).
+    noticesEditor.setCaretVisible(true);
+    noticesEditor.setTitle(TR("app.title"));
     noticesEditor.setPopupMenuEnabled(false);
     noticesEditor.setText(
         juce::String::fromUTF8(BinaryData::THIRD_PARTY_NOTICES_txt,
@@ -594,7 +617,8 @@ class AboutDialog : public juce::DialogWindow
 {
 public:
   explicit AboutDialog(juce::Component *parent)
-      : juce::DialogWindow("", APP_COLOR_BACKGROUND, true)
+      : juce::DialogWindow(TR("app.title"), APP_COLOR_BACKGROUND, true),
+        preFocus(juce::Component::getCurrentlyFocusedComponent())
   {
     setOpaque(false);
     setUsingNativeTitleBar(false);
@@ -603,6 +627,7 @@ public:
     setTitleBarButtonsRequired(0, false);
 
     auto *content = new AboutContent();
+    content->setTitle(TR("app.title"));
     content->onClose = [this] { closeButtonPressed(); };
     content->closeButton.onClick = content->onClose;
 
@@ -613,6 +638,21 @@ public:
       centreAroundComponent(parent, getWidth(), getHeight());
     else
       centreWithSize(getWidth(), getHeight());
+
+    auto safeContent = juce::Component::SafePointer<AboutContent>(content);
+    juce::MessageManager::callAsync([safeContent]
+    {
+      if (auto *c = safeContent.getComponent())
+        if (c->isShowing())
+          c->closeButton.grabKeyboardFocus();
+    });
+  }
+
+  ~AboutDialog() override
+  {
+    if (auto *prev = preFocus.getComponent())
+      if (prev->isShowing() && prev->getWantsKeyboardFocus())
+        prev->grabKeyboardFocus();
   }
 
   void closeButtonPressed() override
@@ -624,6 +664,9 @@ public:
   {
     juce::ignoreUnused(g);
   }
+
+private:
+  juce::Component::SafePointer<juce::Component> preFocus;
 };
 } // namespace
 

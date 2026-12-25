@@ -122,6 +122,7 @@ void PianoRollAccessibilityController::onProjectChanged()
     polyAnchorOrderIndex_ = -1;
     polyFocusOrderIndex_ = -1;
     focusedBreathKey_ = -1;
+    breathNavigationMode_ = false;
     focusedChordIndex_ = -1;
     chordNavigationMode_ = false;
 }
@@ -787,7 +788,6 @@ bool PianoRollAccessibilityController::executeCommand(juce::CommandID commandID)
             if (onRequestPitchMacroPopup && !owner_.isPolyphonicActive())
             {
                 onRequestPitchMacroPopup();
-                announce(TR("tooltip.quantize_macro"));
                 return true;
             }
             return false;
@@ -810,9 +810,11 @@ bool PianoRollAccessibilityController::executeCommand(juce::CommandID commandID)
 
         case CommandIDs::a11yToggleBreathMode:
             flushPendingCommit();
-            if (owner_.isPolyphonicActive() && owner_.isPolyphonicAssignmentMode())
+            if (owner_.isPolyphonicActive())
             {
-                announce(TR("a11y.candidates_included"));
+                announce(TR(owner_.isPolyphonicAssignmentMode()
+                                ? "a11y.candidates_included"
+                                : "a11y.no_breaths"));
                 return true;
             }
             breathNavigationMode_ = !breathNavigationMode_;

@@ -1,4 +1,5 @@
 #include "ToolbarComponent.h"
+#include "Accessibility/ScreenReaderAnnouncer.h"
 #include "PianoRollComponent.h" // For EditMode enum
 #include "StyledComponents.h"
 #include "../Utils/Localization.h"
@@ -71,6 +72,12 @@ ToolbarComponent::ToolbarComponent()
     splitModeButton.addListener(this);
     pitchDrawingModeButton.addListener(this);
     timingModeButton.addListener(this);
+    // Кнопки инструментов работают как радиогруппа через setEditMode(), поэтому
+    // отключаем авто-переключение при клике, чтобы повторный Space не озвучивал «не отмечено».
+    selectModeButton.setClickingTogglesState(false);
+    splitModeButton.setClickingTogglesState(false);
+    pitchDrawingModeButton.setClickingTogglesState(false);
+    timingModeButton.setClickingTogglesState(false);
     followButton.addListener(this);
     quantizeButton.addListener(this);
     noteAssignButton.addListener(this);
@@ -802,7 +809,7 @@ void ToolbarComponent::setUndoRedoEnabled(bool undoEnabled, bool redoEnabled)
 
 void ToolbarComponent::showProgress(const juce::String &message)
 {
-    juce::ignoreUnused(message);
+    progressBar.setTitle(message.isNotEmpty() ? message : TR("progress.analyzing"));
     showingProgress = true;
     progressLabel.setVisible(false);
     progressBar.setVisible(true);
@@ -830,7 +837,8 @@ void ToolbarComponent::setProgress(float progress)
 
 void ToolbarComponent::setStatusMessage(const juce::String &message)
 {
-    juce::ignoreUnused(message);
+    if (message.isNotEmpty() && AccessibilityUI::ScreenReaderAnnouncer::isScreenReaderActive())
+        AccessibilityUI::ScreenReaderAnnouncer::announce(*this, message, false);
 }
 
 void ToolbarComponent::updateTimeDisplay()

@@ -25,6 +25,9 @@ public:
         : titleText(title), messageText(message), iconType(iconTypeValue)
     {
         setOpaque(false);
+        setTitle(message.isNotEmpty() ? (title + ", " + message) : title);
+        setFocusContainerType(juce::Component::FocusContainerType::focusContainer);
+        setWantsKeyboardFocus(false);
 
         // Add OK button
         okButton = std::make_unique<juce::TextButton>(TR("dialog.ok"));
@@ -41,6 +44,23 @@ public:
         okButton->setColour(juce::TextButton::buttonOnColourId, APP_COLOR_PRIMARY.brighter(0.15f));
 
         setSize(400, 200);
+    }
+
+    void focusOkButton()
+    {
+        if (okButton != nullptr && okButton->isShowing())
+            okButton->grabKeyboardFocus();
+    }
+
+    bool keyPressed(const juce::KeyPress& key) override
+    {
+        if (key == juce::KeyPress::escapeKey || key == juce::KeyPress::returnKey)
+        {
+            if (onClose != nullptr)
+                onClose();
+            return true;
+        }
+        return false;
     }
 
     void resized() override
@@ -128,7 +148,8 @@ private:
     {
     public:
         StyledMessageDialog(juce::Component* parent, const juce::String& title, const juce::String& message, StyledMessageBox::IconType iconTypeValue)
-            : juce::DialogWindow(title, APP_COLOR_BACKGROUND, true)
+            : juce::DialogWindow(title, APP_COLOR_BACKGROUND, true),
+              preFocus(juce::Component::getCurrentlyFocusedComponent())
         {
             setOpaque(true);
             setUsingNativeTitleBar(false);
@@ -149,6 +170,20 @@ private:
                 centreAroundComponent(parent, dialogWidth, dialogHeight);
             else
                 centreWithSize(dialogWidth, dialogHeight);
+
+            auto safeBox = juce::Component::SafePointer<StyledMessageBox>(messageBox.get());
+            juce::MessageManager::callAsync([safeBox]
+            {
+                if (auto* box = safeBox.getComponent())
+                    box->focusOkButton();
+            });
+        }
+
+        ~StyledMessageDialog() override
+        {
+            if (auto* prev = preFocus.getComponent())
+                if (prev->isShowing() && prev->getWantsKeyboardFocus())
+                    prev->grabKeyboardFocus();
         }
 
         void closeButtonPressed() override
@@ -167,6 +202,7 @@ private:
             exitModalState(0);
         }
 
+        juce::Component::SafePointer<juce::Component> preFocus;
         std::unique_ptr<StyledMessageBox> messageBox;
     };
 };

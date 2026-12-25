@@ -5495,6 +5495,7 @@ void PianoRollComponent::showChordEditor(double projectSeconds)
     };
   }
   chordEditor->setTextToShowWhenEmpty(TR("chord_track.type_hint"), APP_COLOR_TEXT_MUTED);
+  chordEditor->setTitle(TR("a11y.edit_chord_prompt"));
 
   chordEditStart = shown.startSeconds;
   chordEditEnd = shown.endSeconds;
@@ -5614,12 +5615,19 @@ void PianoRollComponent::retuneChordSpan(double startSeconds, double endSeconds,
     showChordMessage(startSeconds, endSeconds,
                      TR("chord_track.already_fits").replace("{chord}", chordName));
   }
+  else if (AccessibilityUI::ScreenReaderAnnouncer::isScreenReaderActive())
+  {
+    // Озвучиваем применённый аккорд в очередь, чтобы не перебить возврат фокуса.
+    AccessibilityUI::ScreenReaderAnnouncer::announce(*this, chordName, false);
+  }
   repaint();
 }
 
 void PianoRollComponent::showChordMessage(double startSeconds, double endSeconds,
                                           const juce::String &text)
 {
+  if (text.isNotEmpty() && AccessibilityUI::ScreenReaderAnnouncer::isScreenReaderActive())
+    AccessibilityUI::ScreenReaderAnnouncer::announce(*this, text, false);
   if (chordMessage == nullptr)
   {
     chordMessage = std::make_unique<juce::BubbleMessageComponent>(300);
