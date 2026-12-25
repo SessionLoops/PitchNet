@@ -29,14 +29,13 @@ namespace AccessibilityUI
 #if JUCE_WINDOWS
 namespace
 {
-// Константы из UIAutomationCore.h (Windows 10 1709+), объявлены локально
-// для совместимости с любым Windows SDK.
+// Constants from UIAutomationCore.h (Windows 10 1709+), declared locally
+// so this builds against any Windows SDK version.
 constexpr int kNotificationKindOther = 4;       // NotificationKind_Other
-constexpr int kProcessingAll = 2;               // NotificationProcessing_All (в очередь)
-constexpr int kProcessingMostRecent = 3;        // NotificationProcessing_MostRecent (перебить)
-constexpr int kToggleStatePropertyId = 30086;   // UIA_ToggleToggleStatePropertyId
+constexpr int kProcessingAll = 2;               // NotificationProcessing_All (queue)
+constexpr int kProcessingMostRecent = 3;        // NotificationProcessing_MostRecent (interrupt)
 
-// PROPID_ACC_NAME из oleacc.h, чтобы не тянуть дополнительные GUID-библиотеки.
+// PROPID_ACC_NAME from oleacc.h, defined inline to avoid extra GUID library links.
 constexpr GUID kPropIdAccName {
     0x608d3df8, 0x8128, 0x4aa7, { 0xa4, 0x28, 0xf5, 0x5e, 0x49, 0x26, 0x72, 0x91 }
 };
@@ -46,10 +45,9 @@ using ReturnProviderFn    = LRESULT(WINAPI*)(HWND, WPARAM, LPARAM, IRawElementPr
 using HostFromHwndFn      = HRESULT(WINAPI*)(HWND, IRawElementProviderSimple**);
 using ClientsListeningFn  = BOOL(WINAPI*)();
 using DisconnectFn        = HRESULT(WINAPI*)(IRawElementProviderSimple*);
-using RaisePropertyFn     = HRESULT(WINAPI*)(IRawElementProviderSimple*, int, VARIANT, VARIANT);
 
-// Загружаем функции UIAutomationCore.dll динамически, чтобы плагин не падал
-// на старых сборках Windows, где UiaRaiseNotificationEvent отсутствует.
+// Load UIAutomationCore.dll entry points dynamically so older Windows builds
+// without UiaRaiseNotificationEvent still load the plug-in cleanly.
 struct UiaApi
 {
     UiaApi()
@@ -61,7 +59,6 @@ struct UiaApi
             hostFromHwnd   = reinterpret_cast<HostFromHwndFn>(::GetProcAddress(dll, "UiaHostProviderFromHwnd"));
             listening      = reinterpret_cast<ClientsListeningFn>(::GetProcAddress(dll, "UiaClientsAreListening"));
             disconnect     = reinterpret_cast<DisconnectFn>(::GetProcAddress(dll, "UiaDisconnectProvider"));
-            raiseProperty  = reinterpret_cast<RaisePropertyFn>(::GetProcAddress(dll, "UiaRaiseAutomationPropertyChangedEvent"));
         }
     }
 
@@ -76,7 +73,6 @@ struct UiaApi
     HostFromHwndFn hostFromHwnd = nullptr;
     ClientsListeningFn listening = nullptr;
     DisconnectFn disconnect = nullptr;
-    RaisePropertyFn raiseProperty = nullptr;
 };
 
 const UiaApi& uia()
@@ -85,8 +81,8 @@ const UiaApi& uia()
     return api;
 }
 
-// Минимальный UIA-провайдер для скрытого окна уведомлений.
-// Помечен как не-контрол и нефокусируемый, чтобы скринридер никогда не попадал на него.
+// Minimal UIA provider for the hidden announcement window.
+// Marked as non-control and non-focusable so screen readers never navigate to it.
 class NotifyProvider final : public IRawElementProviderSimple
 {
 public:
@@ -192,7 +188,7 @@ LRESULT CALLBACK notifyWindowProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM
             break;
 
         case WM_NCDESTROY:
-            // Дочернее окно уничтожается вместе с редактором — освобождаем провайдер здесь.
+            // Child window is destroyed along with the editor; release the provider here.
             if (provider != nullptr)
             {
                 ::SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0);
@@ -213,8 +209,8 @@ HINSTANCE moduleHandle()
     return static_cast<HINSTANCE>(juce::Process::getCurrentModuleInstanceHandle());
 }
 
-// Уникальное имя класса окна на каждую загрузку DLL, чтобы при переоткрытии
-// или перезагрузке плагина хостом не осталась ссылка на выгруженную WndProc.
+// Unique window class name per DLL load so reopening or reloading the plug-in
+// in a host never references an unloaded WndProc.
 struct WindowClass
 {
     WindowClass()
@@ -259,7 +255,7 @@ NotifyProvider* providerForEditorWindow(HWND editorWindow)
     return reinterpret_cast<NotifyProvider*>(::GetWindowLongPtrW(hwnd, GWLP_USERDATA));
 }
 
-// JAWS и Dolphin игнорируют UIA-уведомления — для них используется MSAA fallback.
+// JAWS and Dolphin ignore UIA notification events; use the MSAA name fallback for them.
 bool screenReaderIgnoresUiaNotifications() noexcept
 {
     return ::GetModuleHandleW(L"jhook.dll") != nullptr ||
@@ -311,7 +307,7 @@ bool announceViaMsaaName(const juce::String& text)
     lastText = spoken;
     lastWindow = focus;
 
-    // Убираем временное имя через 2 секунды, чтобы оно не прилипло к окну.
+    // Clear the temporary name after 2 seconds so it does not stick to the window.
     juce::Timer::callAfterDelay(2000, [focus, spoken]
     {
         if (lastWindow == focus && lastText == spoken)
@@ -328,7 +324,10 @@ bool announceViaMsaaName(const juce::String& text)
 bool ScreenReaderAnnouncer::isScreenReaderActive() noexcept
 {
 #if JUCE_WINDOWS
-    // 1. Системный флаг скринридера (Narrator, JAWS, установленная NVDA, ZoomText).
+    // 1. OS screen-reader flag (Narrator, JAWS, installed NVDA, ZoomText, etc.).
+    // Note: Some non-screen-reader utilities also toggle SPI_GETSCREENREADER
+    // (or leave it set after an unclean exit), which can occasionally cause a
+    // false positive and activate screen-reader shortcuts for sighted users.
     BOOL screenReaderFlag = FALSE;
     if (::SystemParametersInfoW(SPI_GETSCREENREADER, 0, &screenReaderFlag, 0) != FALSE &&
         screenReaderFlag != FALSE)
@@ -336,7 +335,7 @@ bool ScreenReaderAnnouncer::isScreenReaderActive() noexcept
         return true;
     }
 
-    // 2. Загруженный в процесс клиент NVDA (например, REAPER + OSARA).
+    // 2. In-process NVDA controller client (e.g. REAPER + OSARA).
     using TestIfRunningFn = unsigned long(__stdcall*)();
     HMODULE nvdaMod = ::GetModuleHandleW(L"nvdaControllerClient64.dll");
     if (nvdaMod == nullptr)
@@ -353,7 +352,7 @@ bool ScreenReaderAnnouncer::isScreenReaderActive() noexcept
         }
     }
 
-    // 3. Известные окна скринридеров (покрывает портативную NVDA, JAWS, Экранный диктор).
+    // 3. Known screen-reader top-level windows (covers portable NVDA, JAWS, Narrator).
     if (::FindWindowW(L"wxWindowNR", L"NVDA") != nullptr ||
         ::FindWindowW(L"JFWUI2", nullptr) != nullptr ||
         ::FindWindowW(L"NarratorHelperWindow", nullptr) != nullptr)
@@ -363,6 +362,13 @@ bool ScreenReaderAnnouncer::isScreenReaderActive() noexcept
 
     return false;
 #elif JUCE_MAC
+    // Note for collaborators: I am not a Mac user and do not have a real macOS
+    // machine to test this. Please verify VoiceOver detection on macOS
+    // (including sandboxed AU hosts such as Logic Pro).
+    // Queries [[NSWorkspace sharedWorkspace] isVoiceOverEnabled] via the Obj-C
+    // runtime (matching JUCE's AccessibilityHandler::areAnyAccessibilityClientsActive()
+    // instead of CFPreferences, which can be cached or unavailable in sandboxed
+    // plug-in hosts).
     if (Class workspaceClass = objc_getClass("NSWorkspace"))
     {
         using SharedWorkspaceFn = id (*)(Class, SEL);
@@ -381,6 +387,8 @@ bool ScreenReaderAnnouncer::isScreenReaderActive() noexcept
     }
     return false;
 #else
+    // Linux screen-reader detection (e.g. Orca / AT-SPI2) is not yet implemented,
+    // so accessibility shortcuts stay disabled on Linux for now.
     return false;
 #endif
 }
@@ -433,39 +441,6 @@ void ScreenReaderAnnouncer::announce(juce::Component& contextComponent,
                   : juce::AccessibilityHandler::AnnouncementPriority::medium);
 #else
     juce::ignoreUnused(contextComponent, interrupt);
-#endif
-}
-
-void ScreenReaderAnnouncer::notifyToggleChanged(juce::Component& toggle, bool checked)
-{
-    JUCE_ASSERT_MESSAGE_THREAD
-
-#if JUCE_WINDOWS && JUCE_VERSION < 0x090002
-    const auto& api = uia();
-    if (api.raiseProperty == nullptr || api.listening == nullptr || !api.listening())
-        return;
-
-    auto* handler = toggle.getAccessibilityHandler();
-    if (handler == nullptr)
-        return;
-
-    auto* native = reinterpret_cast<IUnknown*>(handler->getNativeImplementation()); // a11y-ignore: SPK-02 toggle state event for focused checkbox
-    IRawElementProviderSimple* provider = nullptr;
-    if (native == nullptr ||
-        FAILED(native->QueryInterface(__uuidof(IRawElementProviderSimple),
-                                      reinterpret_cast<void**>(&provider))))
-        return;
-
-    VARIANT oldState, newState;
-    ::VariantInit(&oldState);
-    ::VariantInit(&newState);
-    oldState.vt = newState.vt = VT_I4;
-    oldState.lVal = checked ? 0 : 1;
-    newState.lVal = checked ? 1 : 0;
-    api.raiseProperty(provider, kToggleStatePropertyId, oldState, newState);
-    provider->Release();
-#else
-    juce::ignoreUnused(toggle, checked);
 #endif
 }
 

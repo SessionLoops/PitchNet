@@ -937,7 +937,7 @@ When it is off, <kbd>Space</kbd> pauses where playback is.</p>
 <h2 id="keyboard">Keyboard</h2>
 <p>Every command with a key is listed by category, with its key.</p>
 <ul>
-<li>To change a key, click it or press <kbd>Enter</kbd> (it shows <i>Press a key&hellip; (click to cancel)</i>) and press the new key, or press <kbd>Esc</kbd> to cancel. If another command had that key, it moves over,
+<li>To change a key, click it or press <kbd>Enter</kbd> (it shows <i>Press a key&hellip; (click to cancel)</i>) and press the new key, or press <kbd>Tab</kbd> to cancel. If another command had that key, it moves over,
 and the popup says which command now has no key.</li>
 <li>Click <b>&times;</b> beside a command to remove its key.</li>
 <li>In the plug-in on macOS and Windows, <b>Play/Pause</b> shows <i>Space (handled by your DAW)</i>: <kbd>Space</kbd> plays and stops the DAW itself.

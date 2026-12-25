@@ -81,7 +81,7 @@ bool SettingsOverlay::keyPressed(const juce::KeyPress &key) {
       (key.getKeyCode() == juce::KeyPress::F4Key ||
        key.getKeyCode() == juce::KeyPress::tabKey))
     return false;
-  // Модальный оверлей поглощает лишние клавиши, чтобы они не улетали в DAW.
+  // Modal overlay consumes stray keys so they do not leak into the DAW.
   return true;
 }
 

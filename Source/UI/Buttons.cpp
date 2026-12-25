@@ -90,7 +90,6 @@ void ToggleButton::clicked()
     juce::ToggleButton::clicked();
     if (auto* handler = getAccessibilityHandler())
         handler->notifyAccessibilityEvent(juce::AccessibilityEvent::valueChanged);
-    AccessibilityUI::ScreenReaderAnnouncer::notifyToggleChanged(*this, getToggleState());
 }
 
 void ToggleButton::setEnabled (bool shouldBeEnabled)

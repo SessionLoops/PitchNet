@@ -21,6 +21,7 @@ TrackListPanel::TrackListPanel()
     setOpaque(false);
     setTitle(TR("panel.tracks"));
     setWantsKeyboardFocus(true);
+    setMouseClickGrabsKeyboardFocus(false);
 
     pinImage = juce::ImageFileFormat::loadFrom(BinaryData::pin_png,
                                                static_cast<size_t>(BinaryData::pin_pngSize));
@@ -98,7 +99,8 @@ std::unique_ptr<juce::AccessibilityHandler> TrackListPanel::createAccessibilityH
 
 bool TrackListPanel::keyPressed(const juce::KeyPress& key)
 {
-    if (tracks.empty() || key.getModifiers().isAnyModifierKeyDown())
+    if (!AccessibilityUI::ScreenReaderAnnouncer::isScreenReaderActive() ||
+        tracks.empty() || key.getModifiers().isAnyModifierKeyDown())
         return false;
 
     auto resolveFocusedIndex = [this]() -> int
@@ -155,8 +157,8 @@ bool TrackListPanel::keyPressed(const juce::KeyPress& key)
             auto& btn = pinButtons[static_cast<size_t>(idx)];
             if (btn->isEnabled())
             {
-                // Переключаем синхронно: triggerClick() в JUCE асинхронный (~150 мс),
-                // из-за чего getToggleState() сразу после него возвращал старое значение.
+                // Toggle synchronously: JUCE's triggerClick() defers toggling (~150 ms),
+                // so reading getToggleState() right after it returned the stale state.
                 const bool nextPinned = !btn->getToggleState();
                 const juce::String trackKey = tracks[static_cast<size_t>(idx)].key;
                 const juce::String trackName = tracks[static_cast<size_t>(idx)].name;

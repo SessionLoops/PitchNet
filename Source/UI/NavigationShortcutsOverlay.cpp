@@ -119,7 +119,7 @@ public:
   {
     if (!capturing)
     {
-      // Enter или Space начинают запись нового сочетания клавиш с клавиатуры.
+      // Allow Enter or Space to start key capture from the keyboard.
       if (!key.getModifiers().isAnyModifierKeyDown() &&
           (key.getKeyCode() == juce::KeyPress::returnKey ||
            key.getKeyCode() == juce::KeyPress::spaceKey))
@@ -129,12 +129,14 @@ public:
       }
       return false;
     }
-    // Escape во время записи отменяет ввод клавиши, не закрывая окно настроек.
-    if (key == juce::KeyPress::escapeKey)
+    // Tab / Shift+Tab cancels capture and moves focus normally so Escape remains
+    // assignable (it is the default shortcut for Stop).
+    if (key.getKeyCode() == juce::KeyPress::tabKey &&
+        !key.getModifiers().isCommandDown() && !key.getModifiers().isAltDown())
     {
       stopCapture();
       AccessibilityUI::ScreenReaderAnnouncer::announce(*this, TR("dialog.cancel"));
-      return true;
+      return false;
     }
     stopCapture();
     if (onKeyChosen)
@@ -302,7 +304,7 @@ void KeyShortcutsEditor::refreshKeys()
     const auto note = emptyKeyNotes.find(row.command);
     const bool showNote = keys.isEmpty() && note != emptyKeyNotes.end();
     row.keys->emptyText = showNote ? note->second.first : juce::String();
-    // Скринридеру нужно знать имя команды прямо на кнопке назначения и очистки.
+    // Include the command name in the accessible titles for both key and clear buttons.
     row.keys->setTitle(keys.isNotEmpty()
                            ? (cmdName + ", " + keys)
                            : (showNote ? (cmdName + ", " + note->second.first) : cmdName));
@@ -516,8 +518,7 @@ NavigationShortcutsPanel::NavigationShortcutsPanel()
   // and feel, with the gutter painted behind it in paint().
   viewport.setScrollBarThickness(APP_SCROLLBAR_THICKNESS);
   viewport.setScrollOnDragMode(juce::Viewport::ScrollOnDragMode::never);
-  // Убираем безымянную остановку Tab на контейнере прокрутки,
-  // не отключая доступность дочерних элементов настроек.
+  // Avoid an unnamed Tab stop on the scroll viewport while keeping children accessible.
   viewport.setWantsKeyboardFocus(false);
   styleCanvasScrollBar(viewport.getVerticalScrollBar());
   addAndMakeVisible(viewport);

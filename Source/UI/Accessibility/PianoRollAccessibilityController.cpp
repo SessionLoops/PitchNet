@@ -24,6 +24,16 @@ namespace AccessibilityUI
 
 namespace
 {
+juce::String localizeModifierNames(juce::String text)
+{
+#if JUCE_MAC
+    text = text.replace("Ctrl+Alt", "Cmd+Option")
+               .replace("Ctrl", "Cmd")
+               .replace("Alt", "Option");
+#endif
+    return text;
+}
+
 class PianoRollAccessibilityHandler final : public juce::AccessibilityHandler
 {
 public:
@@ -39,8 +49,8 @@ public:
 
     juce::String getTitle() const override
     {
-        // Живое состояние пиано-ролла прямо в заголовке: скринридер сразу читает
-        // актуальную ноту и свойство при входе фокуса и по NVDA+Tab, без «только для чтения».
+        // Expose the live piano-roll state in the title so screen readers speak the
+        // current note and property on focus and NVDA+Tab without a read-only value.
         const auto summary = controller_.getFocusSummaryString();
         if (summary.isNotEmpty())
             return TR("titlebar.pitch_editor") + ", " + summary;
@@ -49,7 +59,7 @@ public:
 
     juce::String getHelp() const override
     {
-        return TR("a11y.help_short");
+        return localizeModifierNames(TR("a11y.help_short"));
     }
 
 private:
@@ -897,7 +907,7 @@ bool PianoRollAccessibilityController::handleKeyPress(const juce::KeyPress& key)
         return openRestoreContextMenu();
     }
 
-    // Ctrl-based navigation & editing (схема Melodyne/OpenTune, без конфликтов с курсором REAPER)
+    // Command/Ctrl-based navigation and editing (avoids conflicts with DAW cursor keys)
     if (ctrl && !alt)
     {
         if (keyCode == juce::KeyPress::homeKey)
@@ -910,7 +920,7 @@ bool PianoRollAccessibilityController::handleKeyPress(const juce::KeyPress& key)
             flushPendingCommit();
             return navigateFirstOrLast(true);
         }
-        // Ctrl+Влево/Вправо = конец ноты, Ctrl+Shift+Влево/Вправо = начало ноты
+        // Ctrl+Left/Right = note end, Ctrl+Shift+Left/Right = note start
         if (keyCode == juce::KeyPress::leftKey || keyCode == juce::KeyPress::rightKey)
         {
             flushPendingCommit();
@@ -924,7 +934,7 @@ bool PianoRollAccessibilityController::handleKeyPress(const juce::KeyPress& key)
             }
             return adjustVocalTiming(editStart, editEnd, dir, false, false);
         }
-        // Ctrl+Вверх/Вниз = шаг правки, Ctrl+Shift+Вверх/Вниз = мелкий шаг (1 цент / точно)
+        // Ctrl+Up/Down = standard edit step, Ctrl+Shift+Up/Down = fine step (1 cent / fine)
         if (keyCode == juce::KeyPress::upKey || keyCode == juce::KeyPress::downKey)
         {
             const int dir = keyCode == juce::KeyPress::upKey ? 1 : -1;
@@ -933,8 +943,8 @@ bool PianoRollAccessibilityController::handleKeyPress(const juce::KeyPress& key)
         return false;
     }
 
-    // Alt+Shift+Вверх/Вниз: крупный шаг (октава). Хроматический полутон — на переназначаемой
-    // команде Ctrl+Alt+Вверх/Вниз; Alt+Shift+Влево/Вправо отданы курсору REAPER.
+    // Alt+Shift+Up/Down: coarse step (octave). Chromatic semitone is on the remappable
+    // Ctrl+Alt+Up/Down command; Alt+Shift+Left/Right stay free for DAW grid cursor keys.
     if (alt && !ctrl)
     {
         if (shift && (keyCode == juce::KeyPress::upKey || keyCode == juce::KeyPress::downKey))
@@ -960,9 +970,9 @@ bool PianoRollAccessibilityController::handleKeyPress(const juce::KeyPress& key)
 
     if (keyCode == juce::KeyPress::upKey || keyCode == juce::KeyPress::downKey)
     {
-        // Как в Melodyne и OpenTune: простые Вверх/Вниз не сбивают ноту случайно,
-        // а подсказывают модификатор для правки.
-        announce(TR("a11y.hint_edit_modifier"));
+        // Plain Up/Down do not edit notes accidentally; instead they remind the user
+        // of the modifier shortcut.
+        announce(localizeModifierNames(TR("a11y.hint_edit_modifier")));
         return true;
     }
 
@@ -1094,7 +1104,7 @@ bool PianoRollAccessibilityController::navigateNotes(int direction, bool extendS
         else
         {
             nextIdx = juce::jlimit(0, static_cast<int>(ordered.size()) - 1, curIdx + direction);
-            // На краях списка — тишина, не повторяем выделение и превью той же ноты.
+            // Stay silent at list boundaries; do not re-select or re-audition the same note.
             if (nextIdx == curIdx)
                 return true;
         }
@@ -1134,8 +1144,8 @@ bool PianoRollAccessibilityController::navigateNotes(int direction, bool extendS
         juce::String msg = MusicalSpeechFormatter::formatPitchAndCents(target.midi, refHz);
         if (target.muted)
             msg += ", " + TR("a11y.muted");
-        // В полифонии сообщаем о входе в новый аккорд (кластер нот в пределах 30 мс),
-        // чтобы на слух отличать смену аккорда от перехода к соседней ноте того же аккорда.
+        // In polyphony, announce entering a new chord (note cluster within 30 ms) so
+        // users can distinguish moving to a new chord from stepping within the same chord.
         if (std::abs(target.startSeconds - prevStartSec) > 0.03)
         {
             int clusterCount = 0;
@@ -1198,7 +1208,7 @@ bool PianoRollAccessibilityController::navigateNotes(int direction, bool extendS
     else
     {
         nextIdx = juce::jlimit(0, static_cast<int>(ordered.size()) - 1, curIdx + direction);
-        // На краях списка — тишина, не повторяем выделение и превью той же ноты.
+        // Stay silent at list boundaries; do not re-select or re-audition the same note.
         if (nextIdx == curIdx)
             return true;
     }
@@ -1585,7 +1595,7 @@ bool PianoRollAccessibilityController::navigateOutOfTuneNotes(int direction)
         juce::String reason;
     };
 
-    // Умный каскад цели: MIDI-референс (если видим и есть нота) -> выбранная тональность -> полутон.
+    // Target cascade: visible MIDI reference note -> active scale -> nearest semitone.
     auto checkOutOfTune = [&](float midi, double startSec, double endSec, float threshold) -> OutOfTuneCheck
     {
         if (owner_.midiReferenceVisible && !owner_.midiReferenceNotes.empty())
@@ -1779,7 +1789,7 @@ bool PianoRollAccessibilityController::navigateOutOfTuneNotes(int direction)
         }
     }
 
-    // Отсеиваем короткие транзиенты (< 60 мс) и почти полностью шипящие/невокализованные фрагменты.
+    // Filter out short transients (< 60 ms) and mostly unvoiced/sibilant fragments.
     auto isMostlyUnvoicedOrSibilant = [&](const Note& note) -> bool
     {
         if (audioData.voicedMask.empty())
@@ -1885,9 +1895,9 @@ bool PianoRollAccessibilityController::navigatePolyphonicChordGroup(int directio
     }
 
     if (targetIdx < 0)
-        return true; // Край списка аккордов — тишина.
+        return true; // Stay silent at chord list boundaries.
 
-    // При движении назад встаём на первую ноту найденного кластера.
+    // When stepping backward, land on the first note of the target cluster.
     if (step < 0)
     {
         const double clusterStart = ordered[static_cast<size_t>(targetIdx)].startSeconds;
@@ -2065,9 +2075,8 @@ void PianoRollAccessibilityController::setPropertyMode(PropertyMode mode, bool s
 bool PianoRollAccessibilityController::adjustActiveProperty(int direction,
                                                             const juce::ModifierKeys& mods)
 {
-    // В схеме Melodyne/OpenTune:
-    // Ctrl+Вверх/Вниз = обычный шаг, Ctrl+Shift = мелкий шаг (1 цент / точно),
-    // Alt+Shift+Вверх/Вниз = крупный шаг (октава / 10x).
+    // Ctrl/Cmd+Up/Down = standard step, Ctrl/Cmd+Shift = fine step (1 cent / fine),
+    // Alt/Option+Shift+Up/Down = coarse step (octave / 10x).
     const bool shift = mods.isShiftDown();
     const bool alt = mods.isAltDown();
     const bool ctrl = mods.isCommandDown() || mods.isCtrlDown();
@@ -2831,8 +2840,8 @@ bool PianoRollAccessibilityController::splitOrMergeSelectedNotes(bool merge)
 
     if (!usedCursor)
     {
-        // Если курсор вне ноты, ищем наибольший скачок спетой высоты F0 внутри ноты,
-        // а не рубим ноту вслепую строго пополам.
+        // When the playhead is outside the note, split at the largest voiced F0 pitch
+        // jump inside the note rather than blindly bisecting it.
         const auto& f0 = proj->getAudioData().f0;
         const int margin = std::max(2, (endFrame - startFrame) / 8);
         const int searchStart = std::max(startFrame + margin, 1);
@@ -2982,7 +2991,7 @@ void collectReferenceTracks(const PianoRollComponent& owner,
 {
     outGroups.clear();
 
-    // 1. Закреплённые ARA-дорожки (активны только в режиме Track View).
+    // 1. Pinned ARA reference tracks (active only in Track View).
     if (trackViewMode && regionPreviews != nullptr)
     {
         for (const auto& region : *regionPreviews)
@@ -3015,7 +3024,7 @@ void collectReferenceTracks(const PianoRollComponent& owner,
         }
     }
 
-    // 2. MIDI Reference (если загружен и виден).
+    // 2. MIDI Reference (when loaded and visible).
     if (midiReferenceVisible && !midiReferenceNotes.empty() &&
         owner.getProject() != nullptr)
     {
@@ -3068,7 +3077,7 @@ juce::String PianoRollAccessibilityController::buildReferenceSummary(double note
         {
             if (brief)
                 continue;
-            // Ищем ближайшую ноту эталона в пределах 150 мс, чтобы ловить ранние/поздние вступления.
+            // Search for the nearest reference note within 150 ms to catch early/late entries.
             const RefNoteEntry* nearest = nullptr;
             double bestDist = 0.15;
             bool isLater = false;
@@ -3107,8 +3116,8 @@ juce::String PianoRollAccessibilityController::buildReferenceSummary(double note
                       return a.midi < b.midi;
                   });
 
-        // Группируем ноты с близким стартом (<= 35 мс) в одновременные кластеры (аккорды),
-        // чтобы отличать полифонический аккорд от нескольких последовательных слогов.
+        // Group notes starting within 35 ms into simultaneous clusters (chords) so
+        // polyphonic reference chords are distinguished from consecutive syllables.
         std::vector<std::vector<RefNoteEntry>> clusters;
         for (const auto& n : overlapping)
         {
@@ -3121,7 +3130,7 @@ juce::String PianoRollAccessibilityController::buildReferenceSummary(double note
         juce::String info;
         if (clusters.size() == 1 && clusters[0].size() == 1)
         {
-            // Случай 1 и 3: 1-к-1 или часть длинной ноты эталона.
+            // Cases 1 and 3: 1-to-1 match or part of a longer reference note.
             const auto& ref = clusters[0][0];
             const juce::String refPitch = MusicalSpeechFormatter::splitMidiToNoteAndCents(ref.midi, refHz).noteName;
             const juce::String interval = formatIntervalLabel(noteMidi - ref.midi);
@@ -3148,7 +3157,7 @@ juce::String PianoRollAccessibilityController::buildReferenceSummary(double note
         }
         else if (clusters.size() == 1 && clusters[0].size() > 1)
         {
-            // Случай 4: полифонический аккорд эталона.
+            // Case 4: polyphonic reference chord.
             auto chord = clusters[0];
             std::sort(chord.begin(), chord.end(),
                       [](const RefNoteEntry& a, const RefNoteEntry& b) { return a.midi < b.midi; });
@@ -3180,7 +3189,7 @@ juce::String PianoRollAccessibilityController::buildReferenceSummary(double note
         }
         else
         {
-            // Случай 2: одна выделенная нота накрывает 2+ последовательных слога эталона.
+            // Case 2: one selected note spans 2+ consecutive reference syllables.
             juce::StringArray noteNames;
             for (const auto& c : clusters)
             {
@@ -3234,7 +3243,7 @@ juce::String PianoRollAccessibilityController::buildReferenceEdgeHint(double not
     if (groups.empty())
         return {};
 
-    // Берём первую закреплённую дорожку с перекрытием — короткая линейка «+15 ms» / «синхронно».
+    // Use the first pinned track with overlap for a concise timing delta ("+15 ms" / "in sync").
     const double noteDur = std::max(0.001, noteEndSec - noteStartSec);
     const double minOverlap = std::min(0.015, noteDur * 0.15);
     for (const auto& group : groups)
@@ -3317,7 +3326,7 @@ bool PianoRollAccessibilityController::speakReferenceComparison() const
         return true;
     }
 
-    // В Clip View превью эталонных дорожек сбрасываются в nullptr — честно подсказываем включить Track View.
+    // In Clip View reference track previews are cleared to nullptr; prompt to enable Track View.
     if (!owner_.trackViewMode)
     {
         announce(TR("a11y.ref.need_track_view"));
@@ -3656,7 +3665,7 @@ void PianoRollAccessibilityController::speakTimelineStatus() const
 
 void PianoRollAccessibilityController::speakShortcutHelp() const
 {
-    announce(TR("a11y.help_full"));
+    announce(localizeModifierNames(TR("a11y.help_full")));
 }
 
 } // namespace AccessibilityUI

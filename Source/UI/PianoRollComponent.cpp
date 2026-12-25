@@ -5617,7 +5617,7 @@ void PianoRollComponent::retuneChordSpan(double startSeconds, double endSeconds,
   }
   else if (AccessibilityUI::ScreenReaderAnnouncer::isScreenReaderActive())
   {
-    // Озвучиваем применённый аккорд в очередь, чтобы не перебить возврат фокуса.
+    // Queue the applied chord announcement so it does not interrupt focus restoration.
     AccessibilityUI::ScreenReaderAnnouncer::announce(*this, chordName, false);
   }
   repaint();

@@ -290,8 +290,8 @@ PitchNetAudioProcessorEditor::PitchNetAudioProcessorEditor(
   // in juce_audio_plugin_client_VST3.cpp), MainComponent is the focused
   // component and its command-key mappings sit in the dispatch chain.
   setTitle("PitchNet");
-  // Корневой редактор и MainComponent не должны быть отдельными остановками Tab:
-  // фокус должен жить на пиано-ролле и реальных элементах управления.
+  // The root editor and MainComponent should not be separate Tab stops;
+  // keyboard focus belongs on the piano roll and real interactive controls.
   setWantsKeyboardFocus(false);
   setMouseClickGrabsKeyboardFocus(false);
 

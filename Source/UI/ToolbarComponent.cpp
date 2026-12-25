@@ -72,8 +72,8 @@ ToolbarComponent::ToolbarComponent()
     splitModeButton.addListener(this);
     pitchDrawingModeButton.addListener(this);
     timingModeButton.addListener(this);
-    // Кнопки инструментов работают как радиогруппа через setEditMode(), поэтому
-    // отключаем авто-переключение при клике, чтобы повторный Space не озвучивал «не отмечено».
+    // Tool buttons act as a radio group via setEditMode(), so disable automatic
+    // click-toggling to prevent repeat Space presses from announcing "not checked".
     selectModeButton.setClickingTogglesState(false);
     splitModeButton.setClickingTogglesState(false);
     pitchDrawingModeButton.setClickingTogglesState(false);
@@ -837,8 +837,24 @@ void ToolbarComponent::setProgress(float progress)
 
 void ToolbarComponent::setStatusMessage(const juce::String &message)
 {
-    if (message.isNotEmpty() && AccessibilityUI::ScreenReaderAnnouncer::isScreenReaderActive())
-        AccessibilityUI::ScreenReaderAnnouncer::announce(*this, message, false);
+    const auto trimmed = message.trim();
+    if (trimmed.isEmpty())
+    {
+        lastAnnouncedStatusMessage.clear();
+        return;
+    }
+
+    // Skip routine resynthesis messages fired on every edit and deduplicate
+    // repeated progress ticks with identical text.
+    if (trimmed == TR("progress.synthesizing") ||
+        trimmed == TR("progress.loading_vocoder") ||
+        trimmed == TR("progress.rendering") ||
+        trimmed == lastAnnouncedStatusMessage)
+        return;
+
+    lastAnnouncedStatusMessage = trimmed;
+    if (AccessibilityUI::ScreenReaderAnnouncer::isScreenReaderActive())
+        AccessibilityUI::ScreenReaderAnnouncer::announce(*this, trimmed, false);
 }
 
 void ToolbarComponent::updateTimeDisplay()

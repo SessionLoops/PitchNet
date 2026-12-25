@@ -1327,7 +1327,7 @@ void ParameterPanel::applyLanguageSelection(const juce::String& languageCode)
     else
         Localization::getInstance().setLanguage(languageCode);
 
-    // Обновляем подпись кнопки синхронно, чтобы озвучка сразу после выбора говорила новый язык.
+    // Refresh the button label synchronously so post-selection speech reads the new language.
     refreshLanguageButtonText();
 
     // Localization broadcasts the change, so this panel and every other
@@ -2151,8 +2151,8 @@ void ParameterPanel::showTimelineGridMenu()
 
 void ParameterPanel::focusFirstControl()
 {
-    // Ставим фокус явно на первую видимую радиокнопку верхнего блока (AI Resynthesis / Harmonic),
-    // чтобы не зависеть от геометрического порядка getDefaultComponent().
+    // Explicitly focus the first visible radio button in the top card (AI Resynthesis / Harmonic)
+    // instead of relying on geometric order in getDefaultComponent().
     juce::Component* candidates[] = {
         showsAnalysisCard ? static_cast<juce::Component*>(&harmonicDetectorToggle)
                           : static_cast<juce::Component*>(&vocoderEngineToggle),

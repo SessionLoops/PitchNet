@@ -371,7 +371,6 @@ protected:
         juce::ToggleButton::clicked();
         if (auto* handler = getAccessibilityHandler())
             handler->notifyAccessibilityEvent(juce::AccessibilityEvent::valueChanged);
-        AccessibilityUI::ScreenReaderAnnouncer::notifyToggleChanged(*this, getToggleState());
     }
 };
 
@@ -398,7 +397,6 @@ protected:
         juce::ToggleButton::clicked();
         if (auto* handler = getAccessibilityHandler())
             handler->notifyAccessibilityEvent(juce::AccessibilityEvent::valueChanged);
-        AccessibilityUI::ScreenReaderAnnouncer::notifyToggleChanged(*this, getToggleState());
     }
 
     void paintButton(juce::Graphics& g, bool highlighted, bool /*down*/) override

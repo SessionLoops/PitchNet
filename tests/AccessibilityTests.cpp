@@ -287,9 +287,9 @@ static void testEdgesChromaticOutOfTuneAndCursorSplit()
   project.getAudioData().basePitch.assign(100, 69.0f);
   project.getAudioData().deltaPitch.assign(100, 0.0f);
 
-  project.addNote(Note(5, 25, 60.0f));   // C4 (в строе)
-  project.addNote(Note(30, 50, 62.30f)); // D4 +30 центов (фальшивая)
-  project.addNote(Note(55, 75, 64.0f));  // E4 (в строе)
+  project.addNote(Note(5, 25, 60.0f));   // C4 (in tune)
+  project.addNote(Note(30, 50, 62.30f)); // D4 +30 cents (out of tune)
+  project.addNote(Note(55, 75, 64.0f));  // E4 (in tune)
 
   PianoRollComponent roll;
   PitchUndoManager history;
@@ -303,28 +303,28 @@ static void testEdgesChromaticOutOfTuneAndCursorSplit()
   auto* controller = roll.getAccessibilityController();
   CHECK(controller != nullptr);
 
-  // Живой заголовок без ValueInterface (нет "read only")
+  // Live accessible title without a ValueInterface (no "read only" speech)
   auto handler = controller->createAccessibilityHandler();
   CHECK(handler != nullptr);
   CHECK(handler->getValueInterface() == nullptr);
   CHECK(handler->getTitle().isNotEmpty());
 
-  // Home / End без Ctrl
+  // Ctrl+Home / Ctrl+End jump to first/last note
   CHECK(controller->handleKeyPress(juce::KeyPress(juce::KeyPress::endKey)));
   CHECK(project.getNotes()[2].isSelected());
   const int previewsAtEnd = previewCount;
-  // Повторная стрелка вправо на последней ноте — тишина (не дёргает превью)
+  // Repeating Right arrow on the last note stays silent (does not re-audition)
   CHECK(controller->handleKeyPress(juce::KeyPress(juce::KeyPress::rightKey)));
   CHECK(previewCount == previewsAtEnd);
 
   CHECK(controller->handleKeyPress(juce::KeyPress(juce::KeyPress::homeKey)));
   CHECK(project.getNotes()[0].isSelected());
 
-  // Поиск следующей фальшивой ноты -> должна выбраться нота #1 (D4 +30 центов)
+  // Jump to next out-of-tune note -> should select note #1 (D4 +30 cents)
   CHECK(controller->executeCommand(CommandIDs::a11yNextOutOfTuneNote));
   CHECK(project.getNotes()[1].isSelected());
 
-  // Хроматический сдвиг вверх на +1 полутон в обход тональности
+  // Chromatic shift up by +1 semitone bypassing scale snap
   CHECK(controller->executeCommand(CommandIDs::a11yNudgePitchUpChromatic));
   CHECK(std::abs(project.getNotes()[1].getMidiNote() - 63.30f) < 1.0e-4f);
   controller->flushPendingCommit();
@@ -332,7 +332,7 @@ static void testEdgesChromaticOutOfTuneAndCursorSplit()
   history.undo();
   CHECK(std::abs(project.getNotes()[1].getMidiNote() - 62.30f) < 1.0e-4f);
 
-  // Сравнение с эталонной дорожкой (включая случай 2 слогов под 1 выделенной нотой)
+  // Reference track comparison (including 2 reference syllables under 1 selected note)
   auto previews = std::make_shared<std::vector<MainViewRegionPreview>>();
   MainViewRegionPreview pinned;
   pinned.key = "lead";

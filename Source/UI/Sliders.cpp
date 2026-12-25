@@ -70,6 +70,7 @@ SliderBox::SliderBox(juce::String helpText)
     setTitle(helpText);
     setHelpText(helpText);
     setWantsKeyboardFocus(true);
+    setMouseClickGrabsKeyboardFocus(false);
     setSliderStyle(juce::Slider::LinearBarVertical);
     setSliderSnapsToMousePosition(false);
     setMouseCursor(juce::MouseCursor::UpDownResizeCursor);
@@ -94,7 +95,8 @@ double SliderBox::snapValue(double attemptedValue, DragMode dragMode)
 
 bool SliderBox::keyPressed(const juce::KeyPress& key)
 {
-    if (AccessibilityUI::handleAccessibleSliderKeyPress(*this, key))
+    if (AccessibilityUI::ScreenReaderAnnouncer::isScreenReaderActive() &&
+        AccessibilityUI::handleAccessibleSliderKeyPress(*this, key))
         return true;
     return juce::Slider::keyPressed(key);
 }

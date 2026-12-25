@@ -9,9 +9,9 @@ namespace AccessibilityUI
 {
 
 /**
- * Создаёт AccessibilityHandler для переключателя (флажка или toggle-кнопки)
- * без стандартного JUCE-значения «On/Off» с флагом read-only, из-за которого
- * NVDA произносит «только для чтения» на каждом флажке.
+ * Creates an AccessibilityHandler for a toggle/checkbox button without JUCE's
+ * default read-only "On/Off" ValueInterface, which causes NVDA to speak
+ * "read only" on every checkbox.
  */
 inline std::unique_ptr<juce::AccessibilityHandler>
 createCleanToggleHandler(juce::Button& button,
@@ -58,13 +58,13 @@ createCleanToggleHandler(juce::Button& button,
 }
 
 /**
- * Единая клавиатурная модель для ползунков (как в OpenTune):
- * - Стрелки Вверх/Вправо и Вниз/Влево: стандартный шаг
- * - Alt + стрелки: мелкий шаг (1/10)
- * - Page Up / Page Down: крупный шаг (10x)
- * - Home / End: минимум и максимум
- * - Backspace: сброс на значение по умолчанию (если задано doubleClickReturnValue)
- * - Enter: открыть текстовое поле для ввода точного числа
+ * Shared keyboard handling for accessible sliders:
+ * - Up/Right and Down/Left: standard step
+ * - Alt + arrows: fine step (1/10 on continuous sliders, minimum interval on discrete sliders)
+ * - Page Up / Page Down: coarse step (10x)
+ * - Home / End: minimum and maximum
+ * - Backspace: reset to default value (when doubleClickReturnValue is enabled)
+ * - Enter: open the inline text box for exact numeric entry
  */
 inline bool handleAccessibleSliderKeyPress(juce::Slider& slider, const juce::KeyPress& key)
 {
@@ -80,7 +80,8 @@ inline bool handleAccessibleSliderKeyPress(juce::Slider& slider, const juce::Key
         return false;
 
     double baseStep = slider.getInterval();
-    if (baseStep <= 0.0)
+    const bool hasDiscreteInterval = baseStep > 0.0;
+    if (!hasDiscreteInterval)
         baseStep = span / 100.0;
 
     auto applyValue = [&slider, minVal, maxVal](double next)
@@ -104,7 +105,11 @@ inline bool handleAccessibleSliderKeyPress(juce::Slider& slider, const juce::Key
 
         if (dir != 0)
         {
-            const double step = mods.isAltDown() ? (baseStep * 0.1) : baseStep;
+            // Sliders with an explicit interval snap values back to multiples of
+            // that interval, so a tenth of the interval would round back to a no-op.
+            const double step = (mods.isAltDown() && !hasDiscreteInterval)
+                                    ? (baseStep * 0.1)
+                                    : baseStep;
             applyValue(slider.getValue() + dir * step);
             return true;
         }

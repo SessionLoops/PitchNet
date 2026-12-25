@@ -177,7 +177,7 @@ public:
       : owner(&parent), message(std::move(messageText)),
         preFocus(juce::Component::getCurrentlyFocusedComponent())
   {
-    // Передаём сам текст вопроса в заголовок окна, чтобы скринридер озвучил его при открытии.
+    // Put the prompt message in the dialog title so screen readers speak it on open.
     setTitle(message.isNotEmpty() ? message : TR("app.title"));
     setFocusContainerType(juce::Component::FocusContainerType::focusContainer);
     setWantsKeyboardFocus(false);
@@ -328,7 +328,7 @@ public:
     releaseNotesEditor.setReadOnly(true);
     releaseNotesEditor.setScrollbarsShown(true);
     releaseNotesEditor.setScrollBarThickness(8);
-    // Оставляем каретку для построчного чтения в NVDA (CTL-05).
+    // Keep the caret visible so NVDA can read line by line.
     releaseNotesEditor.setCaretVisible(true);
     releaseNotesEditor.setTitle(TR("update.title") + ": " + TR("update.message"));
     releaseNotesEditor.setPopupMenuEnabled(false);
@@ -544,7 +544,7 @@ public:
     noticesEditor.setReadOnly(true);
     noticesEditor.setScrollbarsShown(true);
     noticesEditor.setScrollBarThickness(APP_SCROLLBAR_THICKNESS);
-    // Оставляем каретку для построчного чтения лицензий в NVDA (CTL-05).
+    // Keep the caret visible so NVDA can read license text line by line.
     noticesEditor.setCaretVisible(true);
     noticesEditor.setTitle(TR("app.title"));
     noticesEditor.setPopupMenuEnabled(false);
@@ -1556,7 +1556,7 @@ MainComponent::MainComponent(bool enableAudioDevice)
   // Add command manager key mappings as a KeyListener
   // This enables automatic keyboard shortcut dispatch
   addKeyListener(commandManager->getKeyMappings());
-  // Сам корневой контейнер не должен ловить Tab (иначе NVDA читает пустой PitchNet).
+  // The root container itself should not catch Tab (otherwise NVDA speaks an empty PitchNet item).
   setWantsKeyboardFocus(false);
 
   // Load config
@@ -2109,9 +2109,9 @@ bool MainComponent::focusInitialAccessibilityTarget()
       (shortcutsOverlay != nullptr && shortcutsOverlay->isVisible()))
     return false;
 
-  // Регистрируем a11y-команды только при активном скринридере, но фокус на
-  // пиано-ролл ставим всегда — иначе без фокуса на корневом окне у зрячих
-  // пользователей перестанут работать хоткеи и IPlugView::onKeyDown.
+  // Register a11y commands only while a screen reader is active, but always
+  // place focus on the piano roll so sighted users keep working shortcuts and
+  // IPlugView::onKeyDown without focus on the root container.
   if (AccessibilityUI::ScreenReaderAnnouncer::isScreenReaderActive())
     syncAccessibilityCommandRegistration();
 
@@ -2195,8 +2195,8 @@ void MainComponent::cycleLandmarkFocus(bool reverse)
   target.container->setTitle(target.label);
   if (target.focusSelf)
   {
-    // Пиано-ролл сам отдаёт живой заголовок при получении фокуса —
-    // дополнительный announce не нужен, иначе он перебьёт речь фокуса.
+    // The piano roll exposes its live state in its accessible title on focus,
+    // so an extra announcement is unnecessary and would interrupt focus speech.
     target.container->grabKeyboardFocus();
   }
   else
@@ -2213,7 +2213,7 @@ void MainComponent::cycleLandmarkFocus(bool reverse)
     if (!moved)
       target.container->grabKeyboardFocus();
 
-    // Название панели ставим в очередь, чтобы не обрывать имя элемента под фокусом.
+    // Queue the panel name so it does not interrupt the newly focused control.
     AccessibilityUI::ScreenReaderAnnouncer::announce(pianoRoll, target.label, false);
   }
 }
@@ -4790,7 +4790,7 @@ void MainComponent::showSettings()
     settingsOverlay->setVisible(false);
     settingsOverlay->onClose = [this]()
     {
-      // Возвращаем фокус до скрытия оверлея, чтобы он не потерялся (FOC-02/FOC-03).
+      // Restore focus before hiding the overlay so it does not drop out of the editor.
       if (preOverlayFocus != nullptr && preOverlayFocus->isShowing())
         preOverlayFocus->grabKeyboardFocus();
       else

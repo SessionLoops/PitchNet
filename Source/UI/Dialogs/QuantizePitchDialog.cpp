@@ -76,7 +76,7 @@ public:
     addAndMakeVisible(cancelButton);
     addAndMakeVisible(okButton);
 
-    // Ставим стартовый фокус на первый ползунок после появления окна.
+    // Place initial focus on the first slider once the dialog becomes visible.
     auto safeThis = juce::Component::SafePointer<Content>(this);
     juce::MessageManager::callAsync([safeThis]
     {

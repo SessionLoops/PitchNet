@@ -65,9 +65,16 @@ private:
 
   struct AccessibleZoomSlider final : public juce::Slider
   {
+    AccessibleZoomSlider()
+    {
+      setWantsKeyboardFocus(true);
+      setMouseClickGrabsKeyboardFocus(false);
+    }
+
     bool keyPressed(const juce::KeyPress &key) override
     {
-      if (AccessibilityUI::handleAccessibleSliderKeyPress(*this, key))
+      if (AccessibilityUI::ScreenReaderAnnouncer::isScreenReaderActive() &&
+          AccessibilityUI::handleAccessibleSliderKeyPress(*this, key))
         return true;
       return juce::Slider::keyPressed(key);
     }
