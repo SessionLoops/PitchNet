@@ -4505,6 +4505,7 @@ void MainComponent::redo()
 
 void MainComponent::afterHistoryChange(bool requiresResynthesis)
 {
+  pianoRoll.noteListChanged(); // undoing a split or merge adds or removes notes
   parameterPanel.updateFromNote();
   pianoRoll.invalidateBasePitchCache(); // Refresh cache after note split etc.
   pianoRoll.repaint();

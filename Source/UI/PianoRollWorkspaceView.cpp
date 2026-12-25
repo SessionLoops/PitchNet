@@ -298,7 +298,8 @@ void PianoRollWorkspaceView::showPitchCenterPopup()
   if (targets.empty()) return;
 
   struct NoteCenter {
-    Note* note;
+    Note* note;  // while the popup is open; the undo step uses noteRef
+    NoteRef noteRef;
     float midiNote, sourceMidiNote, pitchDrift, strength;
     float finalMidi = 0.0f, finalDrift = 1.0f, finalStrength = 0.0f;
     float renderedMidi = midiNote, renderedDrift = pitchDrift;
@@ -313,7 +314,7 @@ void PianoRollWorkspaceView::showPitchCenterPopup()
   for (auto& target : targets) {
     State state{target, target.project->getPitchCenter(), {}};
     for (auto* note : collectPitchMacroNotes(*target.project, track, target.frames))
-      state.notes.push_back({note, note->getMidiNote(), note->getLastNonMacroMidiNote(),
+      state.notes.push_back({note, note, note->getMidiNote(), note->getLastNonMacroMidiNote(),
                              note->getPitchDrift(), note->getMacroPitchCenter()});
     states->push_back(std::move(state));
   }
@@ -370,15 +371,17 @@ void PianoRollWorkspaceView::showPitchCenterPopup()
       auto* project = state.target.project;
       int first = std::numeric_limits<int>::max(), last = -1;
       for (const auto& center : state.notes) {
-        center.note->setMacroPitchCenter(redo ? center.finalStrength : center.strength);
+        auto* note = center.noteRef.get(*project);
+        if (note == nullptr) continue;
+        note->setMacroPitchCenter(redo ? center.finalStrength : center.strength);
         if (std::abs(center.finalMidi - center.midiNote) <= 0.0001f &&
             std::abs(center.finalDrift - center.pitchDrift) <= 0.0001f) continue;
-        center.note->setMidiNoteFromPitchCorrection(redo ? center.finalMidi : center.midiNote);
-        center.note->setPitchDrift(redo ? center.finalDrift : center.pitchDrift);
-        center.note->markDirty();
-        center.note->markSynthDirty();
-        first = std::min(first, center.note->getStartFrame());
-        last = std::max(last, center.note->getEndFrame());
+        note->setMidiNoteFromPitchCorrection(redo ? center.finalMidi : center.midiNote);
+        note->setPitchDrift(redo ? center.finalDrift : center.pitchDrift);
+        note->markDirty();
+        note->markSynthDirty();
+        first = std::min(first, note->getStartFrame());
+        last = std::max(last, note->getEndFrame());
       }
       project->setPitchCenter(redo ? state.finalPitchCenter : state.originalPitchCenter);
       project->setModified(true);

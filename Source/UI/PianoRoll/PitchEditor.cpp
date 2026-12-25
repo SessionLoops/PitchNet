@@ -185,7 +185,7 @@ void PitchEditor::endNoteDrag()
       const int capturedEnd = endFrame;
       auto *projectPtr = project;
       auto action = std::make_unique<NotePitchDragAction>(
-          draggedNote, &audioData.f0, originalMidiNote,
+          *project, draggedNote, &audioData.f0, originalMidiNote,
           originalMidiNote + newOffset, std::move(f0Edits),
           [projectPtr, capturedStart, capturedEnd](Note *n)
           {
@@ -237,7 +237,7 @@ void PitchEditor::snapNoteToSemitone(Note *note)
     if (undoManager)
     {
       auto action = std::make_unique<NoteFloatPropertyAction>(
-          note, currentOffset, snappedOffset,
+          *project, note, currentOffset, snappedOffset,
           &Note::setPitchOffset, "Change Pitch Offset");
       undoManager->addAction(std::move(action));
     }
@@ -406,7 +406,7 @@ void PitchEditor::endMultiNoteDrag()
       auto *projectPtr = project;
 
       auto action = std::make_unique<MultiNotePitchDragAction>(
-          capturedNotes, &audioData.f0, capturedOriginalMidi, capturedNewOffset,
+          *project, capturedNotes, &audioData.f0, capturedOriginalMidi, capturedNewOffset,
           std::move(f0Edits),
           [projectPtr, capturedStart, capturedEnd](const std::vector<Note *> &)
           {

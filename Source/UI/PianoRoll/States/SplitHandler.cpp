@@ -19,6 +19,9 @@ bool SplitHandler::mouseDown(const juce::MouseEvent &e, float worldX,
 
   Note *note = owner_.noteSplitter->findNoteAt(worldX, worldY);
   if (note) {
+    // The split moves the notes in memory: drop the guide's pointer first.
+    // The next mouse move finds the note under the pointer again.
+    clearGuide();
     owner_.noteSplitter->splitNoteAtX(note, worldX);
     return true;
   }

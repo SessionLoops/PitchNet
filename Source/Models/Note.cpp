@@ -1,6 +1,26 @@
 #include "Note.h"
 #include "../Utils/Constants.h"
+#include <atomic>
 #include <cmath>
+
+namespace
+{
+// The last id given out. Analyses create notes on their own threads.
+std::atomic<juce::int64> lastId{0};
+}
+
+juce::int64 Note::nextId() { return ++lastId; }
+
+void Note::setId(juce::int64 savedId)
+{
+    if (savedId <= 0)
+        return; // not an id: keep the new one
+    id = savedId;
+    auto last = lastId.load();
+    while (last < savedId && !lastId.compare_exchange_weak(last, savedId))
+    {
+    }
+}
 
 Note::Note(int startFrame, int endFrame, float midiNote)
     : srcStartFrame(startFrame), srcEndFrame(endFrame),

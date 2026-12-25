@@ -2,7 +2,7 @@
 
 #include "UndoableAction.h"
 #include "F0FrameEdit.h"
-#include "../Models/Note.h"
+#include "NoteRef.h"
 #include <vector>
 #include <functional>
 
@@ -12,15 +12,16 @@
 class NotePitchDragAction : public UndoableAction
 {
 public:
-    NotePitchDragAction(Note *note, std::vector<float> *f0Array,
+    NotePitchDragAction(Project &project, Note *note, std::vector<float> *f0Array,
                         float oldMidi, float newMidi,
                         std::vector<F0FrameEdit> f0Edits,
                         std::function<void(Note *)> onNoteChanged = nullptr)
-        : note(note), f0Array(f0Array), oldMidi(oldMidi), newMidi(newMidi),
+        : project(project), noteRef(note), f0Array(f0Array), oldMidi(oldMidi), newMidi(newMidi),
           f0Edits(std::move(f0Edits)), onNoteChanged(onNoteChanged) {}
 
     void undo() override
     {
+        auto *note = noteRef.get(project);
         if (note)
         {
             note->setMidiNote(oldMidi);
@@ -43,6 +44,7 @@ public:
 
     void redo() override
     {
+        auto *note = noteRef.get(project);
         if (note)
         {
             note->setMidiNote(newMidi);
@@ -66,7 +68,8 @@ public:
     juce::String getName() const override { return "Drag Note Pitch"; }
 
 private:
-    Note *note;
+    Project &project;
+    NoteRef noteRef;
     std::vector<float> *f0Array;
     float oldMidi;
     float newMidi;
@@ -80,15 +83,16 @@ private:
 class MultiNotePitchDragAction : public UndoableAction
 {
 public:
-    MultiNotePitchDragAction(std::vector<Note *> notes, std::vector<float> *f0Array,
+    MultiNotePitchDragAction(Project &project, const std::vector<Note *> &notes, std::vector<float> *f0Array,
                              std::vector<float> oldMidis, float pitchDelta,
                              std::vector<F0FrameEdit> f0Edits,
                              std::function<void(const std::vector<Note *> &)> onNotesChanged = nullptr)
-        : notes(std::move(notes)), f0Array(f0Array), oldMidis(std::move(oldMidis)),
+        : project(project), noteRefs(notes), f0Array(f0Array), oldMidis(std::move(oldMidis)),
           pitchDelta(pitchDelta), f0Edits(std::move(f0Edits)), onNotesChanged(onNotesChanged) {}
 
     void undo() override
     {
+        const auto notes = noteRefs.get(project);
         for (size_t i = 0; i < notes.size() && i < oldMidis.size(); ++i)
         {
             if (notes[i])
@@ -112,6 +116,7 @@ public:
 
     void redo() override
     {
+        const auto notes = noteRefs.get(project);
         for (size_t i = 0; i < notes.size() && i < oldMidis.size(); ++i)
         {
             if (notes[i])
@@ -136,7 +141,8 @@ public:
     juce::String getName() const override { return "Drag Multiple Notes"; }
 
 private:
-    std::vector<Note *> notes;
+    Project &project;
+    NoteRefs noteRefs;
     std::vector<float> *f0Array;
     std::vector<float> oldMidis;
     float pitchDelta;
@@ -150,17 +156,18 @@ private:
 class MultiNoteMidiNudgeAction : public UndoableAction
 {
 public:
-    MultiNoteMidiNudgeAction(std::vector<Note *> notes,
+    MultiNoteMidiNudgeAction(Project &project, const std::vector<Note *> &notes,
                              std::vector<float> oldMidis,
                              std::vector<float> newMidis,
                              std::function<void(const std::vector<Note *> &)> onNotesChanged = nullptr)
-        : notes(std::move(notes)),
+        : project(project), noteRefs(notes),
           oldMidis(std::move(oldMidis)),
           newMidis(std::move(newMidis)),
           onNotesChanged(std::move(onNotesChanged)) {}
 
     void undo() override
     {
+        const auto notes = noteRefs.get(project);
         for (size_t i = 0; i < notes.size() && i < oldMidis.size(); ++i)
         {
             if (!notes[i])
@@ -175,6 +182,7 @@ public:
 
     void redo() override
     {
+        const auto notes = noteRefs.get(project);
         for (size_t i = 0; i < notes.size() && i < newMidis.size(); ++i)
         {
             if (!notes[i])
@@ -190,7 +198,8 @@ public:
     juce::String getName() const override { return "Nudge Note Pitch"; }
 
 private:
-    std::vector<Note *> notes;
+    Project &project;
+    NoteRefs noteRefs;
     std::vector<float> oldMidis;
     std::vector<float> newMidis;
     std::function<void(const std::vector<Note *> &)> onNotesChanged;
@@ -205,7 +214,7 @@ class PitchCenterCorrectionAction : public UndoableAction
 public:
     using ChangeCallback = std::function<void(float, const std::vector<Note *> &)>;
 
-    PitchCenterCorrectionAction(std::vector<Note *> notes,
+    PitchCenterCorrectionAction(Project &project, const std::vector<Note *> &notes,
                                 std::vector<float> oldMidis,
                                 std::vector<float> newMidis,
                                 std::vector<float> oldDrifts,
@@ -213,7 +222,7 @@ public:
                                 float oldPitchCenter,
                                 float newPitchCenter,
                                 ChangeCallback onChanged = nullptr)
-        : notes(std::move(notes)), oldMidis(std::move(oldMidis)),
+        : project(project), noteRefs(notes), oldMidis(std::move(oldMidis)),
           newMidis(std::move(newMidis)), oldDrifts(std::move(oldDrifts)),
           newDrifts(std::move(newDrifts)), oldPitchCenter(oldPitchCenter),
           newPitchCenter(newPitchCenter), onChanged(std::move(onChanged)) {}
@@ -225,6 +234,7 @@ public:
 private:
     void apply(const std::vector<float> &midis, const std::vector<float> &drifts, float pitchCenter)
     {
+        const auto notes = noteRefs.get(project);
         for (size_t i = 0; i < notes.size() && i < midis.size(); ++i)
         {
             if (!notes[i]) continue;
@@ -236,7 +246,8 @@ private:
         if (onChanged) onChanged(pitchCenter, notes);
     }
 
-    std::vector<Note *> notes;
+    Project &project;
+    NoteRefs noteRefs;
     std::vector<float> oldMidis, newMidis;
     std::vector<float> oldDrifts, newDrifts;
     float oldPitchCenter = 0.0f, newPitchCenter = 0.0f;

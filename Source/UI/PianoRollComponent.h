@@ -602,6 +602,9 @@ public:
     syncChordLaneVisibility();
   }
   /** The take's length changed (a polyphonic render grew or shrank it). */
+  // After notes were added or removed (split, merge and their undo): finds
+  // the hovered note again and drops the Separation Tool's guide.
+  void noteListChanged();
   void refreshTimelineExtent()
   {
     updateScrollBars();
@@ -676,6 +679,7 @@ private:
   PianoRollViewState viewState;
   int &hoveredPitchToolHandle = viewState.hoveredPitchToolHandle;
   Note *hoveredNote = nullptr;
+  juce::int64 hoveredNoteId = 0; // to find it again: noteListChanged()
   // Breath notes: selected and hovered keys, and a level drag in progress.
   struct BreathDragItem
   {

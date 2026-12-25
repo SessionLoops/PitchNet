@@ -210,13 +210,18 @@ public:
     // Notes
     std::vector<Note> &getNotes() { return notes; }
     const std::vector<Note> &getNotes() const { return notes; }
+    // Inserts in time order. A note whose id is already taken (a clip merged
+    // with a copy of itself) gets a new one.
     void addNote(Note note);
     void clearNotes() { notes.clear(); }
+
+    // The note with this id (Note::getId), or null when it no longer exists.
+    Note *findNoteById(juce::int64 id);
 
     Note *getNoteAtFrame(int frame);
     std::vector<Note *> getNotesInRange(int startFrame, int endFrame);
     std::vector<Note *> getSelectedNotes();
-    bool removeNoteByStartFrame(int startFrame);
+    bool removeNoteById(juce::int64 id);
     std::vector<Note *> getDirtyNotes();
     void selectAllNotes(bool includeRests = false);
     void deselectAllNotes();

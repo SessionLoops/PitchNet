@@ -541,7 +541,7 @@ bool NoteSplitter::mergeNotes(Note *first, Note *second)
     }
 
     *first = mergedNote;
-    project->removeNoteByStartFrame(secondNote.getStartFrame());
+    project->removeNoteById(secondNote.getId());
 
     if (undoManager)
         undoManager->addAction(std::make_unique<NoteMergeAction>(

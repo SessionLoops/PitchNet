@@ -1,6 +1,7 @@
 #pragma once
 
 #include "UndoableAction.h"
+#include "NoteRef.h"
 #include "../Models/Note.h"
 #include "../Models/Project.h"
 #include "../Utils/PitchCurveProcessor.h"
@@ -18,12 +19,12 @@ class PitchToolAction : public UndoableAction
 public:
     PitchToolAction(
         Project *project,
-        std::vector<Note *> affectedNotes,
+        const std::vector<Note *> &affectedNotes,
         const std::vector<TransformParams> &oldParams,
         const std::vector<TransformParams> &newParams,
         std::function<void(int, int)> onRangeChanged = nullptr)
         : project(project),
-          notes(std::move(affectedNotes)),
+          noteRefs(affectedNotes),
           oldParams(oldParams),
           newParams(newParams),
           onRangeChanged(std::move(onRangeChanged)) {}
@@ -43,13 +44,21 @@ public:
 private:
     void applyParams(const std::vector<TransformParams> &params)
     {
-        for (size_t i = 0; i < notes.size(); ++i)
+        if (project == nullptr)
+            return;
+        // Notes that no longer exist are dropped with their parameters.
+        std::vector<Note *> notes;
+        const auto found = noteRefs.get(*project);
+        for (size_t i = 0; i < found.size(); ++i)
         {
-            if (notes[i] && i < params.size())
+            if (found[i] == nullptr)
+                continue;
+            notes.push_back(found[i]);
+            if (i < params.size())
             {
-                params[i].applyToNote(*notes[i]);
-                notes[i]->markDirty();
-                notes[i]->markSynthDirty();
+                params[i].applyToNote(*found[i]);
+                found[i]->markDirty();
+                found[i]->markSynthDirty();
             }
         }
 
@@ -84,7 +93,7 @@ private:
     }
 
     Project *project;
-    std::vector<Note *> notes;
+    NoteRefs noteRefs;
     std::vector<TransformParams> oldParams;
     std::vector<TransformParams> newParams;
     std::function<void(int, int)> onRangeChanged;

@@ -725,7 +725,7 @@ bool SelectHandler::mouseUp(const juce::MouseEvent &e, float worldX,
         const int capturedEnd = endFrame;
         auto *projectPtr = project;
         auto action = std::make_unique<NotePitchDragAction>(
-            draggedNote, &audioData.f0, originalMidiNote,
+            *project, draggedNote, &audioData.f0, originalMidiNote,
             finalMidiNote, std::move(f0Edits),
             [projectPtr, capturedStart, capturedEnd](Note *n)
             {
@@ -886,7 +886,7 @@ void SelectHandler::mouseDoubleClick(const juce::MouseEvent &e,
         if (owner_.undoManager)
           owner_.undoManager->addAction(
               std::make_unique<MultiNoteSnapToSemitoneAction>(
-                  notesToSnap, oldMidis, oldOffsets, newMidis,
+                  *project, notesToSnap, oldMidis, oldOffsets, newMidis,
                   [project](const std::vector<Note *> &notes)
                   { rebuildProjectForNotes(project, notes); }));
         for (size_t i = 0; i < notesToSnap.size(); ++i)
@@ -1044,10 +1044,10 @@ void SelectHandler::mouseDoubleClick(const juce::MouseEvent &e,
           }
 
           auto action = std::make_unique<MultiNoteFloatPropertyAction>(
-              selectedNotes, oldScales, newScales,
+              *project, selectedNotes, oldScales, newScales,
               setter, drift ? "Toggle Pitch Drift" : "Toggle Vibrato",
-              [project, selectedNotes]()
-              { rebuildProjectForNotes(project, selectedNotes); });
+              [project](const std::vector<Note *> &changed)
+              { rebuildProjectForNotes(project, changed); });
           owner_.undoManager->addAction(std::move(action));
         }
 
@@ -1087,10 +1087,10 @@ void SelectHandler::mouseDoubleClick(const juce::MouseEvent &e,
           }
 
           auto action = std::make_unique<TiltResetAction>(
-              selectedNotes, TiltResetAction::TiltSide::Left,
+              *project, selectedNotes, TiltResetAction::TiltSide::Left,
               oldTilts, oldMidiNotes,
-              [project, selectedNotes]()
-              { rebuildProjectForNotes(project, selectedNotes); });
+              [project](const std::vector<Note *> &changed)
+              { rebuildProjectForNotes(project, changed); });
           owner_.undoManager->addAction(std::move(action));
         }
 
@@ -1139,10 +1139,10 @@ void SelectHandler::mouseDoubleClick(const juce::MouseEvent &e,
           }
 
           auto action = std::make_unique<TiltResetAction>(
-              selectedNotes, TiltResetAction::TiltSide::Right,
+              *project, selectedNotes, TiltResetAction::TiltSide::Right,
               oldTilts, oldMidiNotes,
-              [project, selectedNotes]()
-              { rebuildProjectForNotes(project, selectedNotes); });
+              [project](const std::vector<Note *> &changed)
+              { rebuildProjectForNotes(project, changed); });
           owner_.undoManager->addAction(std::move(action));
         }
 
@@ -1215,7 +1215,7 @@ void SelectHandler::mouseDoubleClick(const juce::MouseEvent &e,
           {
             auto action =
                 std::make_unique<MultiNoteSnapToSemitoneAction>(
-                    notesToSnap, oldMidis, oldOffsets, newMidis,
+                    *project, notesToSnap, oldMidis, oldOffsets, newMidis,
                     [project](const std::vector<Note *> &notes)
                     {
                       rebuildProjectForNotes(project, notes);
@@ -1248,7 +1248,7 @@ void SelectHandler::mouseDoubleClick(const juce::MouseEvent &e,
       {
         auto action =
             std::make_unique<NoteSnapToSemitoneAction>(
-                note, oldMidi, oldOffset, snappedMidi,
+                *project, note, oldMidi, oldOffset, snappedMidi,
                 [project](Note *changedNote)
                 { rebuildProjectForNotes(project, {changedNote}); });
         owner_.undoManager->addAction(std::move(action));

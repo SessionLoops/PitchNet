@@ -248,7 +248,7 @@ void PianoRollAccessibilityController::flushPendingCommit()
                     if (anyChanged)
                     {
                         auto action = std::make_unique<MultiNoteMidiNudgeAction>(
-                            notes, matchedOldMidis, newMidis,
+                            *proj, notes, matchedOldMidis, newMidis,
                             [proj, dirtyStart, dirtyEnd](const std::vector<Note*>& changedNotes)
                             {
                                 PitchCurveProcessor::rebuildBaseFromNotes(*proj);
@@ -2280,7 +2280,7 @@ bool PianoRollAccessibilityController::quickSnapSelectedNotes()
         if (owner_.undoManager != nullptr)
         {
             auto action = std::make_unique<MultiNoteSnapToSemitoneAction>(
-                notesToSnap, oldMidis, oldOffsets, newMidis,
+                *proj, notesToSnap, oldMidis, oldOffsets, newMidis,
                 [proj, dirtyStart, dirtyEnd](const std::vector<Note*>& changedNotes)
                 {
                     PitchCurveProcessor::rebuildBaseFromNotes(*proj);

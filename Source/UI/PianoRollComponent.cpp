@@ -243,15 +243,15 @@ namespace
   class ResetNoteEditsAction final : public UndoableAction
   {
   public:
-    ResetNoteEditsAction(Project& project, std::vector<Note*> notes,
+    ResetNoteEditsAction(Project& project, const std::vector<Note*>& notes,
                          bool pitch, bool formant, bool amplitude,
                          juce::String name, std::unique_ptr<UndoableAction> timing = {})
-        : project(project), notes(std::move(notes)), name(std::move(name)),
+        : project(project), noteRefs(notes), name(std::move(name)),
           timing(std::move(timing))
     {
-      before.reserve(this->notes.size());
-      after.reserve(this->notes.size());
-      for (const auto* note : this->notes)
+      before.reserve(notes.size());
+      after.reserve(notes.size());
+      for (const auto* note : notes)
       {
         before.push_back(NoteEditState::capture(*note));
         auto state = pitch ? NoteEditState::defaultsFor(*note) : before.back();
@@ -271,6 +271,7 @@ namespace
     {
       int dirtyStart = std::numeric_limits<int>::max();
       int dirtyEnd = std::numeric_limits<int>::min();
+      const auto notes = noteRefs.get(project);
       for (size_t i = 0; i < notes.size() && i < states.size(); ++i)
       {
         if (!notes[i])
@@ -286,7 +287,7 @@ namespace
     }
 
     Project& project;
-    std::vector<Note*> notes;
+    NoteRefs noteRefs;
     std::vector<NoteEditState> before;
     std::vector<NoteEditState> after;
     juce::String name;
@@ -496,6 +497,7 @@ PianoRollComponent::PianoRollComponent()
   // Setup noteSplitter callbacks
   noteSplitter->onNoteSplit = [this]()
   {
+    noteListChanged();
     invalidateBasePitchCache();
     repaint();
   };
@@ -2400,18 +2402,29 @@ void PianoRollComponent::finishTrackGesture()
   for (auto& item : notes) item.finalMidi = item.note->getMidiNote();
   if (std::none_of(notes.begin(), notes.end(), [](const auto& item) {
       return std::abs(item.finalMidi - item.midi) > 0.0001f; })) { repaint(); return; }
+  // The undo step keeps its notes by id; see NoteRef.
+  struct DraggedNote {
+    NoteRef note;
+    Project* owner;
+    float midi, finalMidi;
+  };
+  std::vector<DraggedNote> dragged;
+  for (const auto& item : notes)
+    dragged.push_back({item.note, item.owner, item.midi, item.finalMidi});
   auto safe = juce::Component::SafePointer<PianoRollComponent>(this);
-  auto apply = [safe, notes, targets](bool redo) {
+  auto apply = [safe, dragged, targets](bool redo) {
     if (!safe) return;
     for (const auto& target : targets) {
       if (target.isValid && !target.isValid()) continue;
       int first = std::numeric_limits<int>::max(), last = -1;
-      for (const auto& item : notes) {
+      for (const auto& item : dragged) {
         if (item.owner != target.project) continue;
-        item.note->setMidiNote(redo ? item.finalMidi : item.midi);
-        item.note->markDirty(); item.note->markSynthDirty();
-        first = std::min(first, item.note->getStartFrame());
-        last = std::max(last, item.note->getEndFrame());
+        auto* note = item.note.get(*target.project);
+        if (note == nullptr) continue;
+        note->setMidiNote(redo ? item.finalMidi : item.midi);
+        note->markDirty(); note->markSynthDirty();
+        first = std::min(first, note->getStartFrame());
+        last = std::max(last, note->getEndFrame());
       }
       if (last < first) continue;
       PitchCurveProcessor::rebuildBaseFromNotes(*target.project);
@@ -3510,6 +3523,7 @@ void PianoRollComponent::setProject(Project *proj)
   if (accessibilityController)
     accessibilityController->onProjectChanged();
   hoveredNote = nullptr;
+  hoveredNoteId = 0;
   hoveredBreath = -1;
   breathDragging = false;
   breathDragGrabbed = -1;
@@ -3885,7 +3899,7 @@ bool PianoRollComponent::nudgeSelectedNotesBySemitones(float semitoneDelta,
   {
     auto *projectPtr = project;
     auto action = std::make_unique<MultiNoteMidiNudgeAction>(
-        notesToMove, oldMidis, newMidis,
+        *project, notesToMove, oldMidis, newMidis,
         [projectPtr, dirtyStartFrame,
          dirtyEndFrame](const std::vector<Note *> &notes)
         {
@@ -4978,9 +4992,25 @@ void PianoRollComponent::setHoveredNote(Note *note)
     return;
 
   hoveredNote = note;
+  hoveredNoteId = note != nullptr ? note->getId() : 0;
   updatePitchToolHandlesFromSelection();
   updatePreviewButtonBounds();
   repaint();
+}
+
+void PianoRollComponent::noteListChanged()
+{
+  // Notes were added or removed, so the others moved in memory: the pointers
+  // kept between mouse events are stale and must not be read, only replaced.
+  hoveredNote = project != nullptr && hoveredNoteId != 0
+                    ? project->findNoteById(hoveredNoteId)
+                    : nullptr;
+  if (hoveredNote == nullptr)
+    hoveredNoteId = 0;
+  if (splitHandler_)
+    splitHandler_->cancel();
+  updatePitchToolHandlesFromSelection();
+  updatePreviewButtonBounds();
 }
 
 void PianoRollComponent::updateScrollBars()

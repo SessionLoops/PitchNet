@@ -29,6 +29,7 @@ set(PITCHNET_TEST_SOURCES
     NavigationShortcutsTests.cpp
     NoteGainCurveTests.cpp
     NonAraLifecycleTests.cpp
+    NoteUndoTests.cpp
     OctaveErrorRepairTests.cpp
     OriginalWaveformRestoreTests.cpp
     PitchDrawingTests.cpp
@@ -62,6 +63,8 @@ endforeach()
 
 # Splitting and merging notes live in the piano roll, outside pitchnet_core.
 target_sources(PitchCurveEdgeTests PRIVATE
+    ../Source/UI/PianoRoll/NoteSplitter.cpp)
+target_sources(NoteUndoTests PRIVATE
     ../Source/UI/PianoRoll/NoteSplitter.cpp)
 
 # The capture state machine belongs to the plug-in rather than pitchnet_core.
@@ -121,3 +124,13 @@ add_executable(AccessibilityTests AccessibilityTests.cpp)
 target_link_libraries(AccessibilityTests PRIVATE pitchnet_ui)
 target_compile_features(AccessibilityTests PRIVATE cxx_std_17)
 add_test(NAME AccessibilityTests COMMAND AccessibilityTests)
+
+add_executable(NoteUndoUiTests NoteUndoUiTests.cpp)
+target_link_libraries(NoteUndoUiTests PRIVATE pitchnet_ui)
+target_compile_features(NoteUndoUiTests PRIVATE cxx_std_17)
+add_test(NAME NoteUndoUiTests COMMAND NoteUndoUiTests)
+
+add_executable(ProjectFileUiTests ProjectFileUiTests.cpp)
+target_link_libraries(ProjectFileUiTests PRIVATE pitchnet_ui)
+target_compile_features(ProjectFileUiTests PRIVATE cxx_std_17)
+add_test(NAME ProjectFileUiTests COMMAND ProjectFileUiTests)

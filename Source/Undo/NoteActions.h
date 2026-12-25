@@ -1,21 +1,18 @@
 #pragma once
 
 #include "UndoableAction.h"
+#include "NoteRef.h"
 #include "../Models/Note.h"
 #include "../Models/Project.h"
 #include <vector>
 #include <functional>
 
-// Puts each saved note back over the project note with the same start frame.
-inline void restoreNotesByStartFrame(Project &project, const std::vector<Note> &saved)
+// Puts each saved note back over the project's note with the same id.
+inline void restoreNotes(Project &project, const std::vector<Note> &saved)
 {
     for (const auto &savedNote : saved)
-        for (auto &note : project.getNotes())
-            if (!note.isRest() && note.getStartFrame() == savedNote.getStartFrame())
-            {
-                note = savedNote;
-                break;
-            }
+        if (auto *note = project.findNoteById(savedNote.getId()))
+            *note = savedNote;
 }
 
 /**
@@ -27,15 +24,16 @@ class NoteFloatPropertyAction : public UndoableAction
 public:
     using Setter = void (Note::*)(float);
 
-    NoteFloatPropertyAction(Note *note, float oldVal, float newVal,
+    NoteFloatPropertyAction(Project &project, Note *note, float oldVal, float newVal,
                             Setter setter, juce::String actionName,
                             std::function<void(Note *)> onNoteChanged = nullptr)
-        : note(note), oldVal(oldVal), newVal(newVal),
+        : project(project), noteRef(note), oldVal(oldVal), newVal(newVal),
           setter(setter), actionName(std::move(actionName)),
           onNoteChanged(onNoteChanged) {}
 
     void undo() override
     {
+        auto *note = noteRef.get(project);
         if (!note)
             return;
         (note->*setter)(oldVal);
@@ -45,6 +43,7 @@ public:
     }
     void redo() override
     {
+        auto *note = noteRef.get(project);
         if (!note)
             return;
         (note->*setter)(newVal);
@@ -55,7 +54,8 @@ public:
     juce::String getName() const override { return actionName; }
 
 private:
-    Note *note;
+    Project &project;
+    NoteRef noteRef;
     float oldVal;
     float newVal;
     Setter setter;
@@ -72,17 +72,18 @@ class MultiNoteFloatPropertyAction : public UndoableAction
 public:
     using Setter = void (Note::*)(float);
 
-    MultiNoteFloatPropertyAction(const std::vector<Note *> &notes,
+    MultiNoteFloatPropertyAction(Project &project, const std::vector<Note *> &notes,
                                  const std::vector<float> &oldVals,
                                  const std::vector<float> &newVals,
                                  Setter setter, juce::String actionName,
-                                 std::function<void()> onChanged = nullptr)
-        : notes(notes), oldVals(oldVals), newVals(newVals),
+                                 std::function<void(const std::vector<Note *> &)> onChanged = nullptr)
+        : project(project), noteRefs(notes), oldVals(oldVals), newVals(newVals),
           setter(setter), actionName(std::move(actionName)),
           onChanged(onChanged) {}
 
     void undo() override
     {
+        const auto notes = noteRefs.get(project);
         for (size_t i = 0; i < notes.size() && i < oldVals.size(); ++i)
         {
             if (notes[i])
@@ -92,11 +93,12 @@ public:
             }
         }
         if (onChanged)
-            onChanged();
+            onChanged(notes);
     }
 
     void redo() override
     {
+        const auto notes = noteRefs.get(project);
         for (size_t i = 0; i < notes.size() && i < newVals.size(); ++i)
         {
             if (notes[i])
@@ -106,18 +108,19 @@ public:
             }
         }
         if (onChanged)
-            onChanged();
+            onChanged(notes);
     }
 
     juce::String getName() const override { return actionName; }
 
 private:
-    std::vector<Note *> notes;
+    Project &project;
+    NoteRefs noteRefs;
     std::vector<float> oldVals;
     std::vector<float> newVals;
     Setter setter;
     juce::String actionName;
-    std::function<void()> onChanged;
+    std::function<void(const std::vector<Note *> &)> onChanged;
 };
 
 /**
@@ -133,16 +136,17 @@ public:
         Right
     };
 
-    TiltResetAction(const std::vector<Note *> &notes,
+    TiltResetAction(Project &project, const std::vector<Note *> &notes,
                     TiltSide side,
                     const std::vector<float> &oldTilts,
                     const std::vector<float> &oldMidiNotes,
-                    std::function<void()> onChanged = nullptr)
-        : notes(notes), side(side), oldTilts(oldTilts),
+                    std::function<void(const std::vector<Note *> &)> onChanged = nullptr)
+        : project(project), noteRefs(notes), side(side), oldTilts(oldTilts),
           oldMidiNotes(oldMidiNotes), onChanged(onChanged) {}
 
     void undo() override
     {
+        const auto notes = noteRefs.get(project);
         for (size_t i = 0; i < notes.size() && i < oldTilts.size(); ++i)
         {
             if (notes[i])
@@ -160,11 +164,12 @@ public:
             }
         }
         if (onChanged)
-            onChanged();
+            onChanged(notes);
     }
 
     void redo() override
     {
+        const auto notes = noteRefs.get(project);
         for (size_t i = 0; i < notes.size(); ++i)
         {
             if (notes[i])
@@ -189,7 +194,7 @@ public:
             }
         }
         if (onChanged)
-            onChanged();
+            onChanged(notes);
     }
 
     juce::String getName() const override
@@ -198,11 +203,12 @@ public:
     }
 
 private:
-    std::vector<Note *> notes;
+    Project &project;
+    NoteRefs noteRefs;
     TiltSide side;
     std::vector<float> oldTilts;
     std::vector<float> oldMidiNotes;
-    std::function<void()> onChanged;
+    std::function<void(const std::vector<Note *> &)> onChanged;
 };
 
 /**
@@ -212,15 +218,16 @@ private:
 class NoteSnapToSemitoneAction : public UndoableAction
 {
 public:
-    NoteSnapToSemitoneAction(Note *note,
+    NoteSnapToSemitoneAction(Project &project, Note *note,
                              float oldMidi, float oldOffset,
                              float newMidi,
                              std::function<void(Note *)> onNoteChanged = nullptr)
-        : note(note), oldMidi(oldMidi), oldOffset(oldOffset),
+        : project(project), noteRef(note), oldMidi(oldMidi), oldOffset(oldOffset),
           newMidi(newMidi), onNoteChanged(onNoteChanged) {}
 
     void undo() override
     {
+        auto *note = noteRef.get(project);
         if (note)
         {
             note->setMidiNote(oldMidi);
@@ -234,6 +241,7 @@ public:
 
     void redo() override
     {
+        auto *note = noteRef.get(project);
         if (note)
         {
             note->setMidiNote(newMidi);
@@ -248,7 +256,8 @@ public:
     juce::String getName() const override { return "Snap to Semitone"; }
 
 private:
-    Note *note;
+    Project &project;
+    NoteRef noteRef;
     float oldMidi;
     float oldOffset;
     float newMidi;
@@ -261,12 +270,12 @@ private:
 class MultiNoteSnapToSemitoneAction : public UndoableAction
 {
 public:
-    MultiNoteSnapToSemitoneAction(const std::vector<Note *> &notes,
+    MultiNoteSnapToSemitoneAction(Project &project, const std::vector<Note *> &notes,
                                   std::vector<float> oldMidis,
                                   std::vector<float> oldOffsets,
                                   std::vector<float> newMidis,
                                   std::function<void(const std::vector<Note *> &)> onNotesChanged = nullptr)
-        : notes(notes),
+        : project(project), noteRefs(notes),
           oldMidis(std::move(oldMidis)),
           oldOffsets(std::move(oldOffsets)),
           newMidis(std::move(newMidis)),
@@ -274,6 +283,7 @@ public:
 
     void undo() override
     {
+        const auto notes = noteRefs.get(project);
         for (size_t i = 0; i < notes.size(); ++i)
         {
             auto *note = notes[i];
@@ -290,6 +300,7 @@ public:
 
     void redo() override
     {
+        const auto notes = noteRefs.get(project);
         for (size_t i = 0; i < notes.size(); ++i)
         {
             auto *note = notes[i];
@@ -307,7 +318,8 @@ public:
     juce::String getName() const override { return "Snap Notes to Semitone"; }
 
 private:
-    std::vector<Note *> notes;
+    Project &project;
+    NoteRefs noteRefs;
     std::vector<float> oldMidis;
     std::vector<float> oldOffsets;
     std::vector<float> newMidis;
@@ -334,16 +346,9 @@ public:
     {
         if (!project)
             return;
-        project->removeNoteByStartFrame(secondNote.getStartFrame());
-        for (auto &note : project->getNotes())
-        {
-            if (note.getStartFrame() == firstNote.getStartFrame())
-            {
-                note = originalNote;
-                break;
-            }
-        }
-        restoreNotesByStartFrame(*project, neighboursBefore);
+        project->removeNoteById(secondNote.getId());
+        restoreNotes(*project, {originalNote});
+        restoreNotes(*project, neighboursBefore);
         if (onChanged)
             onChanged();
     }
@@ -352,16 +357,9 @@ public:
     {
         if (!project)
             return;
-        for (auto &note : project->getNotes())
-        {
-            if (note.getStartFrame() == originalNote.getStartFrame())
-            {
-                note = firstNote;
-                break;
-            }
-        }
+        restoreNotes(*project, {firstNote});
         project->addNote(secondNote);
-        restoreNotesByStartFrame(*project, neighboursAfter);
+        restoreNotes(*project, neighboursAfter);
         if (onChanged)
             onChanged();
     }
@@ -398,16 +396,9 @@ public:
     {
         if (!project)
             return;
-        for (auto &note : project->getNotes())
-        {
-            if (note.getStartFrame() == mergedNote.getStartFrame())
-            {
-                note = firstNote;
-                break;
-            }
-        }
+        restoreNotes(*project, {firstNote});
         project->addNote(secondNote);
-        restoreNotesByStartFrame(*project, neighboursBefore);
+        restoreNotes(*project, neighboursBefore);
         if (onChanged)
             onChanged();
     }
@@ -416,16 +407,9 @@ public:
     {
         if (!project)
             return;
-        for (auto &note : project->getNotes())
-        {
-            if (note.getStartFrame() == firstNote.getStartFrame())
-            {
-                note = mergedNote;
-                break;
-            }
-        }
-        project->removeNoteByStartFrame(secondNote.getStartFrame());
-        restoreNotesByStartFrame(*project, neighboursAfter);
+        restoreNotes(*project, {mergedNote});
+        project->removeNoteById(secondNote.getId());
+        restoreNotes(*project, neighboursAfter);
         if (onChanged)
             onChanged();
     }

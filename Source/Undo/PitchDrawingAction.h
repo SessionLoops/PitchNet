@@ -1,6 +1,7 @@
 #pragma once
 
 #include "UndoableAction.h"
+#include "NoteRef.h"
 #include "../Models/Note.h"
 #include "../Models/Project.h"
 #include "../Utils/PitchCurveProcessor.h"
@@ -13,7 +14,7 @@
 
 struct PitchDrawingNoteState
 {
-    Note* note = nullptr;
+    NoteRef note;
     TransformParams params;
     std::vector<float> bakedDeltaPitch;
 };
@@ -41,23 +42,27 @@ public:
 private:
     void apply(const std::vector<PitchDrawingNoteState>& states)
     {
+        if (!project)
+            return;
+
         int minFrame = std::numeric_limits<int>::max();
         int maxFrame = std::numeric_limits<int>::min();
 
         for (const auto& state : states)
         {
-            if (!state.note)
+            auto* note = state.note.get(*project);
+            if (!note)
                 continue;
 
-            state.params.applyToNote(*state.note);
-            state.note->setBakedDeltaPitch(state.bakedDeltaPitch);
-            state.note->markDirty();
-            state.note->markSynthDirty();
-            minFrame = std::min(minFrame, state.note->getStartFrame());
-            maxFrame = std::max(maxFrame, state.note->getEndFrame());
+            state.params.applyToNote(*note);
+            note->setBakedDeltaPitch(state.bakedDeltaPitch);
+            note->markDirty();
+            note->markSynthDirty();
+            minFrame = std::min(minFrame, note->getStartFrame());
+            maxFrame = std::max(maxFrame, note->getEndFrame());
         }
 
-        if (!project || minFrame > maxFrame)
+        if (minFrame > maxFrame)
             return;
 
         PitchCurveProcessor::rebuildBaseFromNotes(*project);

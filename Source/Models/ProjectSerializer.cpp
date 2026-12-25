@@ -1037,6 +1037,7 @@ juce::var ProjectSerializer::noteToJson(const Note& note,
                                         bool includePitchData) {
     auto* obj = new juce::DynamicObject();
 
+    obj->setProperty("id", note.getId());
     obj->setProperty("startFrame", note.getStartFrame());
     obj->setProperty("endFrame", note.getEndFrame());
     obj->setProperty("srcStartFrame", note.getSrcStartFrame());
@@ -1097,6 +1098,8 @@ bool ProjectSerializer::noteFromJson(Note& note, const juce::var& json,
         return false;
     const bool hadPitchCorrection = legacyPitchCenter > 0.0001f;
 
+    // Projects saved before notes had ids: the note keeps its new one.
+    note.setId(static_cast<juce::int64>(json.getProperty("id", 0)));
     const int startFrame = json.getProperty("startFrame", 0);
     const int endFrame = json.getProperty("endFrame", 0);
     note.setStartFrame(startFrame);

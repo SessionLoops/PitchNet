@@ -1,6 +1,7 @@
 #pragma once
 
 #include "UndoableAction.h"
+#include "NoteRef.h"
 #include "../Models/Project.h"
 #include "../Utils/PitchCurveProcessor.h"
 #include "../Utils/TimingRegionUtils.h"
@@ -10,6 +11,8 @@
 #include <utility>
 #include <vector>
 
+// Holds a pointer: for use at once, while the note list stays as it is.
+// TimingAction keeps its states by note id.
 struct NoteTimingState
 {
     Note* note = nullptr;
@@ -95,19 +98,44 @@ class TimingAction final : public UndoableAction
 {
 public:
     TimingAction(Project& project,
-                 std::vector<NoteTimingState> before,
-                 std::vector<NoteTimingState> after,
+                 const std::vector<NoteTimingState>& before,
+                 const std::vector<NoteTimingState>& after,
                  juce::String name = "Edit Timing")
-        : project(project), before(std::move(before)), after(std::move(after)),
+        : project(project), before(store(before)), after(store(after)),
           name(std::move(name)) {}
 
-    void undo() override { applyNoteTimingStates(project, before); }
-    void redo() override { applyNoteTimingStates(project, after); }
+    void undo() override { apply(before); }
+    void redo() override { apply(after); }
     juce::String getName() const override { return name; }
 
 private:
+    struct StoredState
+    {
+        NoteRef note;
+        int startFrame = 0;
+        int endFrame = 0;
+    };
+
+    static std::vector<StoredState> store(const std::vector<NoteTimingState>& states)
+    {
+        std::vector<StoredState> stored;
+        stored.reserve(states.size());
+        for (const auto& state : states)
+            stored.push_back({state.note, state.startFrame, state.endFrame});
+        return stored;
+    }
+
+    void apply(const std::vector<StoredState>& states)
+    {
+        std::vector<NoteTimingState> found;
+        found.reserve(states.size());
+        for (const auto& state : states)
+            found.push_back({state.note.get(project), state.startFrame, state.endFrame});
+        applyNoteTimingStates(project, found);
+    }
+
     Project& project;
-    std::vector<NoteTimingState> before;
-    std::vector<NoteTimingState> after;
+    std::vector<StoredState> before;
+    std::vector<StoredState> after;
     juce::String name;
 };

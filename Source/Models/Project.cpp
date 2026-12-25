@@ -49,6 +49,9 @@ Project::Project()
 
 void Project::addNote(Note note)
 {
+    if (findNoteById(note.getId()) != nullptr)
+        note.assignNewId();
+
     // Timeline consumers (including note preview context) expect neighboring
     // notes to also be neighboring elements. A split creates its tail after
     // all existing notes, so appending it would break that invariant.
@@ -60,6 +63,14 @@ void Project::addNote(Note note)
             return start < existing.getStartFrame();
         });
     notes.insert(insertAt, std::move(note));
+}
+
+Note *Project::findNoteById(juce::int64 id)
+{
+    for (auto &note : notes)
+        if (note.getId() == id)
+            return &note;
+    return nullptr;
 }
 
 Note *Project::getNoteAtFrame(int frame)
@@ -94,11 +105,11 @@ std::vector<Note *> Project::getSelectedNotes()
     return result;
 }
 
-bool Project::removeNoteByStartFrame(int startFrame)
+bool Project::removeNoteById(juce::int64 id)
 {
     for (auto it = notes.begin(); it != notes.end(); ++it)
     {
-        if (it->getStartFrame() == startFrame)
+        if (it->getId() == id)
         {
             notes.erase(it);
             return true;

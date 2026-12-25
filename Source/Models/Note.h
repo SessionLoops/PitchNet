@@ -27,6 +27,18 @@ public:
     Note() = default;
     Note(int startFrame, int endFrame, float midiNote);
 
+    // Identifies the note within its project for as long as it exists: it
+    // survives edits, a split (the left part keeps it, the right part gets a
+    // new one), a merge (the first note's stays), undo and saving. A new Note
+    // gets a new id; a copy keeps its original's, so a snapshot put back by
+    // undo is the same note again. Project::addNote() keeps ids unique within
+    // a project. Hold a note by id (NoteRef), never by pointer, wherever the
+    // note list may change in between.
+    juce::int64 getId() const { return id; }
+    // For loading a saved note; later new notes get ids above it.
+    void setId(juce::int64 savedId);
+    void assignNewId() { id = nextId(); }
+
     // Source frame range (position in original waveform, fixed after detection)
     int getSrcStartFrame() const { return srcStartFrame; }
     int getSrcEndFrame() const { return srcEndFrame; }
@@ -235,6 +247,9 @@ public:
     bool isNeutralForOriginalWaveform() const;
 
 private:
+    static juce::int64 nextId();
+    juce::int64 id = nextId();
+
     // Source position (in original waveform, fixed after detection)
     int srcStartFrame = 0;
     int srcEndFrame = 0;
