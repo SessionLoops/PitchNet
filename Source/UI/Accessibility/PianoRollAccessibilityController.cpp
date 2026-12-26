@@ -6,6 +6,7 @@
 #include "../PianoRollComponent.h"
 #include "../PianoRoll/States/TimingHandler.h"
 #include "../../Audio/BreathNotes.h"
+#include "../../Audio/Polyphonic/PolyEngine.h"
 #include "../../Undo/AmplitudeAction.h"
 #include "../../Undo/GainEditAction.h"
 #include "../../Undo/NoteActions.h"
@@ -2996,7 +2997,7 @@ void collectReferenceTracks(const PianoRollComponent& owner,
     {
         for (const auto& region : *regionPreviews)
         {
-            if (!region.pinned || region.notes.empty())
+            if (!region.pinned)
                 continue;
             const juce::String trackName =
                 region.name.isNotEmpty() ? region.name : TR("tooltip.reference_track");
@@ -3014,12 +3015,63 @@ void collectReferenceTracks(const PianoRollComponent& owner,
                 outGroups.push_back({trackName, {}});
                 group = &outGroups.back();
             }
-            for (const auto& n : region.notes)
+            if (!region.notes.empty())
             {
-                const double s = owner.timelineToProject(n.startSeconds);
-                const double e = owner.timelineToProject(n.endSeconds);
-                if (e > s + 1.0e-4)
-                    group->notes.push_back({s, e, n.midi});
+                for (const auto& n : region.notes)
+                {
+                    const double s = owner.timelineToProject(n.startSeconds);
+                    const double e = owner.timelineToProject(n.endSeconds);
+                    if (e > s + 1.0e-4)
+                        group->notes.push_back({s, e, n.midi});
+                }
+            }
+            else if (region.project != nullptr)
+            {
+                // Restored polyphonic takes keep drawing notes in region.project while
+                // region.notes stays empty until full analysis runs.
+                const double shift = region.projectHostOffsetSeconds;
+                if (const auto take = region.project->getPolyphonicTake();
+                    take != nullptr && take->hasAnalysis())
+                {
+                    const auto& analysis = *take->analysis;
+                    const auto& edits = region.project->getPolyphonicEdits();
+                    polyphonic::forEachNoteAsEdited(
+                        analysis, edits, [&](int, int i, const polyphonic::NoteEdit& edit)
+                        {
+                            if (edit.mute)
+                                return;
+                            const auto& note = analysis.notes[static_cast<size_t>(i)];
+                            const auto map = polyphonic::stretchMap(analysis, i, edit);
+                            const double lastOut =
+                                map.cuts() ? map.end + 1.0 : map.outputFrame(note.endFrame + 1.0);
+                            const double hostStart = std::max(
+                                region.startSeconds,
+                                analysis.frameToSeconds(note.startFrame) + edit.timeOffsetSeconds + shift);
+                            const double hostEnd = std::min(
+                                region.endSeconds,
+                                analysis.frameToSeconds(lastOut) + edit.timeOffsetSeconds + shift);
+                            const double s = owner.timelineToProject(hostStart);
+                            const double e = owner.timelineToProject(hostEnd);
+                            if (e > s + 1.0e-4)
+                                group->notes.push_back({s, e, note.medianMidi() + edit.semitones});
+                        });
+                }
+                else
+                {
+                    for (const auto& note : region.project->getNotes())
+                    {
+                        if (note.isRest())
+                            continue;
+                        const double hostStart = std::max(
+                            region.startSeconds, framesToSeconds(note.getVisualStartFrame()) + shift);
+                        const double hostEnd = std::min(
+                            region.endSeconds, framesToSeconds(note.getVisualEndFrame()) + shift);
+                        const double s = owner.timelineToProject(hostStart);
+                        const double e = owner.timelineToProject(hostEnd);
+                        if (e > s + 1.0e-4)
+                            group->notes.push_back({s, e, note.getAdjustedMidiNote()});
+                    }
+                }
             }
         }
     }
