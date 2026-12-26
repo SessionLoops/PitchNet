@@ -494,8 +494,11 @@ private:
   juce::String getCommandBusyReason() override;
   bool didLastRenderSucceed() const override { return lastRenderSucceeded; }
   void applyCommandAction(std::unique_ptr<UndoableAction> action) override;
-  void undoFromCommand() override { undo(); }
-  void redoFromCommand() override { redo(); }
+  std::function<void()> getLevelsChangedCallback() override;
+  bool splitNoteFromCommand(Note &note, int frame) override;
+  bool mergeNotesFromCommand(Note &first, Note &second) override;
+  void undoFromCommand() override;
+  void redoFromCommand() override;
   bool lastRenderSucceeded = true;
   CommandRunner commandRunner{*this};
   std::unique_ptr<AppConnection::Server> aiConnection;

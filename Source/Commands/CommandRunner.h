@@ -7,6 +7,7 @@
 #include <functional>
 #include <memory>
 
+class Note;
 class Project;
 
 /**
@@ -31,6 +32,13 @@ public:
     // Makes the edit (its redo()), records it as one undo step, refreshes the
     // screen and starts the render.
     virtual void applyCommandAction(std::unique_ptr<UndoableAction> action) = 0;
+    // For an action that changes levels to call whenever it is made or undone,
+    // so the waveform on screen follows.
+    virtual std::function<void()> getLevelsChangedCallback() = 0;
+    // Splits a note at a frame inside it (it keeps the left part), or joins the
+    // second note to the first. Each adds its own undo step.
+    virtual bool splitNoteFromCommand(Note& note, int frame) = 0;
+    virtual bool mergeNotesFromCommand(Note& first, Note& second) = 0;
     virtual void undoFromCommand() = 0;
     virtual void redoFromCommand() = 0;
 };

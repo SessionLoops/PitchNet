@@ -1,5 +1,6 @@
 #pragma once
 
+#include "CompositeAction.h"
 #include "UndoableAction.h"
 #include <vector>
 #include <memory>
@@ -16,6 +17,11 @@ public:
     
     void addAction(std::unique_ptr<UndoableAction> action)
     {
+        if (grouping)
+        {
+            if (action) group.push_back(std::move(action));
+            return;
+        }
         if (decorateAction) action = decorateAction(std::move(action));
         if (!action) return;
         ++revision;
@@ -35,6 +41,15 @@ public:
             onHistoryChanged();
     }
     
+    // Actions added between these become one undo step.
+    void beginGroup() { grouping = true; }
+    void endGroup(const juce::String& name)
+    {
+        grouping = false;
+        if (!group.empty())
+            addAction(std::make_unique<CompositeAction>(std::exchange(group, {}), name));
+    }
+
     // Goes up with every edit, undo, redo and newly opened project, so work
     // planned from an earlier look at the notes can tell it is out of date.
     juce::int64 getRevision() const { return revision; }
@@ -117,6 +132,8 @@ public:
 private:
     std::vector<std::unique_ptr<UndoableAction>> undoStack;
     std::vector<std::unique_ptr<UndoableAction>> redoStack;
+    std::vector<std::unique_ptr<UndoableAction>> group;
+    bool grouping = false;
     size_t maxHistory;
     juce::int64 revision = 0;
 };

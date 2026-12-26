@@ -21,7 +21,7 @@ inline void waitFor(const std::function<bool()>& done, int seconds)
     juce::MessageManager::getInstance()->runDispatchLoopUntil(300);
 }
 
-// Four sung-like tones with short gaps.
+// Four sung-like tones with short gaps, the first long enough for a breath.
 inline void writeRecording(const juce::File& file)
 {
     constexpr double rate = 44100.0;
@@ -32,7 +32,7 @@ inline void writeRecording(const juce::File& file)
     for (int n = 0; n < 4; ++n)
     {
         double phase = 0.0;
-        const int sounding = static_cast<int>(rate * 0.68);
+        const int sounding = static_cast<int>(rate * (n == 0 ? 0.5 : 0.68));
         for (int i = 0; i < sounding; ++i)
         {
             const double t = i / rate;

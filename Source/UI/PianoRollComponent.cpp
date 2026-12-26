@@ -4998,6 +4998,24 @@ void PianoRollComponent::setHoveredNote(Note *note)
   repaint();
 }
 
+bool PianoRollComponent::splitNote(Note &note, int frame)
+{
+  cancelPitchDrawingPreview();
+  return noteSplitter->splitNoteAtFrame(&note, frame);
+}
+
+bool PianoRollComponent::mergeNotes(Note &first, Note &second)
+{
+  cancelPitchDrawingPreview();
+  return noteSplitter->mergeNotes(&first, &second);
+}
+
+void PianoRollComponent::levelsChanged()
+{
+  if (pitchToolController && pitchToolController->onAmplitudeEdited)
+    pitchToolController->onAmplitudeEdited();
+}
+
 void PianoRollComponent::noteListChanged()
 {
   // Notes were added or removed, so the others moved in memory: the pointers

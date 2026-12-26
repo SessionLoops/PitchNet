@@ -606,6 +606,10 @@ public:
   // runs the action, records it, and reports it via onHistoryActionApplied so
   // it is processed like undo/redo.
   void applyAction(std::unique_ptr<UndoableAction> action);
+  bool splitNote(Note &note, int frame);
+  bool mergeNotes(Note &first, Note &second);
+  // Redraws what shows levels after a gain edit.
+  void levelsChanged();
   void refreshTimelineExtent()
   {
     updateScrollBars();

@@ -2,10 +2,12 @@
 
 #include "../Models/Project.h"
 #include "../Undo/DragActions.h"
+#include "../Undo/GainEditAction.h"
 #include "../Utils/Constants.h"
 #include "../Utils/PitchCurveProcessor.h"
 #include "../Utils/ScaleUtils.h"
 
+#include <algorithm>
 #include <cmath>
 #include <limits>
 #include <map>
@@ -20,6 +22,8 @@ constexpr int kMaxNotesPerReply = 500;
 constexpr int kDefaultNotesPerReply = 200;
 constexpr int kMaxEditsPerCommand = 5000;
 constexpr int kMaxHistorySteps = 50;
+constexpr float kMinLevelDb = -60.0f; // as the level handles
+constexpr float kMaxLevelDb = 24.0f;
 // Times are given rounded to a millisecond; asking for a note's own start and
 // end must not catch its neighbours.
 constexpr double kTimeTolerance = 0.001;
@@ -236,6 +240,10 @@ Result getNotes(CommandHost& host, const juce::var& arguments)
         // Left out while unedited, which most notes are.
         if (std::abs(note.getVolumeDb()) > 0.001f)
             item.set("level_db", rounded(note.getVolumeDb()));
+        if (std::abs(note.getSibilantBalance()) > 0.0005f)
+            item.set("sibilant_balance", rounded(note.getSibilantBalance() * 100.0));
+        if (projectgain::hasHatchedFrames(project.getAudioData(), note))
+            item.set("has_sibilants", true);
         if (std::abs(note.getFormantShift()) > 0.001f)
             item.set("formant_semitones", rounded(note.getFormantShift()));
         if (note.isSelected())
@@ -250,6 +258,32 @@ Result getNotes(CommandHost& host, const juce::var& arguments)
     return Result::success(reply);
 }
 
+// "x is not something ... can change" for a field this version would otherwise
+// quietly ignore.
+std::optional<juce::String> findUnknownField(const juce::var& object, const juce::StringArray& known)
+{
+    if (const auto* properties = object.getDynamicObject())
+        for (const auto& property : properties->getProperties())
+            if (!known.contains(property.name.toString()))
+                return "\"" + property.name.toString() + "\" is not something this tool can change.";
+    return std::nullopt;
+}
+
+// A number in [low, high]; nothing when the field is absent, and `problem` set
+// when it is there but no good.
+std::optional<double> numberIn(const juce::var& object, const char* field, double low, double high,
+                               juce::String& problem)
+{
+    const auto value = object[field];
+    if (value.isVoid())
+        return std::nullopt;
+    const auto result = number(value);
+    if (result && *result >= low && *result <= high)
+        return result;
+    problem = juce::String(field) + " must be a number from " + juce::String(low) + " to " + juce::String(high) + ".";
+    return std::nullopt;
+}
+
 Result editNotes(CommandHost& host, const juce::var& arguments)
 {
     if (const auto problem = checkVocalNotes(host))
@@ -258,82 +292,397 @@ Result editNotes(CommandHost& host, const juce::var& arguments)
         return *problem;
     auto& project = *host.getCommandProject();
 
+    const auto all = arguments["all"];
     const auto* edits = arguments["edits"].getArray();
-    if (edits == nullptr || edits->isEmpty())
+    if (all.isVoid() == (edits == nullptr))
+        return Result::failure("Give either edits, a list with one entry for each note, or all, one change for every note.");
+    if (!all.isVoid() && !all.isObject())
+        return Result::failure("all must be an object, such as {\"sibilant_balance\": -50}.");
+    if (edits != nullptr && edits->isEmpty())
         return Result::failure("edits must be a list with at least one edit.");
-    if (edits->size() > kMaxEditsPerCommand)
+    if (edits != nullptr && edits->size() > kMaxEditsPerCommand)
         return Result::failure("Too many edits: at most " + juce::String(kMaxEditsPerCommand)
                                + " in one call.");
 
     // All or nothing: every edit is checked before any note is touched.
-    std::map<juce::int64, Note*> byId;
-    for (auto& note : project.getNotes())
-        if (!note.isRest())
-            byId.emplace(note.getId(), &note);
-
-    std::set<juce::int64> seen;
-    std::vector<Note*> notes;
-    std::vector<float> oldMidis, newMidis;
-    int startFrame = std::numeric_limits<int>::max();
-    int endFrame = std::numeric_limits<int>::min();
-    for (int i = 0; i < edits->size(); ++i)
+    std::vector<std::pair<Note*, juce::var>> wanted;
+    if (edits == nullptr)
     {
-        const auto& edit = edits->getReference(i);
-        const auto fail = [i](const juce::String& why) {
-            return Result::failure("Edit " + juce::String(i + 1) + ": " + why
-                                   + " Nothing was changed.");
-        };
-        const auto id = wholeNumber(edit["id"]);
-        if (!id)
-            return fail("id must be a note id from get_notes.");
-        const auto found = byId.find(*id);
-        if (found == byId.end())
-            return fail("there is no note with id " + juce::String(*id)
-                        + ". Call get_notes again.");
-        if (!seen.insert(*id).second)
-            return fail("note " + juce::String(*id) + " is in the list twice.");
-        // An unknown field is a request this version would quietly ignore.
-        if (const auto* object = edit.getDynamicObject())
-            for (const auto& property : object->getProperties())
-                if (property.name != juce::Identifier("id") && property.name != juce::Identifier("pitch")
-                    && property.name != juce::Identifier("shift"))
-                    return fail("\"" + property.name.toString() + "\" is not something edit_notes can change.");
-
-        const bool hasPitch = !edit["pitch"].isVoid(), hasShift = !edit["shift"].isVoid();
-        if (hasPitch == hasShift)
-            return fail("give either pitch or shift.");
-        const auto value = number(edit[hasPitch ? "pitch" : "shift"]);
-        if (!value)
-            return fail(juce::String(hasPitch ? "pitch" : "shift") + " must be a number.");
-
-        auto* note = found->second;
-        const double target = hasPitch ? *value : note->getAdjustedMidiNote() + *value;
-        if (target < MIN_MIDI_NOTE || target > MAX_MIDI_NOTE)
-            return fail("the pitch would be " + juce::String(target, 2) + "; it must be from "
-                        + juce::String(MIN_MIDI_NOTE) + " to " + juce::String(MAX_MIDI_NOTE) + ".");
-
-        const float newMidi = static_cast<float>(target) - note->getPitchOffset();
-        if (std::abs(newMidi - note->getMidiNote()) <= 0.0005f)
-            continue; // already there
-        notes.push_back(note);
-        oldMidis.push_back(note->getMidiNote());
-        newMidis.push_back(newMidi);
-        startFrame = std::min(startFrame, note->getStartFrame());
-        endFrame = std::max(endFrame, note->getEndFrame());
+        for (auto& note : project.getNotes())
+            if (!note.isRest())
+                wanted.emplace_back(&note, all);
+    }
+    else
+    {
+        std::map<juce::int64, Note*> byId;
+        for (auto& note : project.getNotes())
+            if (!note.isRest())
+                byId.emplace(note.getId(), &note);
+        std::set<juce::int64> seen;
+        for (int i = 0; i < edits->size(); ++i)
+        {
+            const auto& edit = edits->getReference(i);
+            const auto fail = [i](const juce::String& why) {
+                return Result::failure("Edit " + juce::String(i + 1) + ": " + why + " Nothing was changed.");
+            };
+            const auto id = wholeNumber(edit["id"]);
+            if (!id)
+                return fail("id must be a note id from get_notes.");
+            const auto found = byId.find(*id);
+            if (found == byId.end())
+                return fail("there is no note with id " + juce::String(*id) + ". Call get_notes again.");
+            if (!seen.insert(*id).second)
+                return fail("note " + juce::String(*id) + " is in the list twice.");
+            wanted.emplace_back(found->second, edit);
+        }
     }
 
-    const int changed = static_cast<int>(notes.size());
-    if (changed > 0)
+    std::vector<Note*> pitchNotes, levelNotes;
+    std::set<const Note*> changed;
+    std::vector<float> oldMidis, newMidis, oldLevels, newLevels, oldBalances, newBalances;
+    int startFrame = std::numeric_limits<int>::max();
+    int endFrame = std::numeric_limits<int>::min();
+    for (size_t i = 0; i < wanted.size(); ++i)
+    {
+        auto* note = wanted[i].first;
+        const auto& edit = wanted[i].second;
+        const auto fail = [&](const juce::String& why) {
+            return Result::failure((edits != nullptr ? "Edit " + juce::String(static_cast<int>(i) + 1)
+                                                     : "Note " + juce::String(note->getId()))
+                                   + ": " + why + " Nothing was changed.");
+        };
+        const auto unknown = findUnknownField(
+            edit, edits != nullptr ? juce::StringArray{"id", "pitch", "shift", "level_db", "sibilant_balance"}
+                                   : juce::StringArray{"shift", "level_db", "sibilant_balance"});
+        if (unknown)
+            return fail(*unknown);
+
+        const bool hasPitch = !edit["pitch"].isVoid(), hasShift = !edit["shift"].isVoid();
+        if (hasPitch && hasShift)
+            return fail("give either pitch or shift, not both.");
+        juce::String problem;
+        const auto level = numberIn(edit, "level_db", kMinLevelDb, kMaxLevelDb, problem);
+        const auto balance = numberIn(edit, "sibilant_balance", -100.0, 100.0, problem);
+        if (problem.isNotEmpty())
+            return fail(problem);
+        if (!hasPitch && !hasShift && !level && !balance)
+            return fail("it changes nothing: give pitch or shift, level_db or sibilant_balance.");
+
+        if (hasPitch || hasShift)
+        {
+            const auto value = number(edit[hasPitch ? "pitch" : "shift"]);
+            if (!value)
+                return fail(juce::String(hasPitch ? "pitch" : "shift") + " must be a number.");
+            const double target = hasPitch ? *value : note->getAdjustedMidiNote() + *value;
+            if (target < MIN_MIDI_NOTE || target > MAX_MIDI_NOTE)
+                return fail("the pitch would be " + juce::String(target, 2) + "; it must be from "
+                            + juce::String(MIN_MIDI_NOTE) + " to " + juce::String(MAX_MIDI_NOTE) + ".");
+            const float newMidi = static_cast<float>(target) - note->getPitchOffset();
+            if (std::abs(newMidi - note->getMidiNote()) > 0.0005f)
+            {
+                pitchNotes.push_back(note);
+                oldMidis.push_back(note->getMidiNote());
+                newMidis.push_back(newMidi);
+                startFrame = std::min(startFrame, note->getStartFrame());
+                endFrame = std::max(endFrame, note->getEndFrame());
+                changed.insert(note);
+            }
+        }
+        const float newLevel = level ? static_cast<float>(*level) : note->getVolumeDb();
+        const float newBalance = balance ? static_cast<float>(*balance / 100.0) : note->getSibilantBalance();
+        if (std::abs(newLevel - note->getVolumeDb()) > 0.0005f
+            || std::abs(newBalance - note->getSibilantBalance()) > 0.0005f)
+        {
+            levelNotes.push_back(note);
+            oldLevels.push_back(note->getVolumeDb());
+            newLevels.push_back(newLevel);
+            oldBalances.push_back(note->getSibilantBalance());
+            newBalances.push_back(newBalance);
+            changed.insert(note);
+        }
+    }
+
+    std::vector<std::unique_ptr<UndoableAction>> actions;
+    if (!levelNotes.empty())
+        actions.push_back(gainedit::noteGains(project, levelNotes, oldLevels, newLevels, oldBalances, newBalances,
+                                              host.getLevelsChangedCallback(),
+                                              oldLevels == newLevels     ? "Change Sibilant Balance"
+                                              : oldBalances == newBalances ? "Change Note Level"
+                                                                           : "Change Note Levels"));
+    if (!pitchNotes.empty())
         // The same step as moving notes with the arrow keys.
-        host.applyCommandAction(std::make_unique<MultiNoteMidiNudgeAction>(
-            project, notes, std::move(oldMidis), std::move(newMidis),
+        actions.push_back(std::make_unique<MultiNoteMidiNudgeAction>(
+            project, pitchNotes, std::move(oldMidis), std::move(newMidis),
             [&project, startFrame, endFrame](const std::vector<Note*>&) {
                 PitchCurveProcessor::rebuildBaseFromNotes(project);
                 project.markNoteEditDirtyRange(startFrame, endFrame);
             },
             "Set Note Pitch"));
+    if (actions.size() == 1)
+        host.applyCommandAction(std::move(actions.front()));
+    else if (!actions.empty())
+        host.applyCommandAction(std::make_unique<CompositeAction>(std::move(actions), "Edit Notes"));
 
+    return Result::success(Object().set("changed", static_cast<int>(changed.size())).set("revision", revision(host)));
+}
+
+//==============================================================================
+std::vector<breathnotes::Placement> getBreathNotes(const Project& project)
+{
+    std::vector<breathnotes::Placement> breaths;
+    for (const auto& placement : breathnotes::place(project, breathnotes::Layout::committed))
+        if (placement.drawn && placement.breath)
+            breaths.push_back(placement);
+    return breaths;
+}
+
+Result getBreaths(CommandHost& host, const juce::var&)
+{
+    if (const auto problem = checkVocalNotes(host))
+        return *problem;
+    const auto& project = *host.getCommandProject();
+    juce::Array<juce::var> breaths;
+    for (const auto& breath : getBreathNotes(project))
+    {
+        Object item;
+        item.set("id", breath.key())
+            .set("start", rounded(framesToSeconds(breath.left)))
+            .set("end", rounded(framesToSeconds(breath.right)))
+            .set("level_db", rounded(breathnotes::gainDb(project.getAudioData(), breath)));
+        if (breath.anchor != nullptr)
+            item.set("note_id", breath.anchor->getId());
+        breaths.add(item);
+    }
+    return Result::success(Object().set("revision", revision(host)).set("breaths", breaths));
+}
+
+Result editBreaths(CommandHost& host, const juce::var& arguments)
+{
+    if (const auto problem = checkVocalNotes(host))
+        return *problem;
+    if (const auto problem = checkRevision(host, arguments))
+        return *problem;
+    auto& project = *host.getCommandProject();
+
+    const auto* edits = arguments["edits"].getArray();
+    juce::String problem;
+    const auto allLevel = numberIn(arguments, "all_level_db", kMinLevelDb, kMaxLevelDb, problem);
+    if (problem.isNotEmpty())
+        return Result::failure(problem);
+    if (allLevel.has_value() == (edits != nullptr))
+        return Result::failure("Give either edits, a list with one entry for each breath, or all_level_db, one level for every breath.");
+
+    std::vector<gainedit::BreathChange> changes;
+    const auto add = [&](const breathnotes::Placement& breath, float level) {
+        const float before = breathnotes::gainDb(project.getAudioData(), breath);
+        if (std::abs(level - before) <= 0.0005f)
+            return;
+        changes.push_back({std::max(0, static_cast<int>(std::floor(breath.left - breath.shift + 0.5f))),
+                           static_cast<int>(std::floor(breath.right - breath.shift + 0.5f)),
+                           static_cast<int>(std::lround(breath.left * HOP_SIZE)),
+                           static_cast<int>(std::lround(breath.right * HOP_SIZE)), before, level});
+    };
+    const auto breaths = getBreathNotes(project);
+    if (allLevel)
+        for (const auto& breath : breaths)
+            add(breath, static_cast<float>(*allLevel));
+    else
+    {
+        if (edits->isEmpty())
+            return Result::failure("edits must be a list with at least one edit.");
+        std::set<juce::int64> seen;
+        for (int i = 0; i < edits->size(); ++i)
+        {
+            const auto& edit = edits->getReference(i);
+            const auto fail = [i](const juce::String& why) {
+                return Result::failure("Edit " + juce::String(i + 1) + ": " + why + " Nothing was changed.");
+            };
+            if (const auto unknown = findUnknownField(edit, {"id", "level_db"}))
+                return fail(*unknown);
+            const auto id = wholeNumber(edit["id"]);
+            const auto breath = std::find_if(breaths.begin(), breaths.end(), [&](const auto& candidate) {
+                return id && candidate.key() == *id;
+            });
+            if (breath == breaths.end())
+                return fail("there is no breath with that id. Call get_breaths again.");
+            if (!seen.insert(*id).second)
+                return fail("breath " + juce::String(*id) + " is in the list twice.");
+            const auto level = numberIn(edit, "level_db", kMinLevelDb, kMaxLevelDb, problem);
+            if (!level)
+                return fail(problem.isNotEmpty() ? problem : juce::String("level_db is missing."));
+            add(*breath, static_cast<float>(*level));
+        }
+    }
+
+    const int changed = static_cast<int>(changes.size());
+    if (changed > 0)
+        host.applyCommandAction(gainedit::breathGains(project, std::move(changes),
+                                                      host.getLevelsChangedCallback(), "Change Breath Level"));
     return Result::success(Object().set("changed", changed).set("revision", revision(host)));
+}
+
+//==============================================================================
+// Why two notes can't be joined; empty when they can. The same rule as the
+// Note Separation Tool: only where the recording runs on across the boundary.
+juce::String whyNotMergeable(const Project& project, const Note& first, const Note& second)
+{
+    if (first.getEndFrame() != second.getStartFrame())
+        return "they do not touch";
+    if (first.getSrcEndFrame() != second.getSrcStartFrame())
+        return "the recording does not run on from one to the other";
+    const auto& chunks = project.getAudioData().segmentChunkRanges;
+    const auto chunkOf = [&chunks](const Note& note) {
+        const int middle = note.getSrcStartFrame() + std::max(0, note.getSrcDurationFrames()) / 2;
+        for (size_t i = 0; i < chunks.size(); ++i)
+            if (middle >= chunks[i].first && middle < chunks[i].second)
+                return static_cast<int>(i);
+        return -1;
+    };
+    if (!chunks.empty() && (chunkOf(first) < 0 || chunkOf(first) != chunkOf(second)))
+        return "they are in different parts of the recording";
+    return {};
+}
+
+Result restructureNotes(CommandHost& host, const juce::var& arguments)
+{
+    if (const auto problem = checkVocalNotes(host))
+        return *problem;
+    if (const auto problem = checkRevision(host, arguments))
+        return *problem;
+    auto& project = *host.getCommandProject();
+    auto* history = host.getCommandHistory();
+
+    const auto* splits = arguments["splits"].getArray();
+    const auto* merges = arguments["merges"].getArray();
+    const int splitCount = splits != nullptr ? splits->size() : 0;
+    const int mergeCount = merges != nullptr ? merges->size() : 0;
+    if (splitCount + mergeCount == 0 || history == nullptr)
+        return Result::failure("Give splits, merges or both, with at least one entry.");
+    if (splitCount + mergeCount > kMaxEditsPerCommand)
+        return Result::failure("Too many changes in one call.");
+
+    struct Split { juce::int64 id; std::vector<int> frames; };
+    std::vector<Split> plannedSplits;
+    std::vector<std::vector<juce::int64>> plannedMerges;
+    std::set<juce::int64> seen;
+    const auto findNote = [&](const juce::var& value) -> Note* {
+        const auto id = wholeNumber(value);
+        auto* note = id ? project.findNoteById(*id) : nullptr;
+        return note != nullptr && !note->isRest() ? note : nullptr;
+    };
+    const auto seconds = [](int frame) { return juce::String(rounded(framesToSeconds(frame))); };
+
+    for (int i = 0; i < splitCount; ++i)
+    {
+        const auto& split = splits->getReference(i);
+        const auto fail = [i](const juce::String& why) {
+            return Result::failure("Split " + juce::String(i + 1) + ": " + why + " Nothing was changed.");
+        };
+        if (const auto unknown = findUnknownField(split, {"id", "at_seconds"}))
+            return fail(*unknown);
+        const auto* note = findNote(split["id"]);
+        if (note == nullptr)
+            return fail("there is no note with that id. Call get_notes again.");
+        if (!seen.insert(note->getId()).second)
+            return fail("note " + juce::String(note->getId()) + " is in the call twice.");
+        const auto* times = split["at_seconds"].getArray();
+        if (times == nullptr || times->isEmpty())
+            return fail("at_seconds must be a list with at least one time.");
+        Split planned{note->getId(), {}};
+        for (const auto& time : *times)
+        {
+            const auto value = number(time);
+            const double frame = value ? std::round(*value * SAMPLE_RATE / HOP_SIZE) : -1.0;
+            if (frame <= note->getStartFrame() || frame >= note->getEndFrame())
+                return fail("the time must be inside the note, between " + seconds(note->getStartFrame())
+                            + " and " + seconds(note->getEndFrame()) + " seconds.");
+            planned.frames.push_back(static_cast<int>(frame));
+        }
+        std::sort(planned.frames.begin(), planned.frames.end());
+        planned.frames.erase(std::unique(planned.frames.begin(), planned.frames.end()), planned.frames.end());
+        plannedSplits.push_back(std::move(planned));
+    }
+    for (int i = 0; i < mergeCount; ++i)
+    {
+        const auto fail = [i](const juce::String& why) {
+            return Result::failure("Merge " + juce::String(i + 1) + ": " + why + " Nothing was changed.");
+        };
+        const auto* list = merges->getReference(i).getArray();
+        if (list == nullptr || list->size() < 2)
+            return fail("give a list of two or more note ids.");
+        std::vector<const Note*> notes;
+        for (const auto& value : *list)
+        {
+            const auto* note = findNote(value);
+            if (note == nullptr)
+                return fail("there is no note with id " + value.toString() + ". Call get_notes again.");
+            if (!seen.insert(note->getId()).second)
+                return fail("note " + juce::String(note->getId()) + " is in the call twice.");
+            notes.push_back(note);
+        }
+        std::sort(notes.begin(), notes.end(),
+                  [](const Note* a, const Note* b) { return a->getStartFrame() < b->getStartFrame(); });
+        std::vector<juce::int64> planned{notes.front()->getId()};
+        for (size_t n = 1; n < notes.size(); ++n)
+        {
+            if (const auto why = whyNotMergeable(project, *notes[n - 1], *notes[n]); why.isNotEmpty())
+                return fail("notes " + juce::String(notes[n - 1]->getId()) + " and "
+                            + juce::String(notes[n]->getId()) + " can't be merged: " + why + ".");
+            planned.push_back(notes[n]->getId());
+        }
+        plannedMerges.push_back(std::move(planned));
+    }
+
+    // Notes move in memory with every split and merge, so each step looks its
+    // notes up again.
+    bool complete = true;
+    juce::Array<juce::var> splitResults, mergeResults;
+    history->beginGroup();
+    for (const auto& split : plannedSplits)
+    {
+        // From the right, so the note keeps its id and the rest still holds.
+        for (auto frame = split.frames.rbegin(); frame != split.frames.rend(); ++frame)
+        {
+            auto* note = project.findNoteById(split.id);
+            complete = complete && note != nullptr && host.splitNoteFromCommand(*note, *frame);
+        }
+        juce::Array<juce::var> parts{split.id};
+        for (const int frame : split.frames)
+            for (const auto& note : project.getNotes())
+                if (!note.isRest() && note.getStartFrame() == frame)
+                    parts.add(note.getId());
+        splitResults.add(Object().set("id", split.id).set("parts", parts));
+    }
+    for (const auto& merge : plannedMerges)
+    {
+        for (size_t n = 1; n < merge.size(); ++n)
+        {
+            auto* first = project.findNoteById(merge.front());
+            auto* second = project.findNoteById(merge[n]);
+            complete = complete && first != nullptr && second != nullptr
+                       && host.mergeNotesFromCommand(*first, *second);
+        }
+        mergeResults.add(merge.front());
+    }
+    history->endGroup(plannedMerges.empty()   ? "Split Notes"
+                      : plannedSplits.empty() ? "Merge Notes"
+                                              : "Split and Merge Notes");
+    if (!complete)
+    {
+        // Everything was checked above, so this is a fault of ours; leave no
+        // half-made change behind.
+        jassertfalse;
+        host.undoFromCommand();
+        return Result::failure("PitchNet could not split or merge these notes. The change was undone.");
+    }
+
+    Object reply;
+    reply.set("changed", static_cast<int>(seen.size())).set("revision", revision(host));
+    if (!splitResults.isEmpty())
+        reply.set("splits", splitResults);
+    if (!mergeResults.isEmpty())
+        reply.set("merged_ids", mergeResults);
+    return Result::success(reply);
 }
 
 Result changeHistory(CommandHost& host, const juce::var& arguments)
@@ -379,6 +728,9 @@ const CommandRunner::Command* CommandRunner::findCommand(const juce::String& nam
         {"get_state", {getState, true, false}},
         {"get_notes", {getNotes, false, false}},
         {"edit_notes", {editNotes, false, true}},
+        {"get_breaths", {getBreaths, false, false}},
+        {"edit_breaths", {editBreaths, false, true}},
+        {"restructure_notes", {restructureNotes, false, true}},
         {"history", {changeHistory, false, true}},
     };
     const auto found = commands.find(name);

@@ -26,7 +26,37 @@ juce::String MainComponent::getCommandBusyReason()
 void MainComponent::applyCommandAction(std::unique_ptr<UndoableAction> action)
 {
   pianoRoll.flushPendingAccessibilityCommit();
+  lastRenderSucceeded = true; // until a render of this edit says otherwise
   pianoRoll.applyAction(std::move(action));
+}
+
+std::function<void()> MainComponent::getLevelsChangedCallback()
+{
+  return [this] { pianoRoll.levelsChanged(); };
+}
+
+bool MainComponent::splitNoteFromCommand(Note &note, int frame)
+{
+  lastRenderSucceeded = true;
+  return pianoRoll.splitNote(note, frame);
+}
+
+bool MainComponent::mergeNotesFromCommand(Note &first, Note &second)
+{
+  lastRenderSucceeded = true;
+  return pianoRoll.mergeNotes(first, second);
+}
+
+void MainComponent::undoFromCommand()
+{
+  lastRenderSucceeded = true;
+  undo();
+}
+
+void MainComponent::redoFromCommand()
+{
+  lastRenderSucceeded = true;
+  redo();
 }
 
 bool MainComponent::openAiConnection()
@@ -73,7 +103,8 @@ void MainComponent::setAiAccessAllowed(bool allowed)
 void MainComponent::showAiEdit(const juce::String &command,
                                const juce::var &result)
 {
-  if (command == "edit_notes")
+  if (command == "edit_notes" || command == "edit_breaths" ||
+      command == "restructure_notes")
   {
     const int changed = static_cast<int>(result["changed"]);
     if (changed > 0)

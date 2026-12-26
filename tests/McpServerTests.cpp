@@ -44,7 +44,7 @@ void testCurrentRevision()
 
     reply = ask(server, R"({"jsonrpc":"2.0","id":7,"method":"tools/list","params":{)" + kMeta + "}}");
     CHECK(static_cast<int>(reply["id"]) == 7);
-    CHECK(reply["result"]["tools"].size() == 5);
+    CHECK(reply["result"]["tools"].size() == 8);
     for (const auto& tool : *reply["result"]["tools"].getArray())
     {
         CHECK(McpTools::exists(tool["name"].toString()));
@@ -74,7 +74,7 @@ void testInitializeRevisions()
     CHECK(reply["result"]["protocolVersion"].toString() == "2025-06-18");
     CHECK(server.handle(R"({"jsonrpc":"2.0","method":"notifications/initialized"})").isEmpty());
     reply = ask(server, R"({"jsonrpc":"2.0","id":1,"method":"tools/list"})");
-    CHECK(reply["result"]["tools"].size() == 5);
+    CHECK(reply["result"]["tools"].size() == 8);
     CHECK(!reply["result"].hasProperty("resultType"));
     CHECK(ask(server, R"({"jsonrpc":"2.0","id":2,"method":"ping"})")["result"].isObject());
     reply = ask(server, R"({"jsonrpc":"2.0","id":3,"method":"initialize","params":{"protocolVersion":"2099-01-01"}})");

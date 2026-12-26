@@ -24,10 +24,13 @@ The button is orange while apps may connect, and says what an app just did
 | `list_sessions` | The open windows, when there are several |
 | `get_state` | What is open, whether PitchNet is ready, the revision |
 | `get_notes` | Notes with id, time, pitch and original pitch |
-| `edit_notes` | Sets or shifts the pitch of any number of notes: one undo step, one render |
+| `edit_notes` | Pitch, level and sibilant balance, for a list of notes or for all of them |
+| `restructure_notes` | Splits and merges notes |
+| `get_breaths` | Breaths with id, time and level |
+| `edit_breaths` | The level of a list of breaths, or of all of them |
 | `history` | Undo and redo |
 
-Vocal takes only so far. [mcp-operation-inventory.md](mcp-operation-inventory.md)
+Each edit call is one undo step and at most one render. Vocal takes only so far. [mcp-operation-inventory.md](mcp-operation-inventory.md)
 lists the operations still to come.
 
 ## How it works

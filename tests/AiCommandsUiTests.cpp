@@ -1,5 +1,6 @@
 // AI access from end to end: the bridge's tool calls, over the real
 // connection, against a take open in the standalone window.
+#include "../Source/Audio/BreathNotes.h"
 #include "../Source/Mcp/AppConnection.h"
 #include "../Source/Mcp/McpBridge.h"
 #include "../Source/UI/AiAccess.h"
@@ -106,6 +107,175 @@ juce::String edit(const juce::var& note, const juce::String& change)
 {
     return "{\"id\":" + note["id"].toString() + "," + change + "}";
 }
+double loudness(const Project& project, int firstFrame, int lastFrame)
+{
+    const auto& audio = project.getAudioData().waveform;
+    const int first = firstFrame * HOP_SIZE, last = lastFrame * HOP_SIZE;
+    CHECK(first >= 0 && last > first && last <= audio.getNumSamples());
+    return audio.getRMSLevel(0, first, last - first);
+}
+
+// Gives the take a breath in the gap after its first note and a sibilant in
+// the middle of its third, as analysis would label them.
+struct Noise { int breathStart, breathEnd, sibilantStart, sibilantEnd; };
+Noise addNoise(Project& project)
+{
+    auto& audio = project.getAudioData();
+    const auto& notes = project.getNotes();
+    Noise noise{notes[0].getEndFrame() + 1, notes[1].getStartFrame() - 1, 0, 0};
+    CHECK(noise.breathEnd - noise.breathStart >= 4);
+    const int middle = (notes[2].getStartFrame() + notes[2].getEndFrame()) / 2;
+    noise.sibilantStart = middle - 6;
+    noise.sibilantEnd = middle + 6;
+    audio.breathSibilance.assign(static_cast<size_t>(audio.getNumFrames()), 0);
+    for (int f = noise.breathStart; f < noise.breathEnd; ++f)
+        audio.breathSibilance[static_cast<size_t>(f)] = breathsibilance::Breath;
+    for (int f = noise.sibilantStart; f < noise.sibilantEnd; ++f)
+        audio.breathSibilance[static_cast<size_t>(f)] = breathsibilance::Sibilance;
+    juce::Random random(1);
+    for (int i = noise.breathStart * HOP_SIZE; i < noise.breathEnd * HOP_SIZE; ++i)
+    {
+        const float value = 0.05f * (random.nextFloat() * 2.0f - 1.0f);
+        for (auto* buffer : {&audio.waveform, &audio.originalWaveform})
+            if (i < buffer->getNumSamples())
+                buffer->setSample(0, i, value);
+    }
+    return noise;
+}
+
+void testLevelsBreathsAndStructure(MainComponent& main)
+{
+    auto& project = *main.getProject();
+    const auto noise = addNoise(project);
+    const juce::AudioBuffer<float> recorded(project.getAudioData().waveform);
+    const auto soundsAsRecorded = [&](float tolerance) {
+        const auto& now = project.getAudioData().waveform;
+        CHECK(now.getNumSamples() == recorded.getNumSamples());
+        for (int i = 0; i < now.getNumSamples(); ++i)
+            CHECK(std::abs(now.getSample(0, i) - recorded.getSample(0, i)) <= tolerance);
+    };
+    const auto isUndone = [&](const char* name) {
+        CHECK(ok("get_state")["undo"].toString() == name);
+        CHECK(ok("history", R"({"action":"undo"})")["undone"][0].toString() == name);
+        CHECK(!ok("get_state").hasProperty("undo")); // it was one step
+    };
+
+    // Breaths.
+    auto breaths = ok("get_breaths")["breaths"];
+    CHECK(breaths.size() == 1);
+    const auto notes = ok("get_notes")["notes"];
+    CHECK(breaths[0]["note_id"] == notes[1]["id"]); // the note it leads into
+    CHECK(static_cast<double>(breaths[0]["level_db"]) == 0.0);
+    const int b0 = noise.breathStart + 1, b1 = noise.breathEnd - 1;
+    const double breathBefore = loudness(project, b0, b1);
+    CHECK(breathBefore > 0.01);
+    auto done = ok("edit_breaths", R"({"all_level_db":-6.0206})");
+    CHECK(static_cast<int>(done["changed"]) == 1 && done["render"].toString() == "done");
+    CHECK(isNear(loudness(project, b0, b1) / breathBefore, 0.5, 0.01));
+    CHECK(isNear(static_cast<double>(ok("get_breaths")["breaths"][0]["level_db"]), -6.021, 0.002));
+    isUndone("Change Breath Level");
+    soundsAsRecorded(1.0e-5f);
+    const auto breathId = breaths[0]["id"].toString();
+    ok("edit_breaths", "{\"edits\":[{\"id\":" + breathId + ",\"level_db\":-60}]}");
+    CHECK(loudness(project, b0, b1) < breathBefore * 0.002);
+    isUndone("Change Breath Level");
+    for (const auto& bad : {juce::String("{}"), juce::String(R"({"all_level_db":30})"), juce::String(R"({"edits":[]})"),
+                            juce::String(R"({"edits":[{"id":123456,"level_db":0}]})"),
+                            "{\"edits\":[{\"id\":" + breathId + "}]}",
+                            "{\"all_level_db\":0,\"edits\":[{\"id\":" + breathId + ",\"level_db\":0}]}"})
+        refused("edit_breaths", bad);
+    CHECK(!ok("get_state").hasProperty("undo"));
+
+    // Sibilants of every note at half; the voice around them stays.
+    const double sibilantBefore = loudness(project, noise.sibilantStart + 2, noise.sibilantEnd - 2);
+    const int voice = noise.sibilantEnd + 3;
+    const double voiceBefore = loudness(project, voice, voice + 6);
+    CHECK(static_cast<bool>(notes[2]["has_sibilants"]) && !notes[0].hasProperty("has_sibilants"));
+    done = ok("edit_notes", R"({"all":{"sibilant_balance":-50}})");
+    CHECK(static_cast<int>(done["changed"]) == notes.size());
+    CHECK(isNear(loudness(project, noise.sibilantStart + 2, noise.sibilantEnd - 2) / sibilantBefore, 0.5, 0.01));
+    CHECK(isNear(loudness(project, voice, voice + 6) / voiceBefore, 1.0, 0.001));
+    CHECK(isNear(static_cast<double>(ok("get_notes")["notes"][2]["sibilant_balance"]), -50.0, 0.01));
+    isUndone("Change Sibilant Balance");
+    soundsAsRecorded(1.0e-5f);
+
+    // Level alone, then level and pitch together: still one step.
+    const int n0 = project.getNotes()[1].getStartFrame() + 10, n1 = project.getNotes()[1].getEndFrame() - 10;
+    const double noteBefore = loudness(project, n0, n1);
+    ok("edit_notes", "{\"edits\":[" + edit(notes[1], "\"level_db\":-6.0206") + "]}");
+    CHECK(isNear(loudness(project, n0, n1) / noteBefore, 0.5, 0.005));
+    isUndone("Change Note Level");
+    done = ok("edit_notes", "{\"edits\":[" + edit(notes[1], "\"level_db\":-12.0412,\"shift\":2") + "]}");
+    CHECK(static_cast<int>(done["changed"]) == 1 && done["render"].toString() == "done");
+    CHECK(isNear(heardPitch(project, notes[1]), pitch(notes[1]) + 2.0, 0.4));
+    CHECK(isNear(loudness(project, n0, n1) / noteBefore, 0.25, 0.06));
+    CHECK(isNear(static_cast<double>(ok("get_notes")["notes"][1]["level_db"]), -12.041, 0.002));
+    isUndone("Edit Notes");
+    CHECK(isNear(heardPitch(project, notes[1]), pitch(notes[1]), 0.4));
+    CHECK(isNear(loudness(project, n0, n1) / noteBefore, 1.0, 0.02));
+    for (const auto* bad : {R"({"all":{"pitch":60}})", R"({"all":{}})", R"({"all":5})", R"({"all":{"level_db":-61}})",
+                            R"({"all":{"sibilant_balance":-101}})", R"({"all":{"shift":1},"edits":[{"id":1,"shift":1}]})"})
+        refused("edit_notes", bad);
+    CHECK(!ok("get_state").hasProperty("undo"));
+    std::cout << "  Sets levels, breaths and sibilants\n" << std::flush;
+
+    // Splitting one note twice and another once: one step, and no change to
+    // the sound. The first part keeps its id.
+    const juce::AudioBuffer<float> beforeSplit(project.getAudioData().waveform);
+    const auto at = [&](int note, double part) {
+        const double start = notes[note]["start"], end = notes[note]["end"];
+        return juce::String(start + (end - start) * part, 4);
+    };
+    const auto original = juce::JSON::toString(ok("get_notes")["notes"]);
+    done = ok("restructure_notes", "{\"splits\":[{\"id\":" + notes[1]["id"].toString() + ",\"at_seconds\":["
+                                       + at(1, 0.7) + "," + at(1, 0.3) + "]},{\"id\":" + notes[3]["id"].toString()
+                                       + ",\"at_seconds\":[" + at(3, 0.5) + "]}]}");
+    auto after = ok("get_notes")["notes"];
+    CHECK(after.size() == notes.size() + 3);
+    const auto parts = done["splits"][0]["parts"];
+    CHECK(parts.size() == 3 && parts[0] == notes[1]["id"] && done["splits"][1]["parts"].size() == 2);
+    for (int i = 0; i < 3; ++i)
+        CHECK(after[1 + i]["id"] == parts[i]); // in order of time
+    CHECK(after[1]["end"] == after[2]["start"] && after[2]["end"] == after[3]["start"]);
+    CHECK(after[1]["start"] == notes[1]["start"] && after[3]["end"] == notes[1]["end"]);
+    for (int i = 0; i < beforeSplit.getNumSamples(); ++i)
+        CHECK(project.getAudioData().waveform.getSample(0, i) == beforeSplit.getSample(0, i));
+
+    // A part can now be moved on its own.
+    ok("edit_notes", "{\"edits\":[" + edit(after[2], "\"shift\":-2") + "]}");
+    CHECK(isNear(pitch(ok("get_notes")["notes"][2]), pitch(after[2]) - 2.0, 0.002));
+    ok("history", R"({"action":"undo"})");
+
+    // And the three parts joined again, whatever order they are named in.
+    done = ok("restructure_notes", "{\"merges\":[[" + parts[2].toString() + "," + parts[0].toString() + ","
+                                       + parts[1].toString() + "]]}");
+    CHECK(done["merged_ids"][0] == notes[1]["id"]);
+    auto merged = ok("get_notes")["notes"];
+    CHECK(merged.size() == notes.size() + 1);
+    CHECK(merged[1]["start"] == notes[1]["start"] && merged[1]["end"] == notes[1]["end"]);
+    CHECK(isNear(pitch(merged[1]), pitch(notes[1]), 0.1));
+
+    // Refused whole: nothing before the bad entry is done either.
+    const auto now = juce::JSON::toString(ok("get_notes"));
+    const auto goodSplit = "{\"id\":" + merged[1]["id"].toString() + ",\"at_seconds\":[" + at(1, 0.5) + "]}";
+    for (const auto& bad :
+         {juce::String("{}"), "{\"splits\":[" + goodSplit + ",{\"id\":" + merged[0]["id"].toString() + ",\"at_seconds\":[99]}]}",
+          "{\"splits\":[" + goodSplit + "," + goodSplit + "]}",
+          "{\"splits\":[" + goodSplit + "],\"merges\":[[" + merged[1]["id"].toString() + "," + merged[2]["id"].toString() + "]]}",
+          "{\"splits\":[" + goodSplit + "],\"merges\":[[" + merged[0]["id"].toString() + "," + merged[2]["id"].toString() + "]]}",
+          "{\"merges\":[[" + merged[0]["id"].toString() + "]]}", juce::String(R"({"merges":[[999998,999999]]})")})
+        refused("restructure_notes", bad);
+    CHECK(juce::JSON::toString(ok("get_notes")) == now);
+
+    CHECK(ok("history", R"({"action":"undo","steps":2})")["undone"][1].toString() == "Split Notes");
+    CHECK(juce::JSON::toString(ok("get_notes")["notes"]) == original);
+    ok("history", R"({"action":"redo","steps":2})");
+    CHECK(ok("get_notes")["notes"].size() == merged.size());
+    ok("history", R"({"action":"undo","steps":2})");
+    CHECK(juce::JSON::toString(ok("get_notes")["notes"]) == original);
+    std::cout << "  Splits and merges notes\n" << std::flush;
+}
+
 } // namespace
 
 int main()
@@ -187,7 +357,7 @@ int main()
     CHECK(refused("edit_notes", "{\"expected_revision\":" + revision + ",\"edits\":["
                                     + edit(first, "\"shift\":1") + "]}").contains("has changed"));
     for (const auto& bad : {edit(first, "\"shift\":60"), edit(first, "\"pitch\":60,\"shift\":1"),
-                            edit(first, "\"pitch\":\"60\""), edit(first, "\"level_db\":1"),
+                            edit(first, "\"pitch\":\"60\""), edit(first, "\"vibrato\":1"),
                             juce::String(R"({"id":999999,"shift":1})"), juce::String(R"({"shift":1})"),
                             juce::String("5"), edit(second, "\"shift\":1")})
         refused("edit_notes", "{\"edits\":[" + edit(second, "\"shift\":1") + "," + bad + "]}");
@@ -247,6 +417,7 @@ int main()
     toggleAiAccess(main);
     main.openFileFromPath(projectFile);
     waitFor([&] { return main.getProject()->getProjectFilePath() == projectFile; }, 60);
+    testLevelsBreathsAndStructure(main);
     const auto last = ok("get_notes")["notes"][0];
     findChild<PianoRollWorkspaceView>(main)->showPitchCenterPopup();
     Call cut("edit_notes", "{\"edits\":[" + edit(last, "\"shift\":3") + "]}");
