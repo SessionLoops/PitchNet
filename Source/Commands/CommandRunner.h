@@ -1,14 +1,19 @@
 #pragma once
 
 #include "../JuceHeader.h"
+#include "../Audio/IO/MidiReference.h"
+#include "../Audio/Polyphonic/PolyChords.h"
 #include "../Undo/PitchUndoManager.h"
 
 #include <deque>
 #include <functional>
 #include <memory>
+#include <optional>
+#include <vector>
 
 class Note;
 class Project;
+struct AnalysisModeState;
 
 /**
  * What the commands need from the editor that is showing a project. The main
@@ -41,6 +46,61 @@ public:
     virtual bool mergeNotesFromCommand(Note& first, Note& second) = 0;
     virtual void undoFromCommand() = 0;
     virtual void redoFromCommand() = 0;
+
+    // For actions to call whenever they are made or undone: after a change to
+    // a polyphonic take's edits, to which of its notes were detected (starts
+    // the rebuild), and to the project's settings or MIDI reference.
+    virtual std::function<void()> getPolyphonicEditsChangedCallback() = 0;
+    virtual std::function<void()> getDetectionChangedCallback() = 0;
+    virtual std::function<void()> getSettingsChangedCallback() = 0;
+
+    // The chord track, in project seconds.
+    struct Chords
+    {
+        std::vector<polyphonic::ChordSpan> shown;    // as the user sees them
+        std::vector<polyphonic::ChordSpan> detected; // what the notes play
+        std::vector<double> boundaries;              // where the shown ones start and end
+        bool flats = false;                          // write Bb, not A#
+        bool fromHost = false;                       // the DAW's own: read only
+    };
+    virtual Chords getCommandChords() = 0;
+    virtual MidiReference::Placement getCommandMidiPlacement() = 0;
+
+    // Whether the DAW decides tempo and playback, and holds the files.
+    virtual bool isInHost() const = 0;
+    virtual bool usesClassicEngine() const = 0;
+    virtual void useClassicEngine(bool classic) = 0;
+    // Analyses the take again; drops its edits.
+    virtual void reanalyzeFromCommand(const AnalysisModeState& next) = 0;
+
+    // Files (standalone app). They return why not, or nothing.
+    virtual bool hasUnsavedEdits() = 0;
+    virtual juce::String openFromCommand(const juce::File& file) = 0;
+    virtual juce::String saveAsFromCommand(const juce::File& file) = 0;
+    struct AudioExport
+    {
+        int sampleRate = 44100;
+        int bitsPerSample = 16;
+        int channels = 1;
+    };
+    virtual juce::String exportAudioFromCommand(const juce::File& file, const AudioExport& settings) = 0;
+    virtual juce::String exportMidiFromCommand(const juce::File& file) = 0;
+
+    struct Transport
+    {
+        bool playing = false;
+        double playheadSeconds = 0.0;
+    };
+    virtual Transport getTransport() = 0;
+    virtual void playFromCommand() = 0;
+    virtual void pauseFromCommand() = 0;
+    virtual void stopFromCommand() = 0;
+    virtual void seekFromCommand(double seconds) = 0;
+    virtual void loopFromCommand(std::optional<std::pair<double, double>> range, bool enabled) = 0;
+
+    virtual std::vector<juce::int64> getSelectedNoteIds() = 0;
+    virtual void selectNotesFromCommand(const std::vector<juce::int64>& ids) = 0;
+    virtual void showRangeFromCommand(double fromSeconds, double toSeconds) = 0;
 };
 
 /**
@@ -52,8 +112,8 @@ public:
  * render is done, so the caller always knows what it is looking at. Message
  * thread only.
  *
- * To add a command: write its function in CommandRunner.cpp, name it in
- * getCommands(), and describe it for AI apps in Mcp/McpTools.cpp.
+ * To add a command: write its function in one of the *Commands.cpp files here,
+ * name it in findCommand(), and describe it for AI apps in Mcp/McpTools.cpp.
  */
 class CommandRunner : private juce::Timer
 {
@@ -87,7 +147,9 @@ private:
     {
         Result (*execute)(CommandHost&, const juce::var&);
         bool anyTime; // may run while the editor is busy
-        bool renders; // reply once the render it started is done
+        // Once what it started is done, reply with how that went under this
+        // name ("render", "loading"); null: reply at once.
+        const char* finishes;
     };
     struct Job
     {

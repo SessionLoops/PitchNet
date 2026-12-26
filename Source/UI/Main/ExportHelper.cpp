@@ -74,6 +74,46 @@ juce::AudioBuffer<float> resampleAudio(const juce::AudioBuffer<float> &input,
   return AudioResampler::resample(input, sourceRate, targetRate);
 }
 
+juce::String writeAudioFile(const juce::AudioBuffer<float> &audio, int sourceRate,
+                            const ExportSettings &settings, const juce::File &file) {
+  const auto exportBuffer = resampleAudio(
+      convertChannels(audio, settings.channels), sourceRate, settings.sampleRate);
+
+  if (file.existsAsFile() && !file.deleteFile())
+    return TR("dialog.failed_delete") + "\n" + file.getFullPathName();
+
+  auto fileStream = std::make_unique<juce::FileOutputStream>(file);
+  if (!fileStream->openedOk())
+    return TR("dialog.failed_open") + "\n" + file.getFullPathName();
+  std::unique_ptr<juce::OutputStream> outputStream = std::move(fileStream);
+
+  juce::AudioFormatManager formatManager;
+  formatManager.registerBasicFormats();
+  auto *format = findFormatForExtension(formatManager, getFormatExtension(settings.format));
+  if (!format)
+    return TR("error.no_exporter") + " " + getFormatDisplayName(settings.format);
+
+  auto writerOptions = juce::AudioFormatWriterOptions{}
+                           .withSampleRate(settings.sampleRate)
+                           .withNumChannels(exportBuffer.getNumChannels())
+                           .withBitsPerSample(settings.bitsPerSample);
+  constexpr int ogg192KbpsQualityOption = 6;
+  if (settings.format == ExportFormat::ogg)
+    writerOptions = writerOptions.withQualityOptionIndex(ogg192KbpsQualityOption);
+
+  auto writer = format->createWriterFor(outputStream, writerOptions);
+  if (!writer)
+    return TR("dialog.failed_create_writer") + "\n" + file.getFullPathName();
+
+  const bool written = writer->writeFromAudioSampleBuffer(
+      exportBuffer, 0, exportBuffer.getNumSamples());
+  writer->flush();
+  writer.reset();
+  if (!written)
+    return TR("dialog.failed_write") + "\n" + file.getFullPathName();
+  return {};
+}
+
 juce::AudioFormat *findFormatForExtension(juce::AudioFormatManager &manager,
                                            const juce::String &extension) {
   const auto normalizedExtension = extension.trimCharactersAtStart(".");

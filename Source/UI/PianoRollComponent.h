@@ -1,5 +1,6 @@
 #pragma once
 
+#include "../Commands/CommandRunner.h"
 #include "../JuceHeader.h"
 #include "../Audio/IO/MidiReference.h"
 #include "../Models/Project.h"
@@ -606,6 +607,16 @@ public:
   // runs the action, records it, and reports it via onHistoryActionApplied so
   // it is processed like undo/redo.
   void applyAction(std::unique_ptr<UndoableAction> action);
+
+  // For commands from outside the canvas (Main/MainComponent_Commands.cpp).
+  bool hasUnappliedDrawing() const;
+  MidiReference::Placement getMidiPlacement() const { return getMidiReferencePlacement(); }
+  CommandHost::Chords getChords();
+  // What a change to a polyphonic take's edits needs besides the render.
+  void polyphonicEditsChanged();
+  void selectNotes(const std::vector<juce::int64> &ids);
+  // Scrolls and zooms so that this stretch of time fills the canvas.
+  void showTimeRange(double fromSeconds, double toSeconds);
   bool splitNote(Note &note, int frame);
   bool mergeNotes(Note &first, Note &second);
   // Redraws what shows levels after a gain edit.

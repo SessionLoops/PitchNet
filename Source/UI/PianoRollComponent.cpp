@@ -4744,6 +4744,77 @@ void PianoRollComponent::resetNoteEdits(Note &note, NoteRestoreMode mode)
       all ? createResetTimingAction(note) : nullptr));
 }
 
+bool PianoRollComponent::hasUnappliedDrawing() const
+{
+  return pitchDrawingHandler_ != nullptr && pitchDrawingHandler_->isActive();
+}
+
+CommandHost::Chords PianoRollComponent::getChords()
+{
+  const auto grid = getChordGrid();
+  CommandHost::Chords chords;
+  chords.shown = chordLane->getChords(grid);
+  chords.fromHost = chordLane->showsHostChords();
+  if (project != nullptr && project->isPolyphonic() && !chords.fromHost)
+  {
+    chords.detected = chordLane->getDetectedChords(grid);
+    chords.boundaries = chordLane->isSegmentedByUser() ? project->getChordBoundaries()
+                                                       : chordLane->getShownBoundaries(grid);
+  }
+  chords.flats = chordLane->prefersFlats();
+  return chords;
+}
+
+void PianoRollComponent::polyphonicEditsChanged()
+{
+  polyphonicLayer->dropMissingCopies();
+  chordLane->setHover(std::nullopt, std::nullopt);
+  repaint();
+  if (onPolyphonicSelectionChanged)
+    onPolyphonicSelectionChanged();
+}
+
+void PianoRollComponent::selectNotes(const std::vector<juce::int64> &ids)
+{
+  if (project == nullptr)
+    return;
+  if (project->isPolyphonic())
+  {
+    polyphonicLayer->clearSelection();
+    for (const auto id : ids)
+      polyphonicLayer->select(static_cast<int>(id), true);
+  }
+  else
+  {
+    project->deselectAllNotes();
+    Note *only = nullptr;
+    for (const auto id : ids)
+      if (auto *note = project->findNoteById(id))
+      {
+        note->setSelected(true);
+        only = ids.size() == 1 ? note : nullptr;
+      }
+    if (onNoteSelected)
+      onNoteSelected(only);
+    updatePitchToolHandlesFromSelection();
+    updatePreviewButtonBounds();
+  }
+  repaint();
+}
+
+void PianoRollComponent::showTimeRange(double fromSeconds, double toSeconds)
+{
+  const double width = std::max(1, getVisibleContentWidth());
+  // A little room either side.
+  const double margin = (toSeconds - fromSeconds) * 0.05;
+  setPixelsPerSecond(static_cast<float>(width / (toSeconds - fromSeconds + 2.0 * margin)));
+  setScrollX((fromSeconds - margin) * pixelsPerSecond);
+  if (onZoomChanged)
+    onZoomChanged(pixelsPerSecond);
+  if (onScrollChanged)
+    onScrollChanged(scrollX);
+}
+
 void PianoRollComponent::applyAction(std::unique_ptr<UndoableAction> action)
 {
   if (!action)

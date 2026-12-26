@@ -499,6 +499,29 @@ private:
   bool mergeNotesFromCommand(Note &first, Note &second) override;
   void undoFromCommand() override;
   void redoFromCommand() override;
+  std::function<void()> getPolyphonicEditsChangedCallback() override;
+  std::function<void()> getDetectionChangedCallback() override;
+  std::function<void()> getSettingsChangedCallback() override;
+  Chords getCommandChords() override { return pianoRoll.getChords(); }
+  MidiReference::Placement getCommandMidiPlacement() override { return pianoRoll.getMidiPlacement(); }
+  bool isInHost() const override { return isPluginMode(); }
+  bool usesClassicEngine() const override;
+  void useClassicEngine(bool classic) override;
+  void reanalyzeFromCommand(const AnalysisModeState &next) override { reanalyzeTake(next); }
+  bool hasUnsavedEdits() override;
+  juce::String openFromCommand(const juce::File &file) override;
+  juce::String saveAsFromCommand(const juce::File &file) override;
+  juce::String exportAudioFromCommand(const juce::File &file, const AudioExport &settings) override;
+  juce::String exportMidiFromCommand(const juce::File &file) override;
+  Transport getTransport() override;
+  void playFromCommand() override { play(); }
+  void pauseFromCommand() override { pause(); }
+  void stopFromCommand() override { stop(); }
+  void seekFromCommand(double seconds) override { seek(seconds); }
+  void loopFromCommand(std::optional<std::pair<double, double>> range, bool enabled) override;
+  std::vector<juce::int64> getSelectedNoteIds() override;
+  void selectNotesFromCommand(const std::vector<juce::int64> &ids) override { pianoRoll.selectNotes(ids); }
+  void showRangeFromCommand(double fromSeconds, double toSeconds) override { pianoRoll.showTimeRange(fromSeconds, toSeconds); }
   bool lastRenderSucceeded = true;
   CommandRunner commandRunner{*this};
   std::unique_ptr<AppConnection::Server> aiConnection;

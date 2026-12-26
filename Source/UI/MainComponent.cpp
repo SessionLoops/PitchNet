@@ -2848,61 +2848,8 @@ void MainComponent::exportFile()
           std::thread([safeThis, settings = *exportSettings, file = std::move(file),
                        sourceBuffer = std::move(sourceBuffer), sourceRate]() mutable
                       {
-            juce::String error;
-            bool success = false;
-
-            do {
-              juce::AudioBuffer<float> exportBuffer =
-                  ExportHelper::convertChannels(sourceBuffer, settings.channels);
-              exportBuffer = ExportHelper::resampleAudio(exportBuffer, sourceRate, settings.sampleRate);
-
-              if (file.existsAsFile() && !file.deleteFile()) {
-                error = TR("dialog.failed_delete") + "\n" + file.getFullPathName();
-                break;
-              }
-
-              auto fileStream = std::make_unique<juce::FileOutputStream>(file);
-              if (!fileStream || !fileStream->openedOk()) {
-                error = TR("dialog.failed_open") + "\n" + file.getFullPathName();
-                break;
-              }
-              std::unique_ptr<juce::OutputStream> outputStream = std::move(fileStream);
-
-              juce::AudioFormatManager formatManager;
-              formatManager.registerBasicFormats();
-              auto *format = ExportHelper::findFormatForExtension(
-                  formatManager, ExportHelper::getFormatExtension(settings.format));
-              if (!format) {
-                error = TR("error.no_exporter") + " " +
-                        ExportHelper::getFormatDisplayName(settings.format);
-                break;
-              }
-
-              auto writerOptions = juce::AudioFormatWriterOptions{}
-                                       .withSampleRate(settings.sampleRate)
-                                       .withNumChannels(exportBuffer.getNumChannels())
-                                       .withBitsPerSample(settings.bitsPerSample);
-              constexpr int ogg192KbpsQualityOption = 6;
-              if (settings.format == ExportHelper::ExportFormat::ogg)
-                writerOptions = writerOptions.withQualityOptionIndex(
-                    ogg192KbpsQualityOption);
-
-              auto writer = format->createWriterFor(outputStream, writerOptions);
-              if (!writer) {
-                error = TR("dialog.failed_create_writer") + "\n" +
-                        file.getFullPathName();
-                break;
-              }
-
-              success = writer->writeFromAudioSampleBuffer(
-                  exportBuffer, 0, exportBuffer.getNumSamples());
-              writer->flush();
-              writer.reset();
-              if (!success) {
-                error = TR("dialog.failed_write") + "\n" + file.getFullPathName();
-                break;
-              }
-            } while (false);
+            const auto error = ExportHelper::writeAudioFile(sourceBuffer, sourceRate, settings, file);
+            const bool success = error.isEmpty();
 
             juce::MessageManager::callAsync([safeThis, success, error]() {
               if (safeThis == nullptr)
@@ -4278,6 +4225,7 @@ void MainComponent::renderPolyphonicEdits(bool showProgress)
   editorController->renderPolyphonicAsync([safeThis, showProgress](bool rendered) {
     if (safeThis == nullptr)
       return;
+    safeThis->lastRenderSucceeded = rendered;
     if (showProgress)
       safeThis->toolbar.hideProgress();
     auto *project = safeThis->getProject();

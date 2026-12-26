@@ -144,3 +144,8 @@ add_executable(AiCommandsUiTests AiCommandsUiTests.cpp)
 target_link_libraries(AiCommandsUiTests PRIVATE pitchnet_ui)
 target_compile_features(AiCommandsUiTests PRIVATE cxx_std_17)
 add_test(NAME AiCommandsUiTests COMMAND AiCommandsUiTests)
+
+add_executable(AiToolsUiTests AiToolsUiTests.cpp)
+target_link_libraries(AiToolsUiTests PRIVATE pitchnet_ui)
+target_compile_features(AiToolsUiTests PRIVATE cxx_std_17)
+add_test(NAME AiToolsUiTests COMMAND AiToolsUiTests)
