@@ -1,4 +1,5 @@
 #include "ScaleSelectionControl.h"
+#include "Accessibility/ScreenReaderAnnouncer.h"
 #include "Components/PitchPopupMenu.h"
 #include "../Utils/Localization.h"
 #include <array>
@@ -134,6 +135,23 @@ void ScaleSelectionControl::showPopup()
             safeThis->previewScaleRoot(std::nullopt);
             safeThis->previewScaleMode(std::nullopt);
 
+            auto announceScale = [safeThis](bool cancelled)
+            {
+                if (!AccessibilityUI::ScreenReaderAnnouncer::isScreenReaderActive())
+                    return;
+                const auto label = safeThis->getTitle().isNotEmpty()
+                                       ? safeThis->getTitle()
+                                       : safeThis->getButtonText();
+                const auto msg = cancelled ? (TR("dialog.cancel") + ", " + label) : label;
+                AccessibilityUI::ScreenReaderAnnouncer::announce(*safeThis, msg);
+            };
+
+            if (result == 0)
+            {
+                announceScale(true);
+                return;
+            }
+
             constexpr int rootMenuBaseId = 7000;
             constexpr int modeMenuBaseId = 7100;
             if (result == 7200 && safeThis->project && !safeThis->projectKeyScope) {
@@ -143,6 +161,7 @@ void ScaleSelectionControl::showPopup()
                     safeThis->onScaleRootChanged(safeThis->project->getScaleRootNote());
                 if (safeThis->onScaleModeChanged)
                     safeThis->onScaleModeChanged(safeThis->project->getPreferredScaleMode());
+                announceScale(false);
                 return;
             }
             const int rootIndex = result - rootMenuBaseId;
@@ -150,14 +169,18 @@ void ScaleSelectionControl::showPopup()
                 rootIndex <= static_cast<int>(kRootLabels.size()))
             {
                 safeThis->setScaleRoot(rootIndex - 1);
+                announceScale(false);
                 return;
             }
 
             const int modeIndex = result - modeMenuBaseId;
             if (modeIndex >= 0 &&
                 modeIndex < static_cast<int>(kModeOptions.size()))
+            {
                 safeThis->setScaleMode(
                     kModeOptions[static_cast<size_t>(modeIndex)].mode);
+                announceScale(false);
+            }
         });
 }
 

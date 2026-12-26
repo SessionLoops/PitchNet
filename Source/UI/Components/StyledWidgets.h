@@ -1,6 +1,7 @@
 #pragma once
 
 #include "../../JuceHeader.h"
+#include "../Accessibility/AccessibleControlHelpers.h"
 #include "../../Utils/UI/Theme.h"
 #include "DarkLookAndFeel.h"
 #include "AppFont.h"
@@ -28,6 +29,13 @@ public:
         setColour(juce::Slider::textBoxTextColourId, APP_COLOR_TEXT_PRIMARY);
         setColour(juce::Slider::textBoxBackgroundColourId, APP_COLOR_SURFACE);
         setColour(juce::Slider::textBoxOutlineColourId, APP_COLOR_BORDER_SUBTLE);
+    }
+
+    bool keyPressed(const juce::KeyPress& key) override
+    {
+        if (AccessibilityUI::handleAccessibleSliderKeyPress(*this, key))
+            return true;
+        return juce::Slider::keyPressed(key);
     }
 };
 
@@ -151,6 +159,13 @@ public:
             return;
         mixed = false;
         updateText();
+    }
+
+    bool keyPressed(const juce::KeyPress& key) override
+    {
+        if (AccessibilityUI::handleAccessibleSliderKeyPress(*this, key))
+            return true;
+        return juce::Slider::keyPressed(key);
     }
 
 private:
@@ -344,6 +359,19 @@ public:
     {
         setLookAndFeel(nullptr);
     }
+
+    std::unique_ptr<juce::AccessibilityHandler> createAccessibilityHandler() override
+    {
+        return AccessibilityUI::createCleanToggleHandler(*this, juce::AccessibilityRole::toggleButton);
+    }
+
+protected:
+    void clicked() override
+    {
+        juce::ToggleButton::clicked();
+        if (auto* handler = getAccessibilityHandler())
+            handler->notifyAccessibilityEvent(juce::AccessibilityEvent::valueChanged);
+    }
 };
 
 /**
@@ -356,6 +384,19 @@ public:
         : juce::ToggleButton(buttonText)
     {
         setMouseCursor(juce::MouseCursor::PointingHandCursor);
+    }
+
+    std::unique_ptr<juce::AccessibilityHandler> createAccessibilityHandler() override
+    {
+        return AccessibilityUI::createCleanToggleHandler(*this, juce::AccessibilityRole::radioButton);
+    }
+
+protected:
+    void clicked() override
+    {
+        juce::ToggleButton::clicked();
+        if (auto* handler = getAccessibilityHandler())
+            handler->notifyAccessibilityEvent(juce::AccessibilityEvent::valueChanged);
     }
 
     void paintButton(juce::Graphics& g, bool highlighted, bool /*down*/) override

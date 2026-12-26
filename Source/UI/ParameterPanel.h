@@ -99,6 +99,7 @@ public:
     std::function<void()> onMidiReferenceEdited;
     void setMidiReference(juce::String filename, std::vector<MidiReference::Track> tracks);
     void refreshMidiReference();
+    void focusFirstControl();
 
 private:
     void setupTextButton(juce::TextButton& button);

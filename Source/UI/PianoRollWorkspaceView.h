@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Sliders.h"
+#include "Accessibility/AccessibleControlHelpers.h"
 
 #include "../JuceHeader.h"
 #include "../Models/Project.h"
@@ -62,13 +63,30 @@ private:
   bool overviewFollowsProject = true;
   bool pitchCenterSnapToScale = false;
 
+  struct AccessibleZoomSlider final : public juce::Slider
+  {
+    AccessibleZoomSlider()
+    {
+      setWantsKeyboardFocus(true);
+      setMouseClickGrabsKeyboardFocus(false);
+    }
+
+    bool keyPressed(const juce::KeyPress &key) override
+    {
+      if (AccessibilityUI::ScreenReaderAnnouncer::isScreenReaderActive() &&
+          AccessibilityUI::handleAccessibleSliderKeyPress(*this, key))
+        return true;
+      return juce::Slider::keyPressed(key);
+    }
+  };
+
   FloatingZoomSliderLookAndFeel floatingZoomSliderLookAndFeel;
   FloatingControlBackground zoomXBackground;
   FloatingControlBackground zoomYBackground;
   FloatingControlBackground blobHeightBackground;
-  juce::Slider zoomXSlider;
-  juce::Slider zoomYSlider;
-  juce::Slider blobHeightSlider;
+  AccessibleZoomSlider zoomXSlider;
+  AccessibleZoomSlider zoomYSlider;
+  AccessibleZoomSlider blobHeightSlider;
   juce::Rectangle<float> zoomXBg;
   juce::Rectangle<float> zoomYBg;
   juce::Rectangle<float> toggleBg;

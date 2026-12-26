@@ -38,10 +38,11 @@ class PitchNetAudioModification;
  * - Pitch Offset: global pitch shift in semitones (-24 to +24 st)
  * - Formant Shift: formant preservation shift (-12 to +12 st)
  */
-class PitchNetAudioProcessor : public juce::AudioProcessor, private juce::AsyncUpdater
+class PitchNetAudioProcessor : public juce::AudioProcessor,
+                               private juce::AsyncUpdater
 #if JucePlugin_Enable_ARA
     ,
-                                public juce::AudioProcessorARAExtension
+                               public juce::AudioProcessorARAExtension
 #endif
 {
 public:

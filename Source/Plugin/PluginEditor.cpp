@@ -289,12 +289,16 @@ PitchNetAudioProcessorEditor::PitchNetAudioProcessorEditor(
   // that when the host forwards a key event (see the IPlugView::onKeyDown patch
   // in juce_audio_plugin_client_VST3.cpp), MainComponent is the focused
   // component and its command-key mappings sit in the dispatch chain.
-  setWantsKeyboardFocus(true);
-  setMouseClickGrabsKeyboardFocus(true);
+  setTitle("PitchNet");
+  // The root editor and MainComponent should not be separate Tab stops;
+  // keyboard focus belongs on the piano roll and real interactive controls.
+  setWantsKeyboardFocus(false);
+  setMouseClickGrabsKeyboardFocus(false);
 
   addAndMakeVisible(*mainView->getComponent());
-  mainView->getComponent()->setWantsKeyboardFocus(true);
-  mainView->getComponent()->setMouseClickGrabsKeyboardFocus(true);
+  mainView->getComponent()->setTitle("PitchNet");
+  mainView->getComponent()->setWantsKeyboardFocus(false);
+  mainView->getComponent()->setMouseClickGrabsKeyboardFocus(false);
   audioProcessor.setMainComponent(mainView.get());
   addMouseListener(this, true);
 
@@ -1371,10 +1375,13 @@ void PitchNetAudioProcessorEditor::publishAraRegionPreviews(
         MainViewTrackEntry track;
         track.colour = araTrackColour(*sequence, track.hasHostColour);
         const auto outline = resolveTrackColour(track, useDawColour);
+        juce::String pinnedName;
+        if (const char *seqName = sequence->getName())
+          pinnedName = juce::String::fromUTF8(seqName).trim();
         for (auto *region :
              sequence->getPlaybackRegions<juce::ARAPlaybackRegion>())
           if (region != nullptr && region->getAudioModification() != nullptr)
-            addPreview(region, pitchnetRegionSelector(*region), {}, false, true,
+            addPreview(region, pitchnetRegionSelector(*region), pinnedName, false, true,
                        outline);
       }
   }
@@ -1749,6 +1756,9 @@ void PitchNetAudioProcessorEditor::requestMainViewKeyboardFocus() {
 
   if (auto *peer = getPeer())
     peer->grabFocus();
+
+  if (mainView->focusInitialAccessibilityTarget())
+    return;
 
   grabKeyboardFocus();
   component->grabKeyboardFocus();

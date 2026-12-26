@@ -15,6 +15,8 @@ PitchDrawingConfirmationPanel::PitchDrawingConfirmationPanel()
         BinaryData::cancel_png, static_cast<size_t>(BinaryData::cancel_pngSize)));
     okButton.setImage(juce::ImageFileFormat::loadFrom(
         BinaryData::ok_png, static_cast<size_t>(BinaryData::ok_pngSize)));
+    cancelButton.setTitle(TR("dialog.cancel"));
+    okButton.setTitle(TR("dialog.ok"));
     cancelButton.onClick = [this] { if (onCancel) onCancel(); };
     okButton.onClick = [this] { if (onApply) onApply(); };
 
@@ -28,6 +30,8 @@ PitchDrawingConfirmationPanel::~PitchDrawingConfirmationPanel() = default;
 void PitchDrawingConfirmationPanel::refreshLocalisedText()
 {
     prompt.setText(TR("pitch_drawing.apply_prompt"), juce::dontSendNotification);
+    cancelButton.setTitle(TR("dialog.cancel"));
+    okButton.setTitle(TR("dialog.ok"));
 }
 
 void PitchDrawingConfirmationPanel::paint(juce::Graphics& g)

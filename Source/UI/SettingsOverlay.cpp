@@ -10,11 +10,15 @@ SettingsOverlay::SettingsOverlay(SettingsManager *settingsManager,
                                  juce::AudioDeviceManager *audioDeviceManager) {
   setOpaque(false);
   setInterceptsMouseClicks(true, true);
-  setWantsKeyboardFocus(true);
+  setTitle(TR("settings.title"));
+  setFocusContainerType(juce::Component::FocusContainerType::focusContainer);
+  setWantsKeyboardFocus(false);
 
   settingsComponent =
       std::make_unique<SettingsComponent>(settingsManager, audioDeviceManager);
   addAndMakeVisible(settingsComponent.get());
+
+  closeButton.setTitle(TR("dialog.close"));
 
   closeButton.setColour(juce::TextButton::buttonColourId,
                         APP_COLOR_SURFACE);
@@ -70,7 +74,31 @@ bool SettingsOverlay::keyPressed(const juce::KeyPress &key) {
     closeIfPossible();
     return true;
   }
-  return false;
+  if (key.getKeyCode() == juce::KeyPress::tabKey)
+    return false;
+  const auto mods = key.getModifiers();
+  if (mods.isAltDown() && !mods.isCtrlDown() && !mods.isCommandDown() && !mods.isShiftDown() &&
+      (key.getKeyCode() == juce::KeyPress::F4Key ||
+       key.getKeyCode() == juce::KeyPress::tabKey))
+    return false;
+  // Modal overlay consumes stray keys so they do not leak into the DAW.
+  return true;
+}
+
+bool SettingsOverlay::keyStateChanged(bool /*isKeyDown*/) {
+  return true;
+}
+
+void SettingsOverlay::focusFirstControl() {
+  if (settingsComponent != nullptr) {
+    if (auto traverser = settingsComponent->createFocusTraverser()) {
+      if (auto *first = traverser->getDefaultComponent(settingsComponent.get())) {
+        first->grabKeyboardFocus();
+        return;
+      }
+    }
+  }
+  grabKeyboardFocus();
 }
 
 void SettingsOverlay::closeIfPossible() {

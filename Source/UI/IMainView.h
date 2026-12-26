@@ -209,4 +209,10 @@ public:
    * formant shift are changed via host automation.
    */
   virtual void triggerResynthesis() = 0;
+
+  /**
+   * Places initial focus on the primary workspace control (piano roll) when a
+   * screen reader is active. Returns true if focus was moved.
+   */
+  virtual bool focusInitialAccessibilityTarget() { return false; }
 };
