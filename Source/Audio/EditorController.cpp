@@ -1028,8 +1028,11 @@ void EditorController::resynthesizeIncrementalAsync(
             LOG("Vocoder render failed on every device; switching synthesis "
                 "engine to PSOLA");
             juce::MessageManager::callAsync(
-                [this, projectPtr, pending, onComplete, isPluginMode]()
+                [this, lifetime = std::weak_ptr<bool>(lifetime), projectPtr,
+                 pending, onComplete, isPluginMode]()
                 {
+                  if (lifetime.expired())
+                    return;
                   setSynthesisEngineType(SynthesisEngineType::Psola);
                   if (onSynthesisEngineFallback)
                     onSynthesisEngineFallback(SynthesisEngineType::Psola);
@@ -1041,10 +1044,14 @@ void EditorController::resynthesizeIncrementalAsync(
 
           if (pending->exchange(false))
           {
-            juce::MessageManager::callAsync([this, projectPtr, pending, onComplete,
-                                             audioEnginePtr, isPluginMode]()
-                                            { resynthesizeIncrementalAsync(*projectPtr, nullptr, onComplete,
-                                                                           *pending, isPluginMode); });
+            juce::MessageManager::callAsync(
+              [this, lifetime = std::weak_ptr<bool>(lifetime), projectPtr,
+               pending, onComplete, isPluginMode]()
+              {
+                if (!lifetime.expired())
+                  resynthesizeIncrementalAsync(*projectPtr, nullptr, onComplete,
+                                               *pending, isPluginMode);
+              });
           }
           else if (onComplete)
           {
@@ -1071,10 +1078,14 @@ void EditorController::resynthesizeIncrementalAsync(
 
         if (pending->exchange(false))
         {
-          juce::MessageManager::callAsync([this, projectPtr, pending, onComplete,
-                                           audioEnginePtr, isPluginMode]()
-                                          { resynthesizeIncrementalAsync(*projectPtr, nullptr, onComplete,
-                                                                         *pending, isPluginMode); });
+          juce::MessageManager::callAsync(
+              [this, lifetime = std::weak_ptr<bool>(lifetime), projectPtr,
+               pending, onComplete, isPluginMode]()
+              {
+                if (!lifetime.expired())
+                  resynthesizeIncrementalAsync(*projectPtr, nullptr, onComplete,
+                                               *pending, isPluginMode);
+              });
         }
       });
 }

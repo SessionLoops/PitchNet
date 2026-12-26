@@ -715,7 +715,10 @@ widenCommitToEditedClusters(const Project &project,
 
 IncrementalSynthesizer::IncrementalSynthesizer() = default;
 
-IncrementalSynthesizer::~IncrementalSynthesizer() { cancel(); }
+IncrementalSynthesizer::~IncrementalSynthesizer() {
+  state->alive = false;
+  cancel();
+}
 
 void IncrementalSynthesizer::cancel() {
   if (cancelFlag)
@@ -1587,8 +1590,8 @@ void IncrementalSynthesizer::synthesizeRegion(ProgressCallback onProgress,
   if (cancelFlag)
     cancelFlag->store(true);
   cancelFlag = std::make_shared<std::atomic<bool>>(false);
-  uint64_t currentJobId = ++jobId;
-  isBusy = true;
+  uint64_t currentJobId = ++state->jobId;
+  state->isBusy = true;
 
   int capturedStartFrame = startFrame;
   int capturedEndFrame = endFrame;
@@ -1604,11 +1607,20 @@ void IncrementalSynthesizer::synthesizeRegion(ProgressCallback onProgress,
   };
 
 
+  // Reports from the worker thread. The window may be gone by the time the
+  // message arrives, and onComplete with it.
+  const auto reportFailure = [state = state, onComplete]() {
+    juce::MessageManager::callAsync([state, onComplete]() {
+      if (state->alive)
+        onComplete(false);
+    });
+  };
+
   // Everything past the render is engine-agnostic: both paths hand back the
   // same span of samples and share this callback verbatim.
   auto onRendered =
-      [this, capturedCancelFlag, capturedProject, capturedStartFrame,
-       capturedEndFrame, hopSize, currentJobId, onComplete, elapsedText,
+      [state = state, capturedCancelFlag, capturedProject, capturedStartFrame,
+       capturedEndFrame, hopSize, currentJobId, onComplete, reportFailure, elapsedText,
        formantShifts, formantF0, formantSampleRate, hasGlobalFormant,
        hasDirtyNoteAnchors, f0DirtyStart, f0DirtyEnd, usePsola,
        capturedNoteCount, commitFrameRanges = std::move(commitFrameRanges),
@@ -1616,12 +1628,12 @@ void IncrementalSynthesizer::synthesizeRegion(ProgressCallback onProgress,
        originalSegment = std::move(originalSegment),
        audioMovePatches = std::move(audioMovePatches)](
           std::vector<float> synthesizedAudio) {
-        if (currentJobId != jobId.load())
+        if (!state->alive || currentJobId != state->jobId.load())
           return;
         if (capturedCancelFlag->load()) {
           LOG("synthesizeRegion: cancelled after " + elapsedText() +
               " (superseded by a newer edit)");
-          isBusy = false;
+          state->isBusy = false;
           if (onComplete)
             onComplete(false);
           return;
@@ -1629,26 +1641,25 @@ void IncrementalSynthesizer::synthesizeRegion(ProgressCallback onProgress,
         if (synthesizedAudio.empty()) {
           LOG("synthesizeRegion: render returned no audio after " +
               elapsedText());
-          isBusy = false;
+          state->isBusy = false;
           if (onComplete)
             onComplete(false);
           return;
         }
 
-        std::thread([this, capturedCancelFlag, capturedProject,
+        std::thread([state = state, capturedCancelFlag, capturedProject,
                      capturedStartFrame, capturedEndFrame, hopSize,
-                     currentJobId, onComplete, elapsedText, hasDirtyNoteAnchors,
+                     currentJobId, onComplete, reportFailure, elapsedText, hasDirtyNoteAnchors,
                      f0DirtyStart, f0DirtyEnd, capturedNoteCount,
                      commitFrameRanges, blendMask, originalSegment,
                      audioMovePatches, formantShifts, formantF0, formantSampleRate, hasGlobalFormant,
                      usePsola, synthesizedAudio = std::move(synthesizedAudio)]() mutable {
-          if (currentJobId != jobId.load())
+          if (currentJobId != state->jobId.load())
             return;
           if (capturedCancelFlag->load()) {
-            isBusy = false;
+            state->isBusy = false;
             if (onComplete)
-              juce::MessageManager::callAsync(
-                  [onComplete]() { onComplete(false); });
+              reportFailure();
             return;
           }
 
@@ -1662,10 +1673,9 @@ void IncrementalSynthesizer::synthesizeRegion(ProgressCallback onProgress,
               (capturedEndFrame - capturedStartFrame) * hopSize;
 
           if (expectedSamples <= 0) {
-            isBusy = false;
+            state->isBusy = false;
             if (onComplete)
-              juce::MessageManager::callAsync(
-                  [onComplete]() { onComplete(false); });
+              reportFailure();
             return;
           }
 
@@ -1712,17 +1722,17 @@ void IncrementalSynthesizer::synthesizeRegion(ProgressCallback onProgress,
 
           if (!formant::process(synthesizedAudio, formantShifts, formantF0,
                                 hopSize, formantSampleRate, capturedCancelFlag.get())) {
-            if (currentJobId == jobId.load()) {
-              isBusy = false;
+            if (currentJobId == state->jobId.load()) {
+              state->isBusy = false;
               if (onComplete)
-                juce::MessageManager::callAsync([onComplete]() { onComplete(false); });
+                reportFailure();
             }
             return;
           }
 
           juce::MessageManager::callAsync(
-              [this, capturedCancelFlag, capturedProject, capturedStartFrame,
-               capturedEndFrame, hopSize, currentJobId, onComplete, elapsedText,
+              [state = state, capturedCancelFlag, capturedProject, capturedStartFrame,
+               capturedEndFrame, hopSize, currentJobId, onComplete, reportFailure, elapsedText,
                hasDirtyNoteAnchors, f0DirtyStart, f0DirtyEnd, capturedNoteCount,
                expectedSamples, hasGlobalFormant, usePsola,
                commitFrameRanges = std::move(commitFrameRanges),
@@ -1730,11 +1740,12 @@ void IncrementalSynthesizer::synthesizeRegion(ProgressCallback onProgress,
                originalSegment = std::move(originalSegment),
                audioMovePatches = std::move(audioMovePatches),
                synthesizedAudio = std::move(synthesizedAudio)]() mutable {
-            // A newer edit may have started while the formant pass ran.
-            if (currentJobId != jobId.load())
+            // The window may have closed, or a newer edit started, while the
+            // formant pass ran.
+            if (!state->alive || currentJobId != state->jobId.load())
               return;
             if (capturedCancelFlag->load()) {
-              isBusy = false;
+              state->isBusy = false;
               if (onComplete)
                 onComplete(false);
               return;
@@ -1744,7 +1755,7 @@ void IncrementalSynthesizer::synthesizeRegion(ProgressCallback onProgress,
             if (capturedProject->getNotes().size() != capturedNoteCount) {
               LOG("synthesizeRegion: discarded after " + elapsedText() +
                   " (note count changed during render)");
-              isBusy = false;
+              state->isBusy = false;
               if (onComplete)
                 onComplete(false);
               return;
@@ -1755,10 +1766,9 @@ void IncrementalSynthesizer::synthesizeRegion(ProgressCallback onProgress,
             int samplesToWrite =
                 std::min(expectedSamples, totalSamples - startSample);
             if (samplesToWrite <= 0) {
-              isBusy = false;
+              state->isBusy = false;
               if (onComplete)
-                juce::MessageManager::callAsync(
-                    [onComplete]() { onComplete(false); });
+                reportFailure();
               return;
             }
 
@@ -2448,7 +2458,7 @@ void IncrementalSynthesizer::synthesizeRegion(ProgressCallback onProgress,
             }
 
             LOG("synthesizeRegion: committed after " + elapsedText());
-            isBusy = false;
+            state->isBusy = false;
             capturedProject->clearAllDirty();
             if (onComplete)
               onComplete(true);

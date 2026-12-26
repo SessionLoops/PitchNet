@@ -280,6 +280,8 @@ private:
   std::atomic<std::uint64_t> reloadGeneration{0};
   std::unique_ptr<Vocoder> vocoder;
   std::unique_ptr<IncrementalSynthesizer> incrementalSynth;
+  // Lets a queued message find out that this controller is gone.
+  std::shared_ptr<bool> lifetime = std::make_shared<bool>(true);
   std::unique_ptr<PlaybackController> playbackController;
 
   juce::File fcpeModelPath;

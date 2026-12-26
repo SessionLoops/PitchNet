@@ -8,6 +8,8 @@
 #include "../Source/UI/Dialogs/QuantizePitchDialog.h"
 #include "../Source/UI/MainComponent.h"
 #include "../Source/UI/PianoRollWorkspaceView.h"
+#include "../Source/Undo/DragActions.h"
+#include "../Source/Utils/PitchCurveProcessor.h"
 #include "../Source/Utils/Localization.h"
 #include "../Source/Utils/UI/TimecodeFont.h"
 #include "TestAssert.h"
@@ -428,6 +430,37 @@ int main()
     window.reset();
     CHECK(cut.get().isError);
     CHECK(AppConnection::findSessions().empty());
+
+    // Closed while an edit is rendering, at different stages of the render.
+    // Messages still run afterwards, as in a DAW that closes the plug-in.
+    for (const int delay : {1, 40, 80, 160, 320})
+    {
+        auto closing = std::make_unique<MainComponent>(true);
+        closing->setSize(1300, 760);
+        closing->openFileFromPath(projectFile);
+        waitFor([&] { return closing->getProject()->getProjectFilePath() == projectFile
+                             && !closing->getProject()->getNotes().empty(); }, 60);
+        auto* view = findChild<PianoRollWorkspaceView>(*closing);
+        CHECK(closing->perform(juce::ApplicationCommandTarget::InvocationInfo(CommandIDs::selectAll)));
+        auto& project = *closing->getProject();
+        std::vector<Note*> all;
+        std::vector<float> from, to;
+        for (auto& note : project.getNotes())
+        {
+            all.push_back(&note);
+            from.push_back(note.getMidiNote());
+            to.push_back(note.getMidiNote() + 3.0f);
+        }
+        view->getPianoRoll().applyAction(std::make_unique<MultiNoteMidiNudgeAction>(
+            project, all, from, to, [&project](const std::vector<Note*>&) {
+                PitchCurveProcessor::rebuildBaseFromNotes(project);
+                project.markNoteEditDirtyRange(0, project.getAudioData().getNumFrames());
+            }));
+        juce::MessageManager::getInstance()->runDispatchLoopUntil(delay);
+        closing.reset();
+        juce::MessageManager::getInstance()->runDispatchLoopUntil(700);
+    }
+    std::cout << "  Closes during a render\n" << std::flush;
 
     // What the panel copies: a request for the apps that can set themselves
     // up, plain settings for the others.
