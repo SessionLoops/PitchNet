@@ -4729,14 +4729,14 @@ void PianoRollComponent::resetNoteEdits(Note &note, NoteRestoreMode mode)
       balances.push_back(target->getSibilantBalance());
     }
     if (volumes == zeros && balances == zeros) return;
-    applyRestoreAction(gainedit::noteGains(
+    applyAction(gainedit::noteGains(
         *project, targets, volumes, zeros, balances, zeros,
         pitchToolController->onAmplitudeEdited, "Restore Amplitude"));
     return;
   }
 
   const bool all = mode == NoteRestoreMode::All;
-  applyRestoreAction(std::make_unique<ResetNoteEditsAction>(
+  applyAction(std::make_unique<ResetNoteEditsAction>(
       *project, targets, all || mode == NoteRestoreMode::Pitch,
       all || mode == NoteRestoreMode::Formant, all,
       all ? "Restore All Edits" : mode == NoteRestoreMode::Formant
@@ -4744,7 +4744,7 @@ void PianoRollComponent::resetNoteEdits(Note &note, NoteRestoreMode mode)
       all ? createResetTimingAction(note) : nullptr));
 }
 
-void PianoRollComponent::applyRestoreAction(std::unique_ptr<UndoableAction> action)
+void PianoRollComponent::applyAction(std::unique_ptr<UndoableAction> action)
 {
   if (!action)
     return;
@@ -4911,7 +4911,7 @@ std::unique_ptr<UndoableAction> PianoRollComponent::createResetTimingAction(Note
 
 void PianoRollComponent::resetNoteTiming(Note &note)
 {
-  applyRestoreAction(createResetTimingAction(note));
+  applyAction(createResetTimingAction(note));
 }
 
 void PianoRollComponent::triggerPreviewForNote(Note &note)

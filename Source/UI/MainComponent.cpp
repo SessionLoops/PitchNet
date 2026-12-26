@@ -816,6 +816,12 @@ MainComponent::MainComponent(bool enableAudioDevice)
   dragAuditionEnabled = settingsManager->getLiveAuditionEnabled();
   toolbar.setAuditionEnabled(dragAuditionEnabled);
   toolbar.setFollowPlayback(settingsManager->getFollowPlayback());
+  if (!isPluginMode())
+  {
+    pianoRollView.enableAiAccess([this](bool allow) { setAiAccessAllowed(allow); });
+    if (settingsManager->getAiAccessAllowed())
+      pianoRollView.setAiAccessAllowed(openAiConnection());
+  }
   pianoRollView.onAutoZoomRequested = [this]()
   {
     if (auto *project = getProject())
@@ -1739,6 +1745,8 @@ bool MainComponent::isInferenceBusy() const
 
 MainComponent::~MainComponent()
 {
+  aiConnection.reset(); // no more commands from here on
+
   // A note-assignment rebuild in flight stops at once (the pool waits for it).
   if (assignmentRebuildCancel)
     assignmentRebuildCancel->store(true);
@@ -3724,6 +3732,7 @@ void MainComponent::resynthesizeIncremental()
 
         safeThis->setToolGroupEnabled(true);
         safeThis->toolbar.hideProgress();
+        safeThis->lastRenderSucceeded = success;
 
         if (!success)
         {

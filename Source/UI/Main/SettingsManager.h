@@ -109,6 +109,9 @@ public:
   void setLiveAuditionPolyphonicEnabled(bool enabled) { liveAuditionPolyphonicEnabled = enabled; }
   bool getFollowPlayback() const { return followPlayback; }
   void setFollowPlayback(bool follow) { followPlayback = follow; }
+  // Whether AI apps may connect (Mcp/AppConnection); off until the user asks.
+  bool getAiAccessAllowed() const { return aiAccessAllowed; }
+  void setAiAccessAllowed(bool allowed) { aiAccessAllowed = allowed; }
 
   const std::optional<ExportHelper::ExportSettings> &getExportSettings() const
   {
@@ -197,6 +200,7 @@ private:
   bool liveAuditionEnabled = false;
   bool liveAuditionPolyphonicEnabled = true;
   bool followPlayback = true;
+  bool aiAccessAllowed = false;
 
   JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(SettingsManager)
 };

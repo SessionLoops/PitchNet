@@ -4,6 +4,8 @@
 #include <optional>
 
 #include "../Audio/EditorController.h"
+#include "../Commands/CommandRunner.h"
+#include "../Mcp/AppConnection.h"
 #include "../Audio/ResampledLoopAudition.h"
 #include "IMainView.h"
 #include "../Audio/IO/AudioFileManager.h"
@@ -87,7 +89,8 @@ class MainComponent : public juce::Component,
                       public juce::Timer,
                       public juce::FileDragAndDropTarget,
                       public juce::ApplicationCommandTarget,
-                      public IMainView {
+                      public IMainView,
+                      private CommandHost {
 public:
   explicit MainComponent(bool enableAudioDevice = true);
   ~MainComponent() override;
@@ -483,6 +486,22 @@ private:
 
   void undo();
   void redo();
+
+  // CommandHost: the commands AI apps call work on this editor
+  // (Main/MainComponent_Commands.cpp).
+  Project *getCommandProject() override { return getProject(); }
+  PitchUndoManager *getCommandHistory() override { return undoManager; }
+  juce::String getCommandBusyReason() override;
+  bool didLastRenderSucceed() const override { return lastRenderSucceeded; }
+  void applyCommandAction(std::unique_ptr<UndoableAction> action) override;
+  void undoFromCommand() override { undo(); }
+  void redoFromCommand() override { redo(); }
+  bool lastRenderSucceeded = true;
+  CommandRunner commandRunner{*this};
+  std::unique_ptr<AppConnection::Server> aiConnection;
+  void setAiAccessAllowed(bool allowed); // and remembers it
+  bool openAiConnection();
+  void showAiEdit(const juce::String &command, const juce::var &result);
   // Shared by undo, redo and the note Restore menu, so all three process a
   // history change identically.
   void afterHistoryChange(bool requiresResynthesis);

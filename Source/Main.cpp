@@ -2,6 +2,7 @@
 // MainComponent)
 
 #include "JuceHeader.h"
+#include "Mcp/McpBridge.h"
 #include "UI/MainComponent.h"
 #include "UI/StyledComponents.h"
 #include "Utils/AppLogger.h"
@@ -66,6 +67,8 @@ juce::File findFileArgument(juce::String &unreadablePath) {
   return {};
 }
 } // namespace
+
+constexpr auto kVersion = "1.0.5";
 
 class SplashComponent : public juce::Component, private juce::Timer {
 public:
@@ -147,7 +150,7 @@ public:
 
   const juce::String getApplicationName() override { return "PitchNet"; }
 
-  const juce::String getApplicationVersion() override { return "1.0.5"; }
+  const juce::String getApplicationVersion() override { return kVersion; }
 
   bool moreThanOneInstanceAllowed() override { return true; }
 
@@ -316,4 +319,22 @@ private:
 #endif
 };
 
-START_JUCE_APPLICATION(PitchNetApplication)
+JUCE_CREATE_APPLICATION_DEFINE(PitchNetApplication)
+
+// START_JUCE_APPLICATION, except that "PitchNet --mcp", which AI apps start,
+// becomes the bridge to the open window instead of opening another.
+#if JUCE_WINDOWS && !defined(_CONSOLE)
+JUCE_MAIN_FUNCTION {
+  const bool bridge = juce::StringArray::fromTokens(
+                          juce::String(juce::CharPointer_UTF16(::GetCommandLineW())), true)
+                          .contains(McpBridge::kArgument);
+#else
+JUCE_MAIN_FUNCTION {
+  const bool bridge = argc > 1 && juce::String(argv[1]) == McpBridge::kArgument;
+#endif
+  if (bridge)
+    return McpBridge::run(kVersion);
+
+  juce::JUCEApplicationBase::createInstance = &juce_CreateApplication;
+  return juce::JUCEApplicationBase::main(JUCE_MAIN_FUNCTION_ARGS);
+}

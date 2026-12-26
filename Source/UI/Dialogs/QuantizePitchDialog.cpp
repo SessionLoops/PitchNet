@@ -177,6 +177,8 @@ private:
 juce::Component::SafePointer<Content> activePopup;
 } // namespace
 
+bool isPopupOpen() { return activePopup != nullptr; }
+
 void dismissPopup()
 {
   if (auto *content = activePopup.getComponent())

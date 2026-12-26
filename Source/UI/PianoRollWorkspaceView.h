@@ -5,6 +5,7 @@
 #include "../JuceHeader.h"
 #include "../Models/Project.h"
 #include "../Utils/Localization.h"
+#include "AiAccess.h"
 #include "Buttons.h"
 #include "PianoRollComponent.h"
 #include "PianoRoll/OverviewPanel.h"
@@ -40,6 +41,11 @@ public:
   PianoRollComponent &getPianoRoll() { return pianoRoll; }
   std::function<void()> onAutoZoomRequested;
 
+  // AI access, at the bottom left; hidden until enabled (standalone only).
+  void enableAiAccess(std::function<void(bool allow)> onAllowChanged);
+  void setAiAccessAllowed(bool allowed);
+  void showAiMessage(const juce::String &text) { aiButton.showMessage(text); }
+
 private:
   class FloatingControlBackground final : public juce::Component
   {
@@ -47,6 +53,7 @@ private:
     void paint(juce::Graphics &g) override;
   };
 
+  void layoutAiAccess();
   void updateOverviewVisibility();
   void updateOverviewAnimation();
   PianoRollComponent &pianoRoll;
@@ -57,6 +64,8 @@ private:
 
   Button autoZoomButton;
   ToggleButton overviewToggleButton;
+  AiAccessButton aiButton;
+  AiAccessPanel aiPanel;
   bool trackViewModeAvailable = false;
   bool overviewVisible = false;
   bool overviewFollowsProject = true;

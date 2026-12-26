@@ -134,3 +134,13 @@ add_executable(ProjectFileUiTests ProjectFileUiTests.cpp)
 target_link_libraries(ProjectFileUiTests PRIVATE pitchnet_ui)
 target_compile_features(ProjectFileUiTests PRIVATE cxx_std_17)
 add_test(NAME ProjectFileUiTests COMMAND ProjectFileUiTests)
+
+add_executable(McpServerTests McpServerTests.cpp)
+target_link_libraries(McpServerTests PRIVATE pitchnet_core)
+target_compile_features(McpServerTests PRIVATE cxx_std_17)
+add_test(NAME McpServerTests COMMAND McpServerTests)
+
+add_executable(AiCommandsUiTests AiCommandsUiTests.cpp)
+target_link_libraries(AiCommandsUiTests PRIVATE pitchnet_ui)
+target_compile_features(AiCommandsUiTests PRIVATE cxx_std_17)
+add_test(NAME AiCommandsUiTests COMMAND AiCommandsUiTests)

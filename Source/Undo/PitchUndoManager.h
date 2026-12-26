@@ -18,6 +18,7 @@ public:
     {
         if (decorateAction) action = decorateAction(std::move(action));
         if (!action) return;
+        ++revision;
         // Clear redo stack when new action is added
         redoStack.clear();
         redoStack.shrink_to_fit();
@@ -34,6 +35,10 @@ public:
             onHistoryChanged();
     }
     
+    // Goes up with every edit, undo, redo and newly opened project, so work
+    // planned from an earlier look at the notes can tell it is out of date.
+    juce::int64 getRevision() const { return revision; }
+
     bool canUndo() const { return !undoStack.empty(); }
     bool canRedo() const { return !redoStack.empty(); }
     
@@ -45,6 +50,7 @@ public:
         undoStack.pop_back();
         
         const bool requiresResynthesis = action->requiresAudioResynthesis();
+        ++revision;
         action->undo();
         redoStack.push_back(std::move(action));
         
@@ -62,6 +68,7 @@ public:
         redoStack.pop_back();
         
         const bool requiresResynthesis = action->requiresAudioResynthesis();
+        ++revision;
         action->redo();
         undoStack.push_back(std::move(action));
         
@@ -73,6 +80,7 @@ public:
     
     void clear()
     {
+        ++revision;
         undoStack.clear();
         undoStack.shrink_to_fit();
         redoStack.clear();
@@ -98,6 +106,7 @@ public:
             stack.erase(std::remove_if(stack.begin(), stack.end(), [&key](const auto& action)
                 { return action->belongsToContext(key); }), stack.end());
         };
+        ++revision;
         remove(undoStack);
         remove(redoStack);
         if (onHistoryChanged) onHistoryChanged();
@@ -109,4 +118,5 @@ private:
     std::vector<std::unique_ptr<UndoableAction>> undoStack;
     std::vector<std::unique_ptr<UndoableAction>> redoStack;
     size_t maxHistory;
+    juce::int64 revision = 0;
 };

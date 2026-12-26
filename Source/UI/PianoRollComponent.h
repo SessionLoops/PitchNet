@@ -472,9 +472,6 @@ private:
   void resetNoteEdits(Note &note, NoteRestoreMode mode = NoteRestoreMode::Pitch);
   std::unique_ptr<UndoableAction> createResetTimingAction(Note &note);
   void resetNoteTiming(Note &note);
-  // Runs a Restore action, records it, and reports it via
-  // onHistoryActionApplied so it is processed like undo/redo.
-  void applyRestoreAction(std::unique_ptr<UndoableAction> action);
   void showResetMenu(Note &note);
   void setHoveredNote(Note *note);
   void updateScrollBars();
@@ -605,6 +602,10 @@ public:
   // After notes were added or removed (split, merge and their undo): finds
   // the hovered note again and drops the Separation Tool's guide.
   void noteListChanged();
+  // Makes an edit from outside the mouse tools (the Restore menu, commands):
+  // runs the action, records it, and reports it via onHistoryActionApplied so
+  // it is processed like undo/redo.
+  void applyAction(std::unique_ptr<UndoableAction> action);
   void refreshTimelineExtent()
   {
     updateScrollBars();

@@ -384,6 +384,8 @@ endif()
 # Add source files using GLOB_RECURSE
 file(GLOB_RECURSE PITCHNET_CORE_SOURCES CONFIGURE_DEPENDS
     "Source/Audio/*.cpp" "Source/Audio/*.h"
+    "Source/Commands/*.cpp" "Source/Commands/*.h"
+    "Source/Mcp/*.cpp" "Source/Mcp/*.h"
     "Source/Models/*.cpp" "Source/Models/*.h"
     "Source/Undo/*.cpp" "Source/Undo/*.h"
     "Source/Utils/*.cpp" "Source/Utils/*.h" "Source/Utils/*.mm"

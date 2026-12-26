@@ -25,5 +25,6 @@ void showPopup(juce::Component *parent,
 
 // Cancels the active preview, if any, and removes its popup.
 void dismissPopup();
+bool isPopupOpen();
 
 } // namespace QuantizePitchDialog
