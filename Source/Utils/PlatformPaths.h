@@ -17,7 +17,9 @@
  *
  * Linux:
  *   - Models: ~/.local/share/<company>/<app>/models/ (per-user install)
- *             or /opt/<company>/<app>/models/ (system-wide install)
+ *             or /opt/<company>/<app>/models/ (system-wide install;
+ *             PITCHNET_SYSTEM_RESOURCES_DIR/models/ instead when the build
+ *             sets it)
  *   - Logs: ~/.config/PitchNet/logs/
  *   - Config: ~/.config/PitchNet/
  */
@@ -54,12 +56,16 @@ namespace PlatformPaths
         if (perUserResources.getChildFile("models").isDirectory())
             return perUserResources;
 #endif
+#ifdef PITCHNET_SYSTEM_RESOURCES_DIR
+        return juce::File(juce::String::fromUTF8(PITCHNET_SYSTEM_RESOURCES_DIR));
+#else
         return juce::File::getSpecialLocation(juce::File::commonApplicationDataDirectory)
 #if JUCE_MAC
             .getChildFile("Application Support")
 #endif
             .getChildFile("Session Loops")
             .getChildFile("PitchNet");
+#endif
 #endif
     }
 

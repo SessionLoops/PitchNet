@@ -899,6 +899,19 @@ target_compile_definitions(pitchnet_core PUBLIC
     JUCE_MODAL_LOOPS_PERMITTED=1
     PITCHNET_PROJECT_RESOURCES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/Resources")
 
+# For Linux distribution packages, which keep the runtime resources (models,
+# lang, fonts) in a directory such as /usr/share/pitchnet. When unset, a
+# release build looks in /opt/Session Loops/PitchNet. A per-user install takes
+# precedence either way.
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    set(PITCHNET_SYSTEM_RESOURCES_DIR "" CACHE PATH
+        "Directory a release build loads its runtime resources from")
+    if(PITCHNET_SYSTEM_RESOURCES_DIR)
+        target_compile_definitions(pitchnet_core PUBLIC
+            PITCHNET_SYSTEM_RESOURCES_DIR="${PITCHNET_SYSTEM_RESOURCES_DIR}")
+    endif()
+endif()
+
 target_compile_definitions(pitchnet_ui PRIVATE
     PITCHNET_VERSION_STRING="${PROJECT_VERSION}")
 
@@ -1099,6 +1112,8 @@ message(STATUS "All required models found")
 message(STATUS "Debug runtime resources will be loaded from ${CMAKE_CURRENT_SOURCE_DIR}/Resources")
 if(WIN32)
     message(STATUS "Release runtime resources will first be loaded from the platform common application data directory")
+elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND PITCHNET_SYSTEM_RESOURCES_DIR)
+    message(STATUS "Release runtime resources will be loaded from ${PITCHNET_SYSTEM_RESOURCES_DIR}")
 else()
     message(STATUS "Release runtime resources will be loaded from the platform resource directory")
 endif()

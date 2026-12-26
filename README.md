@@ -123,6 +123,7 @@ cmake --build build --config Release
 - `-DUSE_ASIO=ON` ASIO support (Windows)
 - `-DUSE_BUNDLED_DIRECTML_RUNTIME=ON` Bundle the DirectML runtime (Windows)
 - `-DPITCHNET_BUILD_TESTS=ON` Build the unit tests in `tests/` and register them with CTest
+- `-DPITCHNET_SYSTEM_RESOURCES_DIR=<dir>` System-wide directory for models, translations and fonts instead of `/opt/Session Loops/PitchNet` (Linux release builds; for distribution packages, e.g. `/usr/share/pitchnet`)
 
 Notes:
 - CUDA and DirectML cannot be enabled at the same time. CUDA is not supported on Windows.
