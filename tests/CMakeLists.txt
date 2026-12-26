@@ -38,6 +38,7 @@ set(PITCHNET_TEST_SOURCES
     PitchDriftTests.cpp
     PluginStateArchiveTests.cpp
     ProjectModificationRangeTests.cpp
+    ProjectSerializerProgressTests.cpp
     TimelineCoordinateTests.cpp
     VisualWaveformEnvelopeTests.cpp
     VocoderChunkingTests.cpp)

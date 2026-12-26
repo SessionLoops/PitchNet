@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <filesystem>
 #include <limits>
 
 namespace
@@ -216,32 +217,201 @@ bool readMel(juce::InputStream& in, std::vector<std::vector<float>>& mel)
             return false;
     return true;
 }
-} // namespace
 
-bool ProjectSerializer::saveToFile(const Project& project, const juce::File& file) {
-    // A .pitchnet document is self-contained: retain its rendered waveform and
-    // analysis caches so it can reopen without the original source audio.
-    auto json = toJson(project, true, true);
-    auto jsonString = juce::JSON::toString(json, true); // Pretty print
-
-    return file.replaceWithText(jsonString);
+void reportProgress(const ProjectSerializer::ProgressCallback& onProgress,
+                    double progress)
+{
+    if (onProgress)
+        onProgress(juce::jlimit(0.0, 1.0, progress));
 }
 
-bool ProjectSerializer::loadFromFile(Project& project, const juce::File& file) {
-    auto jsonString = file.loadFileAsString();
-    if (jsonString.isEmpty())
+ProjectSerializer::ProgressCallback makeSubProgress(
+    const ProjectSerializer::ProgressCallback& parent,
+    double start,
+    double end)
+{
+    if (!parent)
+        return {};
+    return [parent, start, end](double fraction)
+    {
+        parent(start + (end - start) * juce::jlimit(0.0, 1.0, fraction));
+    };
+}
+
+std::filesystem::path toFsPath(const juce::File& file)
+{
+#if JUCE_WINDOWS
+    return std::filesystem::path(file.getFullPathName().toWideCharPointer());
+#else
+    return std::filesystem::path(file.getFullPathName().toStdString());
+#endif
+}
+
+juce::File resolveSaveTarget(const juce::File& file)
+{
+    juce::File target = file;
+    for (int depth = 0; depth < 16 && target.isSymbolicLink(); ++depth)
+    {
+        const auto next = target.getLinkedTarget();
+        if (next == target || next == juce::File{})
+            break;
+        target = next;
+    }
+    return target;
+}
+
+class ProgressOutputStream final : public juce::OutputStream
+{
+public:
+    ProgressOutputStream(juce::OutputStream& target,
+                         juce::int64 estimatedBytes,
+                         const ProjectSerializer::ProgressCallback& cb)
+        : dest(target),
+          totalEstimatedBytes(std::max<juce::int64>(1, estimatedBytes)),
+          onProgress(cb)
+    {
+    }
+
+    void flush() override { dest.flush(); }
+    bool setPosition(juce::int64 newPosition) override { return dest.setPosition(newPosition); }
+    juce::int64 getPosition() override { return dest.getPosition(); }
+
+    bool write(const void* dataToWrite, size_t numberOfBytes) override
+    {
+        if (!dest.write(dataToWrite, numberOfBytes))
+            return false;
+
+        writtenBytes += static_cast<juce::int64>(numberOfBytes);
+        if (onProgress && (writtenBytes - lastReportedBytes >= kReportIntervalBytes))
+        {
+            lastReportedBytes = writtenBytes;
+            onProgress(juce::jlimit(
+                0.0, 0.99,
+                static_cast<double>(writtenBytes) /
+                    static_cast<double>(totalEstimatedBytes)));
+        }
+        return true;
+    }
+
+private:
+    static constexpr juce::int64 kReportIntervalBytes = 256 * 1024;
+    juce::OutputStream& dest;
+    juce::int64 totalEstimatedBytes = 1;
+    juce::int64 writtenBytes = 0;
+    juce::int64 lastReportedBytes = 0;
+    ProjectSerializer::ProgressCallback onProgress;
+};
+} // namespace
+
+bool ProjectSerializer::saveToFile(const Project& project, const juce::File& file,
+                                   const ProgressCallback& onProgress) {
+    reportProgress(onProgress, 0.0);
+
+    // A .pitchnet document is self-contained: retain its rendered waveform and
+    // analysis caches so it can reopen without the original source audio.
+    auto json = toJson(project, true, true, makeSubProgress(onProgress, 0.0, 0.85));
+
+    const auto& audioData = project.getAudioData();
+    juce::int64 estimatedFloats =
+        static_cast<juce::int64>(audioData.waveform.getNumChannels()) *
+            static_cast<juce::int64>(audioData.waveform.getNumSamples()) +
+        static_cast<juce::int64>(audioData.originalWaveform.getNumChannels()) *
+            static_cast<juce::int64>(audioData.originalWaveform.getNumSamples());
+    for (const auto& frame : audioData.melSpectrogram)
+        estimatedFloats += static_cast<juce::int64>(frame.size());
+    const juce::int64 estimatedBytes = estimatedFloats * 10 + 65536;
+
+    const juce::File targetFile = resolveSaveTarget(file);
+    juce::TemporaryFile tempFile(targetFile, juce::TemporaryFile::useHiddenFile);
+    {
+        juce::FileOutputStream fileStream(tempFile.getFile(), 65536);
+        if (!fileStream.openedOk())
+            return false;
+
+        ProgressOutputStream progressStream(
+            fileStream, estimatedBytes,
+            makeSubProgress(onProgress, 0.85, 0.99));
+        juce::JSON::writeToStream(progressStream, json, /*allOnOneLine=*/true);
+        progressStream.flush();
+        if (fileStream.getStatus().failed())
+            return false;
+    }
+
+    {
+        std::error_code ec;
+        const auto existingStatus = std::filesystem::status(toFsPath(targetFile), ec);
+        if (!ec && std::filesystem::is_regular_file(existingStatus))
+        {
+            std::filesystem::permissions(
+                toFsPath(tempFile.getFile()), existingStatus.permissions(),
+                std::filesystem::perm_options::replace, ec);
+        }
+    }
+
+    if (!tempFile.overwriteTargetFileWithTemporary())
         return false;
 
-    auto json = juce::JSON::parse(jsonString);
+    reportProgress(onProgress, 1.0);
+    return true;
+}
+
+bool ProjectSerializer::loadFromFile(Project& project, const juce::File& file,
+                                     const ProgressCallback& onProgress) {
+    reportProgress(onProgress, 0.0);
+
+    juce::var json;
+    {
+        juce::String jsonString;
+        {
+            juce::FileInputStream input(file);
+            if (!input.openedOk())
+                return false;
+
+            const juce::int64 totalBytes = input.getTotalLength();
+            if (totalBytes <= 0)
+                return false;
+
+            juce::MemoryBlock raw(static_cast<size_t>(totalBytes));
+            juce::int64 bytesRead = 0;
+            constexpr int kChunkBytes = 256 * 1024;
+            while (bytesRead < totalBytes)
+            {
+                const int toRead = static_cast<int>(
+                    std::min<juce::int64>(kChunkBytes, totalBytes - bytesRead));
+                const int n = input.read(static_cast<char*>(raw.getData()) + bytesRead, toRead);
+                if (n <= 0)
+                    return false;
+                bytesRead += n;
+                reportProgress(onProgress,
+                               0.15 * static_cast<double>(bytesRead) /
+                                   static_cast<double>(totalBytes));
+            }
+
+            if (bytesRead != totalBytes)
+                return false;
+
+            juce::MemoryInputStream memInput(raw.getData(), static_cast<size_t>(bytesRead), false);
+            jsonString = memInput.readEntireStreamAsString();
+        }
+
+        if (jsonString.isEmpty())
+            return false;
+
+        reportProgress(onProgress, 0.18);
+        json = juce::JSON::parse(jsonString);
+    }
+
     if (!json.isObject())
         return false;
 
-    return fromJson(project, json);
+    reportProgress(onProgress, 0.35);
+    return fromJson(project, json, makeSubProgress(onProgress, 0.35, 1.0));
 }
 
 juce::var ProjectSerializer::toJson(const Project& project,
                                     bool includeAnalysisCache,
-                                    bool includePitchData) {
+                                    bool includePitchData,
+                                    const ProgressCallback& onProgress) {
     auto* obj = new juce::DynamicObject();
 
     // Metadata
@@ -348,12 +518,19 @@ juce::var ProjectSerializer::toJson(const Project& project,
 
     if (includePitchData)
         obj->setProperty("pitchData", pitchDataToJson(project.getAudioData()));
+    reportProgress(onProgress, 0.05);
     if (includeAnalysisCache) {
-        obj->setProperty("waveform", audioBufferToJson(project.getAudioData().waveform));
+        obj->setProperty("waveform",
+                         audioBufferToJson(project.getAudioData().waveform,
+                                           makeSubProgress(onProgress, 0.05, 0.35)));
         obj->setProperty("originalWaveform",
-                         audioBufferToJson(project.getAudioData().originalWaveform));
+                         audioBufferToJson(project.getAudioData().originalWaveform,
+                                           makeSubProgress(onProgress, 0.35, 0.65)));
         obj->setProperty("melSpectrogram",
-                         melSpectrogramToJson(project.getAudioData().melSpectrogram));
+                         melSpectrogramToJson(project.getAudioData().melSpectrogram,
+                                              makeSubProgress(onProgress, 0.65, 0.95)));
+    } else {
+        reportProgress(onProgress, 0.95);
     }
 
     juce::Array<juce::var> segmentRanges;
@@ -391,10 +568,12 @@ juce::var ProjectSerializer::toJson(const Project& project,
         obj->setProperty("segmentDebugChunks", debugChunks);
     }
 
+    reportProgress(onProgress, 1.0);
     return juce::var(obj);
 }
 
-bool ProjectSerializer::fromJson(Project& project, const juce::var& json) {
+bool ProjectSerializer::fromJson(Project& project, const juce::var& json,
+                                 const ProgressCallback& onProgress) {
     if (!json.isObject())
         return false;
 
@@ -585,12 +764,16 @@ bool ProjectSerializer::fromJson(Project& project, const juce::var& json) {
         // Breath/sibilance labels follow the voicing just replaced.
         audioData.breathSibilance.clear();
     }
+    reportProgress(onProgress, 0.08);
     audioBufferFromJson(audioData.waveform,
-                        json.getProperty("waveform", juce::var()));
+                        json.getProperty("waveform", juce::var()),
+                        makeSubProgress(onProgress, 0.08, 0.40));
     audioBufferFromJson(audioData.originalWaveform,
-                        json.getProperty("originalWaveform", juce::var()));
+                        json.getProperty("originalWaveform", juce::var()),
+                        makeSubProgress(onProgress, 0.40, 0.72));
     melSpectrogramFromJson(audioData.melSpectrogram,
-                           json.getProperty("melSpectrogram", juce::var()));
+                           json.getProperty("melSpectrogram", juce::var()),
+                           makeSubProgress(onProgress, 0.72, 0.96));
     audioData.segmentChunkRanges.clear();
     if (auto *ranges = json.getProperty("segmentChunkRanges", juce::var())
                            .getArray()) {
@@ -682,6 +865,7 @@ bool ProjectSerializer::fromJson(Project& project, const juce::var& json) {
     breathsibilance::ensure(audioData);
 
     project.setModified(false);
+    reportProgress(onProgress, 1.0);
     return true;
 }
 
@@ -1463,31 +1647,42 @@ bool ProjectSerializer::pitchDataFromJson(AudioData& audioData, const juce::var&
     return true;
 }
 
-juce::var ProjectSerializer::audioBufferToJson(const juce::AudioBuffer<float>& buffer) {
+juce::var ProjectSerializer::audioBufferToJson(const juce::AudioBuffer<float>& buffer,
+                                               const ProgressCallback& onProgress) {
     auto* obj = new juce::DynamicObject();
-    obj->setProperty("channels", buffer.getNumChannels());
+    const int numChannels = buffer.getNumChannels();
+    obj->setProperty("channels", numChannels);
     obj->setProperty("samples", buffer.getNumSamples());
 
     juce::Array<juce::var> channelData;
-    for (int ch = 0; ch < buffer.getNumChannels(); ++ch) {
+    for (int ch = 0; ch < numChannels; ++ch) {
         std::vector<float> samples(static_cast<size_t>(buffer.getNumSamples()));
         if (!samples.empty())
             std::copy(buffer.getReadPointer(ch),
                       buffer.getReadPointer(ch) + buffer.getNumSamples(),
                       samples.begin());
-        channelData.add(floatArrayToString(samples, 6));
+        const double start = static_cast<double>(ch) / static_cast<double>(numChannels);
+        const double end = static_cast<double>(ch + 1) / static_cast<double>(numChannels);
+        channelData.add(floatArrayToString(samples, 6,
+                                           makeSubProgress(onProgress, start, end)));
     }
     obj->setProperty("data", channelData);
+    reportProgress(onProgress, 1.0);
     return juce::var(obj);
 }
 
-bool ProjectSerializer::audioBufferFromJson(juce::AudioBuffer<float>& buffer, const juce::var& json) {
-    if (!json.isObject())
+bool ProjectSerializer::audioBufferFromJson(juce::AudioBuffer<float>& buffer, const juce::var& json,
+                                            const ProgressCallback& onProgress) {
+    if (!json.isObject()) {
+        reportProgress(onProgress, 1.0);
         return false;
+    }
 
     auto* data = json.getProperty("data", juce::var()).getArray();
-    if (!data)
+    if (!data) {
+        reportProgress(onProgress, 1.0);
         return false;
+    }
 
     const int channels = std::max(0, static_cast<int>(
         json.getProperty("channels", data->size())));
@@ -1495,22 +1690,29 @@ bool ProjectSerializer::audioBufferFromJson(juce::AudioBuffer<float>& buffer, co
         json.getProperty("samples", 0)));
     if (channels <= 0 || samples <= 0) {
         buffer.setSize(0, 0);
+        reportProgress(onProgress, 1.0);
         return true;
     }
 
     buffer.setSize(channels, samples, false, false, true);
     buffer.clear();
-    for (int ch = 0; ch < std::min(channels, data->size()); ++ch) {
-        auto values = stringToFloatArray((*data)[ch].toString());
+    const int readChannels = std::min(channels, data->size());
+    for (int ch = 0; ch < readChannels; ++ch) {
+        const double start = static_cast<double>(ch) / static_cast<double>(readChannels);
+        const double end = static_cast<double>(ch + 1) / static_cast<double>(readChannels);
+        auto values = stringToFloatArray((*data)[ch].toString(),
+                                         makeSubProgress(onProgress, start, end));
         const int count = std::min(samples, static_cast<int>(values.size()));
         if (count > 0)
             std::copy(values.begin(), values.begin() + count,
                       buffer.getWritePointer(ch));
     }
+    reportProgress(onProgress, 1.0);
     return true;
 }
 
-juce::var ProjectSerializer::melSpectrogramToJson(const std::vector<std::vector<float>>& mel) {
+juce::var ProjectSerializer::melSpectrogramToJson(const std::vector<std::vector<float>>& mel,
+                                                  const ProgressCallback& onProgress) {
     auto* obj = new juce::DynamicObject();
     obj->setProperty("frames", static_cast<int>(mel.size()));
     obj->setProperty("bins", mel.empty() ? 0 : static_cast<int>(mel.front().size()));
@@ -1522,58 +1724,85 @@ juce::var ProjectSerializer::melSpectrogramToJson(const std::vector<std::vector<
     flat.reserve(total);
     for (const auto& frame : mel)
         flat.insert(flat.end(), frame.begin(), frame.end());
-    obj->setProperty("data", floatArrayToString(flat, 6));
+    obj->setProperty("data", floatArrayToString(flat, 6, onProgress));
+    reportProgress(onProgress, 1.0);
     return juce::var(obj);
 }
 
-bool ProjectSerializer::melSpectrogramFromJson(std::vector<std::vector<float>>& mel, const juce::var& json) {
-    if (!json.isObject())
+bool ProjectSerializer::melSpectrogramFromJson(std::vector<std::vector<float>>& mel, const juce::var& json,
+                                               const ProgressCallback& onProgress) {
+    if (!json.isObject()) {
+        reportProgress(onProgress, 1.0);
         return false;
+    }
 
     const int frames = std::max(0, static_cast<int>(json.getProperty("frames", 0)));
     const int bins = std::max(0, static_cast<int>(json.getProperty("bins", 0)));
     if (frames <= 0 || bins <= 0) {
         mel.clear();
+        reportProgress(onProgress, 1.0);
         return true;
     }
 
-    auto flat = stringToFloatArray(json.getProperty("data", "").toString());
+    auto flat = stringToFloatArray(json.getProperty("data", "").toString(),
+                                   makeSubProgress(onProgress, 0.0, 0.90));
     mel.assign(static_cast<size_t>(frames), std::vector<float>(static_cast<size_t>(bins), 0.0f));
     const size_t count = std::min(flat.size(), static_cast<size_t>(frames) * static_cast<size_t>(bins));
     for (size_t i = 0; i < count; ++i)
         mel[i / static_cast<size_t>(bins)][i % static_cast<size_t>(bins)] = flat[i];
+    reportProgress(onProgress, 1.0);
     return true;
 }
 
-juce::String ProjectSerializer::floatArrayToString(const std::vector<float>& arr, int precision) {
-    if (arr.empty())
+juce::String ProjectSerializer::floatArrayToString(const std::vector<float>& arr, int precision,
+                                                   const ProgressCallback& onProgress) {
+    if (arr.empty()) {
+        reportProgress(onProgress, 1.0);
         return {};
+    }
 
     juce::StringArray parts;
     parts.ensureStorageAllocated(static_cast<int>(arr.size()));
 
-    for (float v : arr) {
-        parts.add(juce::String(v, precision));
+    const size_t count = arr.size();
+    for (size_t i = 0; i < count; ++i) {
+        parts.add(juce::String(arr[i], precision));
+        if (onProgress && ((i + 1) & 0xFFFFu) == 0)
+            reportProgress(onProgress,
+                           0.85 * static_cast<double>(i + 1) / static_cast<double>(count));
     }
 
-    return parts.joinIntoString(" ");
+    reportProgress(onProgress, 0.85);
+    auto joined = parts.joinIntoString(" ");
+    reportProgress(onProgress, 1.0);
+    return joined;
 }
 
-std::vector<float> ProjectSerializer::stringToFloatArray(const juce::String& str) {
-    if (str.isEmpty())
+std::vector<float> ProjectSerializer::stringToFloatArray(const juce::String& str,
+                                                         const ProgressCallback& onProgress) {
+    if (str.isEmpty()) {
+        reportProgress(onProgress, 1.0);
         return {};
+    }
 
     juce::StringArray parts;
     parts.addTokens(str, " ", "");
+    reportProgress(onProgress, 0.25);
 
     std::vector<float> result;
-    result.reserve(static_cast<size_t>(parts.size()));
+    const int count = parts.size();
+    result.reserve(static_cast<size_t>(count));
 
-    for (const auto& p : parts) {
+    for (int i = 0; i < count; ++i) {
+        const auto& p = parts[i];
         if (p.isNotEmpty())
             result.push_back(p.getFloatValue());
+        if (onProgress && ((static_cast<size_t>(i + 1)) & 0xFFFFu) == 0)
+            reportProgress(onProgress,
+                           0.25 + 0.75 * static_cast<double>(i + 1) / static_cast<double>(count));
     }
 
+    reportProgress(onProgress, 1.0);
     return result;
 }
 

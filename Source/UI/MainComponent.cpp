@@ -834,8 +834,8 @@ MainComponent::MainComponent(bool enableAudioDevice)
 #endif
   addAndMakeVisible(toolbar);
   addAndMakeVisible(workspace);
-  addChildComponent(analysisBackdrop);
-  addChildComponent(analysisProgressPopup);
+  addChildComponent(progressBackdrop);
+  addChildComponent(progressPopup);
 
   // Setup workspace with stacked piano roll + overview cards
   workspace.setMainContent(&pianoRollView);
@@ -1728,7 +1728,7 @@ void MainComponent::refreshRenderDeviceOptions()
 
 bool MainComponent::isInferenceBusy() const
 {
-  if (isLoadingAudio.load())
+  if (isLoadingAudio.load() || fileOperationActive.load())
     return true;
   if (editorController && editorController->isLoading())
     return true;
@@ -1739,6 +1739,10 @@ bool MainComponent::isInferenceBusy() const
 
 MainComponent::~MainComponent()
 {
+  if (fileOperationThread.joinable())
+    fileOperationThread.join();
+  fileOperationActive.store(false);
+
   // A note-assignment rebuild in flight stops at once (the pool waits for it).
   if (assignmentRebuildCancel)
     assignmentRebuildCancel->store(true);
@@ -1856,8 +1860,8 @@ void MainComponent::resized()
   if (shortcutsOverlay)
     shortcutsOverlay->setBounds(getLocalBounds());
 
-  analysisBackdrop.setBounds(getLocalBounds());
-  analysisProgressPopup.setBounds(getLocalBounds().withSizeKeepingCentre(399, 98));
+  progressBackdrop.setBounds(getLocalBounds());
+  progressPopup.setBounds(getLocalBounds().withSizeKeepingCentre(399, 98));
 
   if (enableAudioDeviceFlag && settingsManager)
     settingsManager->setWindowSize(getWidth(), getHeight());
@@ -1981,6 +1985,13 @@ void MainComponent::timerCallback()
     }
   }
 
+  if (fileOperationActive.load())
+  {
+    toolbar.hideProgress();
+    showProgressOverlay(fileOperationTitle, fileOperationProgress.load());
+    return;
+  }
+
   if (isLoadingAudio.load())
   {
     const auto progress = static_cast<float>(loadingProgress.load());
@@ -2013,7 +2024,8 @@ bool MainComponent::keyPressed(const juce::KeyPress &key)
     return false;
 
   if ((settingsOverlay != nullptr && settingsOverlay->isVisible()) ||
-      (shortcutsOverlay != nullptr && shortcutsOverlay->isVisible()))
+      (shortcutsOverlay != nullptr && shortcutsOverlay->isVisible()) ||
+      isFileOperationActive())
     return false;
 
   auto *focused = juce::Component::getCurrentlyFocusedComponent();
@@ -2114,6 +2126,13 @@ void MainComponent::requestClose(std::function<void()> onClose)
   if (closePromptActive || fileChooser != nullptr || isLoadingAudio.load())
     return;
 
+  if (isFileOperationActive())
+  {
+    if (!pendingCloseCallback)
+      pendingCloseCallback = std::move(onClose);
+    return;
+  }
+
   auto *project = getProject();
   if (!project || (project->getAudioData().waveform.getNumSamples() == 0 &&
                    project->getNotes().empty()) ||
@@ -2172,6 +2191,80 @@ void MainComponent::requestClose(std::function<void()> onClose)
 #endif
 }
 
+void MainComponent::performSaveProject(const juce::File &file,
+                                       std::function<void(bool)> onComplete)
+{
+  auto *project = getProject();
+  if (!project || isInferenceBusy())
+  {
+    if (onComplete)
+      onComplete(false);
+    return;
+  }
+
+  project->uiWidth = getWidth();
+  project->uiHeight = getHeight();
+
+  auto projectSnapshot = std::make_shared<Project>(*project);
+  if (auto params = project->getMacroParameters())
+    projectSnapshot->setMacroParameters(std::make_shared<MacroParameters>(*params));
+
+  juce::Component::SafePointer<MainComponent> safeThis(this);
+  auto *self = this;
+  startFileOperation(
+      TR("progress.saving"),
+      [self, safeThis, projectSnapshot = std::move(projectSnapshot), file,
+       onComplete = std::move(onComplete)]() mutable
+      {
+        juce::String audioSha;
+        auto audioFile = projectSnapshot->getFilePath();
+        if (audioFile.existsAsFile())
+        {
+          audioSha = SHA256Utils::fileSHA256(audioFile);
+          projectSnapshot->setAudioSha256(audioSha);
+        }
+        self->setFileOperationProgress(0.05);
+
+        const bool ok = ProjectSerializer::saveToFile(
+            *projectSnapshot, file,
+            [self](double p)
+            {
+              self->setFileOperationProgress(0.05 + 0.95 * p);
+            });
+
+        juce::MessageManager::callAsync(
+            [safeThis, file, audioSha, ok, onComplete = std::move(onComplete)]()
+            {
+              if (safeThis == nullptr)
+                return;
+
+              safeThis->finishFileOperation();
+
+              if (ok)
+              {
+                if (auto *liveProject = safeThis->getProject())
+                {
+                  if (audioSha.isNotEmpty())
+                    liveProject->setAudioSha256(audioSha);
+                  liveProject->setProjectFilePath(file);
+                }
+                safeThis->savedProjectSnapshot = safeThis->projectSaveSnapshot();
+              }
+              else
+              {
+                StyledMessageBox::show(safeThis.getComponent(),
+                                       TR("dialog.save_failed"),
+                                       TR("dialog.project_save_failed"),
+                                       StyledMessageBox::WarningIcon);
+              }
+
+              if (onComplete)
+                onComplete(ok);
+              safeThis->resumePendingClose(ok);
+            });
+      });
+}
+
 void MainComponent::saveProject(bool saveAs, std::function<void(bool)> onComplete)
 {
   if (!juce::MessageManager::getInstance()->isThisTheMessageThread())
@@ -2185,21 +2278,11 @@ void MainComponent::saveProject(bool saveAs, std::function<void(bool)> onComplet
   }
 
   auto *project = getProject();
-  if (!project)
+  if (!project || isInferenceBusy())
   {
     if (onComplete) onComplete(false);
     return;
   }
-
-  project->uiWidth = getWidth();
-  project->uiHeight = getHeight();
-
-  auto ensureAudioSha = [project]()
-  {
-    auto audioFile = project->getFilePath();
-    if (audioFile.existsAsFile())
-      project->setAudioSha256(SHA256Utils::fileSHA256(audioFile));
-  };
 
   auto target = saveAs ? juce::File{} : project->getProjectFilePath();
   if (target == juce::File{})
@@ -2239,19 +2322,7 @@ void MainComponent::saveProject(bool saveAs, std::function<void(bool)> onComplet
     if (file.getFileExtension().isEmpty())
       file = file.withFileExtension("pitchnet");
 
-    toolbar.showProgress(TR("progress.saving"));
-    toolbar.setProgress(-1.0f);
-
-    ensureAudioSha();
-    const bool ok = ProjectSerializer::saveToFile(*project, file);
-    if (ok)
-      project->setProjectFilePath(file);
-
-    if (ok) savedProjectSnapshot = projectSaveSnapshot();
-    toolbar.hideProgress();
-    if (!ok)
-      StyledMessageBox::show(this, TR("dialog.save_failed"), TR("dialog.project_save_failed"), StyledMessageBox::WarningIcon);
-    if (onComplete) onComplete(ok);
+    performSaveProject(file, std::move(onComplete));
     return;
 #else
     fileChooser = std::make_unique<juce::FileChooser>(
@@ -2280,45 +2351,13 @@ void MainComponent::saveProject(bool saveAs, std::function<void(bool)> onComplet
       if (file.getFileExtension().isEmpty())
         file = file.withFileExtension("pitchnet");
 
-      safeThis->toolbar.showProgress(TR("progress.saving"));
-      safeThis->toolbar.setProgress(-1.0f);
-
-      auto *project = safeThis ? safeThis->getProject() : nullptr;
-      if (!project) {
-        safeThis->toolbar.hideProgress();
-        if (onComplete) onComplete(false);
-        return;
-      }
-      auto audioFile = project->getFilePath();
-      if (audioFile.existsAsFile())
-        project->setAudioSha256(SHA256Utils::fileSHA256(audioFile));
-      const bool ok = ProjectSerializer::saveToFile(*project, file);
-      if (ok)
-        project->setProjectFilePath(file);
-
-      if (ok)
-        safeThis->savedProjectSnapshot = safeThis->projectSaveSnapshot();
-      safeThis->toolbar.hideProgress();
-      if (!ok)
-        StyledMessageBox::show(safeThis.getComponent(), TR("dialog.save_failed"),
-                               TR("dialog.project_save_failed"), StyledMessageBox::WarningIcon);
-      if (onComplete) onComplete(ok); });
+      safeThis->performSaveProject(file, onComplete); });
 
     return;
 #endif
   }
 
-  toolbar.showProgress(TR("progress.saving"));
-  toolbar.setProgress(-1.0f);
-
-  ensureAudioSha();
-  const bool ok = ProjectSerializer::saveToFile(*project, target);
-  if (ok) savedProjectSnapshot = projectSaveSnapshot();
-
-  toolbar.hideProgress();
-  if (!ok)
-    StyledMessageBox::show(this, TR("dialog.save_failed"), TR("dialog.project_save_failed"), StyledMessageBox::WarningIcon);
-  if (onComplete) onComplete(ok);
+  performSaveProject(target, std::move(onComplete));
 }
 
 void MainComponent::openFile()
@@ -2333,8 +2372,8 @@ void MainComponent::openFile()
     return;
   }
 
-  // Prevent re-triggering while dialog is open
-  if (fileChooser != nullptr)
+  // Prevent re-triggering while dialog or background operation is active
+  if (fileChooser != nullptr || isInferenceBusy())
     return;
 
   fileChooser = std::make_unique<juce::FileChooser>(
@@ -2798,8 +2837,8 @@ void MainComponent::exportFile()
   if (!project)
     return;
 
-  // Prevent re-triggering while dialog is open
-  if (fileChooser != nullptr)
+  // Prevent re-triggering while dialog or background operation is active
+  if (fileChooser != nullptr || isInferenceBusy())
     return;
 
   const int inputSampleRate = project->getAudioData().sampleRate;
@@ -2816,7 +2855,7 @@ void MainComponent::exportFile()
 
         auto performExport = [safeThis, exportSettings](const juce::File &targetFile)
         {
-          if (safeThis == nullptr)
+          if (safeThis == nullptr || safeThis->isInferenceBusy())
             return;
 
           auto *activeProject = safeThis->getProject();
@@ -2833,81 +2872,104 @@ void MainComponent::exportFile()
           sourceBuffer.makeCopyOf(audioData.waveform);
           const int sourceRate = audioData.sampleRate;
 
-          safeThis->toolbar.showProgress(TR("progress.exporting_audio"));
-          safeThis->toolbar.setProgress(-1.0f);
-          safeThis->toolbar.setEnabled(false);
+          auto *self = safeThis.getComponent();
+          safeThis->startFileOperation(
+              TR("progress.exporting_audio"),
+              [self, safeThis, settings = *exportSettings, file = std::move(file),
+               sourceBuffer = std::move(sourceBuffer), sourceRate]() mutable
+              {
+                juce::String error;
+                bool success = false;
 
-          std::thread([safeThis, settings = *exportSettings, file = std::move(file),
-                       sourceBuffer = std::move(sourceBuffer), sourceRate]() mutable
-                      {
-            juce::String error;
-            bool success = false;
+                do {
+                  self->setFileOperationProgress(0.02);
+                  juce::AudioBuffer<float> exportBuffer =
+                      ExportHelper::convertChannels(sourceBuffer, settings.channels);
+                  self->setFileOperationProgress(0.10);
+                  exportBuffer = ExportHelper::resampleAudio(
+                      exportBuffer, sourceRate, settings.sampleRate);
+                  self->setFileOperationProgress(0.25);
 
-            do {
-              juce::AudioBuffer<float> exportBuffer =
-                  ExportHelper::convertChannels(sourceBuffer, settings.channels);
-              exportBuffer = ExportHelper::resampleAudio(exportBuffer, sourceRate, settings.sampleRate);
+                  if (file.existsAsFile() && !file.deleteFile()) {
+                    error = TR("dialog.failed_delete") + "\n" + file.getFullPathName();
+                    break;
+                  }
 
-              if (file.existsAsFile() && !file.deleteFile()) {
-                error = TR("dialog.failed_delete") + "\n" + file.getFullPathName();
-                break;
-              }
+                  auto fileStream = std::make_unique<juce::FileOutputStream>(file);
+                  if (!fileStream || !fileStream->openedOk()) {
+                    error = TR("dialog.failed_open") + "\n" + file.getFullPathName();
+                    break;
+                  }
+                  std::unique_ptr<juce::OutputStream> outputStream = std::move(fileStream);
 
-              auto fileStream = std::make_unique<juce::FileOutputStream>(file);
-              if (!fileStream || !fileStream->openedOk()) {
-                error = TR("dialog.failed_open") + "\n" + file.getFullPathName();
-                break;
-              }
-              std::unique_ptr<juce::OutputStream> outputStream = std::move(fileStream);
+                  juce::AudioFormatManager formatManager;
+                  formatManager.registerBasicFormats();
+                  auto *format = ExportHelper::findFormatForExtension(
+                      formatManager, ExportHelper::getFormatExtension(settings.format));
+                  if (!format) {
+                    error = TR("error.no_exporter") + " " +
+                            ExportHelper::getFormatDisplayName(settings.format);
+                    break;
+                  }
 
-              juce::AudioFormatManager formatManager;
-              formatManager.registerBasicFormats();
-              auto *format = ExportHelper::findFormatForExtension(
-                  formatManager, ExportHelper::getFormatExtension(settings.format));
-              if (!format) {
-                error = TR("error.no_exporter") + " " +
-                        ExportHelper::getFormatDisplayName(settings.format);
-                break;
-              }
+                  auto writerOptions = juce::AudioFormatWriterOptions{}
+                                           .withSampleRate(settings.sampleRate)
+                                           .withNumChannels(exportBuffer.getNumChannels())
+                                           .withBitsPerSample(settings.bitsPerSample);
+                  constexpr int ogg192KbpsQualityOption = 6;
+                  if (settings.format == ExportHelper::ExportFormat::ogg)
+                    writerOptions = writerOptions.withQualityOptionIndex(
+                        ogg192KbpsQualityOption);
 
-              auto writerOptions = juce::AudioFormatWriterOptions{}
-                                       .withSampleRate(settings.sampleRate)
-                                       .withNumChannels(exportBuffer.getNumChannels())
-                                       .withBitsPerSample(settings.bitsPerSample);
-              constexpr int ogg192KbpsQualityOption = 6;
-              if (settings.format == ExportHelper::ExportFormat::ogg)
-                writerOptions = writerOptions.withQualityOptionIndex(
-                    ogg192KbpsQualityOption);
+                  auto writer = format->createWriterFor(outputStream, writerOptions);
+                  if (!writer) {
+                    error = TR("dialog.failed_create_writer") + "\n" +
+                            file.getFullPathName();
+                    break;
+                  }
 
-              auto writer = format->createWriterFor(outputStream, writerOptions);
-              if (!writer) {
-                error = TR("dialog.failed_create_writer") + "\n" +
-                        file.getFullPathName();
-                break;
-              }
+                  constexpr int kWriteChunkSamples = 32768;
+                  const int totalSamples = exportBuffer.getNumSamples();
+                  success = true;
+                  if (totalSamples > 0) {
+                    int offset = 0;
+                    while (offset < totalSamples) {
+                      const int chunk = juce::jmin(kWriteChunkSamples,
+                                                   totalSamples - offset);
+                      if (!writer->writeFromAudioSampleBuffer(exportBuffer,
+                                                              offset, chunk)) {
+                        success = false;
+                        break;
+                      }
+                      offset += chunk;
+                      self->setFileOperationProgress(
+                          0.25 + 0.73 * static_cast<double>(offset) /
+                                     static_cast<double>(totalSamples));
+                    }
+                  }
+                  if (success) {
+                    writer->flush();
+                    self->setFileOperationProgress(1.0);
+                  }
+                  writer.reset();
+                  if (!success) {
+                    error = TR("dialog.failed_write") + "\n" + file.getFullPathName();
+                    break;
+                  }
+                } while (false);
 
-              success = writer->writeFromAudioSampleBuffer(
-                  exportBuffer, 0, exportBuffer.getNumSamples());
-              writer->flush();
-              writer.reset();
-              if (!success) {
-                error = TR("dialog.failed_write") + "\n" + file.getFullPathName();
-                break;
-              }
-            } while (false);
-
-            juce::MessageManager::callAsync([safeThis, success, error]() {
-              if (safeThis == nullptr)
-                return;
-              safeThis->toolbar.setEnabled(true);
-              safeThis->toolbar.hideProgress();
-              if (!success) {
-                StyledMessageBox::show(
-                    safeThis.getComponent(), TR("dialog.export_failed"), error,
-                    StyledMessageBox::WarningIcon);
-              }
-            }); })
-              .detach();
+                juce::MessageManager::callAsync([safeThis, success, error]() {
+                  if (safeThis == nullptr)
+                    return;
+                  safeThis->finishFileOperation();
+                  if (!success) {
+                    StyledMessageBox::show(
+                        safeThis.getComponent(), TR("dialog.export_failed"), error,
+                        StyledMessageBox::WarningIcon);
+                  }
+                  safeThis->resumePendingClose(success);
+                });
+              });
         };
 
         if (safeThis->fileChooser != nullptr)
@@ -2968,8 +3030,8 @@ void MainComponent::exportMidiFile()
   if (!project)
     return;
 
-  // Prevent re-triggering while dialog is open
-  if (fileChooser != nullptr)
+  // Prevent re-triggering while dialog or background operation is active
+  if (fileChooser != nullptr || isInferenceBusy())
     return;
 
   if (!MidiExporter::hasExportableNotes(midiExportNotes(*project)))
@@ -4592,26 +4654,87 @@ void MainComponent::segmentIntoNotes(Project &targetProject)
   }
 }
 
-void MainComponent::showAnalysisProgress(double progress)
+void MainComponent::showProgressOverlay(const juce::String &title,
+                                        double progress)
 {
   pianoRollView.dismissPitchCenterPopup();
-  analysisProgressPopup.setProgress(progress);
-  if (!analysisBackdrop.isVisible())
-    analysisBackdrop.setVisible(true);
-  analysisBackdrop.toFront(false);
+  progressPopup.setTitle(title);
+  progressPopup.setProgress(progress);
+  if (!progressBackdrop.isVisible())
+    progressBackdrop.setVisible(true);
+  progressBackdrop.toFront(false);
 
-  if (!analysisProgressPopup.isVisible())
-    analysisProgressPopup.setVisible(true);
-  analysisProgressPopup.toFront(false);
+  if (!progressPopup.isVisible())
+    progressPopup.setVisible(true);
+  progressPopup.toFront(false);
+}
+
+void MainComponent::hideProgressOverlay()
+{
+  if (progressPopup.isVisible())
+    progressPopup.setVisible(false);
+  if (progressBackdrop.isVisible())
+    progressBackdrop.setVisible(false);
+}
+
+void MainComponent::startFileOperation(const juce::String &title,
+                                       std::function<void()> work)
+{
+  if (fileOperationThread.joinable())
+    fileOperationThread.join();
+
+  fileOperationTitle = title;
+  fileOperationProgress.store(0.0);
+  fileOperationActive.store(true);
+  toolbar.hideProgress();
+  showProgressOverlay(title, 0.0);
+  if (commandManager)
+    commandManager->commandStatusChanged();
+
+  fileOperationThread = std::thread(std::move(work));
+}
+
+void MainComponent::setFileOperationProgress(double progress)
+{
+  fileOperationProgress.store(juce::jlimit(0.0, 1.0, progress));
+}
+
+void MainComponent::finishFileOperation()
+{
+  if (fileOperationThread.joinable())
+    fileOperationThread.join();
+
+  fileOperationActive.store(false);
+  fileOperationTitle.clear();
+  hideProgressOverlay();
+  if (commandManager)
+    commandManager->commandStatusChanged();
+}
+
+bool MainComponent::resumePendingClose(bool shouldClose)
+{
+  auto closeCallback = std::move(pendingCloseCallback);
+  pendingCloseCallback = nullptr;
+  if (!shouldClose || !closeCallback)
+    return false;
+
+  requestClose(std::move(closeCallback));
+  return true;
+}
+
+void MainComponent::showAnalysisProgress(double progress)
+{
+  if (isFileOperationActive())
+    return;
+  showProgressOverlay(TR("progress.analyzing_title"), progress);
 }
 
 void MainComponent::hideAnalysisProgress()
 {
-  const bool wasShowing = analysisProgressPopup.isVisible();
-  if (analysisProgressPopup.isVisible())
-    analysisProgressPopup.setVisible(false);
-  if (analysisBackdrop.isVisible())
-    analysisBackdrop.setVisible(false);
+  if (isFileOperationActive())
+    return;
+  const bool wasShowing = progressPopup.isVisible();
+  hideProgressOverlay();
 
   if (wasShowing && AccessibilityUI::ScreenReaderAnnouncer::isScreenReaderActive())
   {
@@ -4851,7 +4974,7 @@ void MainComponent::showNavigationShortcuts()
 
 bool MainComponent::isInterestedInFileDrag(const juce::StringArray &files)
 {
-  if (isPluginMode())
+  if (isPluginMode() || isInferenceBusy())
     return false;
 
   for (const auto &file : files)
@@ -6047,10 +6170,20 @@ void MainComponent::getCommandInfo(juce::CommandID commandID,
   if (commandID == CommandIDs::showSettings || commandID == CommandIDs::showAbout ||
       commandID == CommandIDs::showDeltaPitch || commandID == CommandIDs::showBasePitch)
     result.flags |= juce::ApplicationCommandInfo::hiddenFromKeyEditor;
+
+  if (isFileOperationActive() && commandID != CommandIDs::quit)
+    result.setActive(false);
 }
 
 bool MainComponent::perform(const ApplicationCommandTarget::InvocationInfo &info)
 {
+  if (isFileOperationActive())
+  {
+    if (info.commandID == CommandIDs::quit)
+      juce::JUCEApplication::getInstance()->systemRequestedQuit();
+    return true;
+  }
+
   pianoRoll.flushPendingAccessibilityCommit();
   switch (info.commandID)
   {
