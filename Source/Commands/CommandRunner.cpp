@@ -30,6 +30,8 @@ const CommandRunner::Command* CommandRunner::findCommand(const juce::String& nam
         {"get_midi_reference", {getMidiReference, false, nullptr}},
         {"set_midi_reference", {setMidiReference, false, nullptr}},
         {"analyze_as", {analyzeAs, false, "analysis"}},
+        {"list_clips", {listClips, false, nullptr}},
+        {"open_clip", {openClip, false, "analysis"}},
         {"open_file", {openFile, false, "analysis"}},
         {"save_project", {saveProject, false, nullptr}},
         {"export_file", {exportFile, false, nullptr}},

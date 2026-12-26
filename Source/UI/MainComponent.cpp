@@ -822,6 +822,8 @@ MainComponent::MainComponent(bool enableAudioDevice)
     if (settingsManager->getAiAccessAllowed())
       pianoRollView.setAiAccessAllowed(openAiConnection());
   }
+  else if (settingsManager->getAiAccessAllowed())
+    openAiConnection(); // switched on and off in the standalone app
   pianoRollView.onAutoZoomRequested = [this]()
   {
     if (auto *project = getProject())
@@ -1646,6 +1648,7 @@ MainComponent::exchangeProject(std::unique_ptr<Project> newProject)
   if (!isPluginMode() || editorController == nullptr)
     return newProject;
 
+  projectReplaced();
   auto previousProject = editorController->takeProject();
   editorController->setProject(std::move(newProject));
 
@@ -3659,6 +3662,7 @@ void MainComponent::resynthesizeIncremental()
 
   if (isPluginMode() && onRequestBackendRender)
   {
+    backendRenderRunning = true;
     onRequestBackendRender(*project);
     return;
   }
@@ -4207,6 +4211,7 @@ void MainComponent::renderPolyphonicEdits(bool showProgress)
       toolbar.showProgress(TR("progress.synthesizing"));
       toolbar.setProgress(-1.0f);
     }
+    backendRenderRunning = true;
     onRequestBackendRender(*project);
     return;
   }
@@ -4600,6 +4605,8 @@ void MainComponent::finishBackendRender(bool success)
 {
   setToolGroupEnabled(true);
   toolbar.hideProgress();
+  backendRenderRunning = false;
+  lastRenderSucceeded = success;
 
   if (!success)
     return;
@@ -5337,6 +5344,7 @@ bool MainComponent::restoreProjectJson(const juce::String &jsonString)
 {
   if (jsonString.isEmpty())
     return false;
+  projectReplaced();
   if (auto *project = getProject())
   {
     auto json = juce::JSON::parse(jsonString);
@@ -5365,6 +5373,7 @@ bool MainComponent::restoreProjectJson(const juce::String &jsonString)
 
 bool MainComponent::restoreProjectSnapshot(const Project &snapshot)
 {
+  projectReplaced();
   liveRecordingActive = false;
   if (auto *project = getProject())
   {

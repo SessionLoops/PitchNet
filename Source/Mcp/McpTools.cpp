@@ -54,9 +54,10 @@ const Tool kTools[] = {
     {"edit_notes", "Edit notes",
      "Changes the pitch, time, level and shape of notes: either edits, one entry for each note, or "
      "all, the same change to every note of the take. All of a call is one undo step and one render, "
-     "so put everything that belongs together in one call. Either every edit is made or, if one is not"
-     " possible, none. Timing of vocal takes: notes that touch share their boundary, so moving a "
-     "note's edge moves its neighbour's too; give both notes the same time there. Notes can't pass "
+     "so put everything that belongs together in one call. Either every edit is made or, if one is "
+     "not possible, none. Timing of vocal takes: notes that touch (one's end is the next one's start) "
+     "share that time, so moving it changes both. There, give the later note's start and leave out "
+     "the earlier one's end, for example when matching the notes of another take. Notes can't pass "
      "each other. Replies when the new audio is ready.",
      R"json({"edits": {"type": "array", "minItems": 1, "maxItems": 5000, "items": {"type": "object", "properties": {"id": {"type": "integer", "description": "The note's id, from get_notes."}, "pitch": {"type": "number", "minimum": 24, "maximum": 96, "description": "The new pitch, as a MIDI note number with decimals. Or give shift."}, "shift": {"type": "number", "description": "Move the note from its current pitch by this many semitones; 0.01 is one cent."}, "level_db": {"type": "number", "minimum": -60, "maximum": 24, "description": "The note's level compared to the recording, not to its current level. 0 is as recorded, -6 half as loud in amplitude."}, "sibilant_balance": {"type": "number", "minimum": -100, "maximum": 100, "description": "Vocal. In percent; 0 is as recorded. Below 0 turns down only the note's sibilants: -50 is half, -100 mutes them. Above 0 turns down the rest of the note instead."}, "vibrato": {"type": "number", "minimum": -1000, "maximum": 1000, "description": "Vocal. Pitch modulation in percent: 100 as recorded, 0 none, 200 twice as deep."}, "drift": {"type": "number", "minimum": -1000, "maximum": 1000, "description": "Vocal. The note's slow pitch trend in percent: 100 as recorded, 0 removed."}, "formant_semitones": {"type": "number", "minimum": -12, "maximum": 12, "description": "Vocal. Moves the voice's color without its pitch. 0 is as recorded."}, "slope_left": {"type": "number", "minimum": -24, "maximum": 24, "description": "Vocal. Raises (or lowers) the note's start by this many semitones, sloping to nothing at its end. The note's pitch moves by half of it."}, "slope_right": {"type": "number", "minimum": -24, "maximum": 24, "description": "Vocal. The same for its end."}, "smooth_left_ms": {"type": "number", "minimum": 0, "maximum": 580, "description": "Vocal. Smooths the pitch over this long at the note's start."}, "smooth_right_ms": {"type": "number", "minimum": 0, "maximum": 580, "description": "Vocal. The same at its end."}, "muted": {"type": "boolean", "description": "Polyphonic. Mutes the note, or brings it back."}, "start": {"type": "number", "description": "The new start in seconds. The sound between start and end is stretched to fit."}, "end": {"type": "number", "description": "The new end in seconds."}, "move": {"type": "number", "description": "Or move the whole note by this many seconds, keeping its length."}}, "required": ["id"], "additionalProperties": false}},
         "all": {"type": "object", "description": "The same change to every note, in place of edits. For all sibilants at half: {\"sibilant_balance\": -50}.", "properties": {"shift": {"type": "number"}, "level_db": {"type": "number", "minimum": -60, "maximum": 24}, "sibilant_balance": {"type": "number", "minimum": -100, "maximum": 100}, "vibrato": {"type": "number", "minimum": -1000, "maximum": 1000}, "drift": {"type": "number", "minimum": -1000, "maximum": 1000}, "formant_semitones": {"type": "number", "minimum": -12, "maximum": 12}, "slope_left": {"type": "number", "minimum": -24, "maximum": 24}, "slope_right": {"type": "number", "minimum": -24, "maximum": 24}, "smooth_left_ms": {"type": "number", "minimum": 0, "maximum": 580}, "smooth_right_ms": {"type": "number", "minimum": 0, "maximum": 580}, "muted": {"type": "boolean"}}, "additionalProperties": false}})json",
@@ -192,6 +193,18 @@ const Tool kTools[] = {
      R"json({"type": {"type": "string", "enum": ["vocal", "polyphonic"]},
         "detector": {"type": "string", "enum": ["harmonic", "guided"], "description": "Polyphonic only."}})json",
      "type", Kind::edit},
+    {"list_clips", "List the DAW's clips",
+     "In a DAW with ARA: the clips on every track that has PitchNet, and which one is open. The other "
+     "tools work on the open clip. daw_start and daw_end are times in the DAW; a note's DAW time is its "
+     "own time plus daw_offset_seconds from get_state.",
+     R"json({})json",
+     "", Kind::read},
+    {"open_clip", "Open another clip",
+     "In a DAW with ARA: shows another clip in PitchNet, to read and edit it. The edits of the clip "
+     "before stay. To match one track to another, open the one and read its notes, then open and edit "
+     "the other.",
+     R"json({"id": {"type": "string", "description": "From list_clips."}})json",
+     "id", Kind::act},
     {"open_file", "Open a recording or project",
      "Opens a recording or a .pitchnet project in the PitchNet app, in place of what is open. Refused "
      "when that has unsaved edits. A recording is analyzed first; if analysis is still running in the "

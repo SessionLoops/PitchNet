@@ -10,6 +10,7 @@
 #include "../Undo/PolyphonicEditAction.h"
 
 #include <algorithm>
+#include <functional>
 #include <map>
 #include <set>
 
@@ -521,7 +522,6 @@ Result commands::restructurePolyphonicNotes(CommandHost& host, const juce::var& 
                        && original[static_cast<size_t>(*id)].active
                    ? static_cast<int>(*id) : -1;
     };
-    int count = 0;
     for (int i = 0; splits != nullptr && i < splits->size(); ++i)
     {
         const auto& split = splits->getReference(i);
@@ -560,7 +560,6 @@ Result commands::restructurePolyphonicNotes(CommandHost& host, const juce::var& 
                             + juce::String(juce::roundToInt(params.minNoteSeconds * 1000.0)) + " ms long.");
             use(polyphonicassignment::split(*take, edits, index, frame));
         }
-        ++count;
     }
     for (int i = 0; merges != nullptr && i < merges->size(); ++i)
     {
@@ -592,7 +591,6 @@ Result commands::restructurePolyphonicNotes(CommandHost& host, const juce::var& 
                             + " don't run on from one to the other.");
             use(polyphonicassignment::merge(*take, edits, first, second));
         }
-        ++count;
     }
 
     applyDetection(host, {take->analysis->notes, std::move(edits), polyphonicassignment::thresholdOf(project), levels},

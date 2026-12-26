@@ -544,6 +544,15 @@ void PitchNetAudioProcessorEditor::setupARAMode() {
     return targets;
   });
 
+  // Commands from outside the window reach every clip of the document.
+  mainView->setClipAccess([this] { return listAraClips(); },
+                          [this](const juce::String &key) {
+                            auto *region = findAraClip(key);
+                            if (region != nullptr)
+                              activateAraRegion(region, true);
+                            return region != nullptr;
+                          });
+
   // Clicking inside an inactive region on the canvas makes it active in place.
   mainView->setOnRegionActivationRequested(
       [this](const juce::String &regionKey) {
@@ -936,6 +945,60 @@ PitchNetAudioProcessorEditor::collectAraPlaybackRegions() const {
                             b->getStartInPlaybackTime();
                    });
   return regions;
+}
+
+std::vector<juce::ARAPlaybackRegion *>
+PitchNetAudioProcessorEditor::collectDocumentClips() const {
+  std::vector<juce::ARAPlaybackRegion *> clips;
+  auto *editorView = getARAEditorView();
+  auto *docController =
+      editorView != nullptr ? editorView->getDocumentController() : nullptr;
+  if (docController == nullptr)
+    return clips;
+  auto *document = static_cast<juce::ARADocument *>(docController->getDocument());
+  if (document == nullptr)
+    return clips;
+  for (auto *sequence : document->getRegionSequences<juce::ARARegionSequence>())
+    if (sequence != nullptr)
+      for (auto *region : sequence->getPlaybackRegions<juce::ARAPlaybackRegion>())
+        if (region != nullptr && region->getAudioModification() != nullptr &&
+            region->getAudioModification()->getAudioSource() != nullptr)
+          clips.push_back(region);
+  std::stable_sort(clips.begin(), clips.end(),
+                   [](juce::ARAPlaybackRegion *a, juce::ARAPlaybackRegion *b) {
+                     const int trackA = a->getRegionSequence()->getOrderIndex();
+                     const int trackB = b->getRegionSequence()->getOrderIndex();
+                     return trackA != trackB ? trackA < trackB
+                                             : a->getStartInPlaybackTime() <
+                                                   b->getStartInPlaybackTime();
+                   });
+  return clips;
+}
+
+std::vector<MainViewClipEntry> PitchNetAudioProcessorEditor::listAraClips() const {
+  std::vector<MainViewClipEntry> entries;
+  const auto activeSelector = audioProcessor.getActiveAraRegionSelector();
+  for (auto *region : collectDocumentClips()) {
+    MainViewClipEntry entry;
+    entry.key = pitchnetRegionSelector(*region);
+    if (const char *name = region->getEffectiveName())
+      entry.name = juce::String::fromUTF8(name).trim();
+    if (const char *track = region->getRegionSequence()->getName())
+      entry.track = juce::String::fromUTF8(track).trim();
+    entry.startSeconds = region->getStartInPlaybackTime();
+    entry.endSeconds = region->getEndInPlaybackTime();
+    entry.active = entry.key == activeSelector;
+    entries.push_back(std::move(entry));
+  }
+  return entries;
+}
+
+juce::ARAPlaybackRegion *
+PitchNetAudioProcessorEditor::findAraClip(const juce::String &key) const {
+  for (auto *region : collectDocumentClips())
+    if (pitchnetRegionSelector(*region) == key)
+      return region;
+  return nullptr;
 }
 
 void PitchNetAudioProcessorEditor::refreshAraRegionList() {

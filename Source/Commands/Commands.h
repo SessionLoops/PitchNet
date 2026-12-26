@@ -13,6 +13,8 @@ Result setProject(CommandHost&, const juce::var&);
 Result getMidiReference(CommandHost&, const juce::var&);
 Result setMidiReference(CommandHost&, const juce::var&);
 Result analyzeAs(CommandHost&, const juce::var&);
+Result listClips(CommandHost&, const juce::var&);
+Result openClip(CommandHost&, const juce::var&);
 Result openFile(CommandHost&, const juce::var&);
 Result saveProject(CommandHost&, const juce::var&);
 Result exportFile(CommandHost&, const juce::var&);

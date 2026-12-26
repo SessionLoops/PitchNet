@@ -619,6 +619,82 @@ void testPolyphonic(MainComponent& main, const juce::File& folder)
     refused("copy_notes", R"({"copies":[{"id":0,"shift":1}]})");
     refused("get_chords");
 }
+
+//==============================================================================
+// The plug-in's window, with a stand-in for the processor behind it: renders
+// go to a controller of its own, and there are two clips to choose from.
+void testPluginWindow(const juce::File& projectFile)
+{
+    EditorController backend{false};
+    PitchUndoManager lead, other; // each track has its own
+    Project take;
+    CHECK(ProjectSerializer::loadFromFile(take, projectFile));
+    backend.reloadInferenceModels(false);
+    EditorController canvas{false};
+    canvas.reloadInferenceModels(false);
+
+    auto window = std::make_unique<MainComponent>(false);
+    auto& main = *window;
+    main.bindUndoManager(&lead);
+    main.bindBackendController(&canvas);
+    main.setSize(1300, 760);
+    CHECK(AppConnection::findSessions().size() == 1);
+    CHECK(findChild<AiAccessButton>(main) == nullptr || !findChild<AiAccessButton>(main)->isVisible());
+    int renders = 0;
+    std::atomic<bool> pending{false};
+    main.setOnRequestBackendRender([&](const Project& project) {
+        ++renders;
+        backend.setProject(std::make_unique<Project>(project));
+        backend.resynthesizeIncrementalAsync(*backend.getProject(), [](const juce::String&) {}, [&](bool success) {
+            main.getProject()->getAudioData().waveform = backend.getProject()->getAudioData().waveform;
+            main.finishBackendRender(success);
+        }, pending, true);
+    });
+    int open = 0;
+    const auto show = [&](int clip) {
+        open = clip;
+        main.bindUndoManager(clip == 0 ? &lead : &other);
+        main.exchangeProject(std::make_unique<Project>(take));
+    };
+    main.setClipAccess([&] {
+        return std::vector<MainViewClipEntry>{{"a", "Verse", "Lead", 4.0, 7.2, open == 0},
+                                              {"b", "Verse", "Double", 4.1, 7.3, open == 1}};
+    }, [&](const juce::String& key) {
+        if (key != "a" && key != "b")
+            return false;
+        show(key == "a" ? 0 : 1);
+        return true;
+    });
+    show(0);
+
+    auto state = ok("get_state");
+    CHECK(state["where"].toString() == "plug-in in a DAW" && state["track"].toString() == "Lead");
+    CHECK(state.hasProperty("daw_offset_seconds"));
+    const auto notes = ok("get_notes");
+    const auto done = ok("edit_notes", "{\"edits\":[" + edit(notes["notes"][0], "\"shift\":2") + "]}");
+    CHECK(renders == 1 && done["render"].toString() == "done");
+    CHECK(isNear(heardPitch(*main.getProject(), notes["notes"][0]), pitch(notes["notes"][0]) + 2.0, 0.4));
+    ok("history", R"({"action":"undo"})");
+    CHECK(renders == 2 && pitch(notesOf()[0]) == pitch(notes["notes"][0]));
+
+    // Another clip: an edit planned on the first one is refused there.
+    CHECK(ok("list_clips")["clips"].size() == 2);
+    const auto before = ok("get_notes")["revision"].toString();
+    ok("open_clip", R"({"id":"b"})");
+    CHECK(ok("get_state")["track"].toString() == "Double");
+    CHECK(refused("edit_notes", "{\"expected_revision\":" + before + ",\"edits\":[" + edit(notesOf()[0], "\"shift\":1") + "]}")
+              .contains("has changed"));
+    refused("open_clip", R"({"id":"c"})");
+    // The DAW's own business.
+    for (const auto* tool : {"open_file", "save_project", "export_file"})
+        CHECK(refused(tool, R"({"path":"/tmp/x.wav"})").contains("DAW"));
+    refused("set_project", R"({"tempo_bpm":100})");
+    ok("set_project", R"({"key":"E","scale":"minor"})");
+    refused("analyze_as", R"({"type":"polyphonic"})");
+    window.reset();
+    CHECK(AppConnection::findSessions().empty());
+    std::cout << "  Works in the plug-in's window\n" << std::flush;
+}
 } // namespace
 
 int main()
@@ -650,9 +726,14 @@ int main()
     testProjectAndFiles(main, folder);
     testPolyphonic(main, folder);
 
-    if (!wasOn)
-        toggleAiAccess(main);
+    CHECK(refused("list_clips").contains("open_file"));
     window.reset();
+    testPluginWindow(projectFile);
+    if (!wasOn)
+    {
+        MainComponent last(true);
+        toggleAiAccess(last); // leaves the setting as it was found
+    }
     CHECK(folder.deleteRecursively());
     TimecodeFont::shutdown();
     AppFont::shutdown();

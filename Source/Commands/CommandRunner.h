@@ -73,6 +73,18 @@ public:
     // Analyses the take again; drops its edits.
     virtual void reanalyzeFromCommand(const AnalysisModeState& next) = 0;
 
+    // The clips the DAW gives PitchNet (ARA); none in the standalone app.
+    struct Clip
+    {
+        juce::String id, name, track;
+        double startSeconds = 0.0, endSeconds = 0.0; // DAW time
+        bool open = false;                           // the one being edited
+    };
+    virtual std::vector<Clip> getClips() = 0;
+    virtual bool openClipFromCommand(const juce::String& id) = 0;
+    // DAW time minus the time the notes are given in.
+    virtual double getTimelineOffsetSeconds() = 0;
+
     // Files (standalone app). They return why not, or nothing.
     virtual bool hasUnsavedEdits() = 0;
     virtual juce::String openFromCommand(const juce::File& file) = 0;

@@ -2,6 +2,7 @@
 
 #include "CompositeAction.h"
 #include "UndoableAction.h"
+#include <atomic>
 #include <vector>
 #include <memory>
 #include <functional>
@@ -24,7 +25,7 @@ public:
         }
         if (decorateAction) action = decorateAction(std::move(action));
         if (!action) return;
-        ++revision;
+        newRevision();
         // Clear redo stack when new action is added
         redoStack.clear();
         redoStack.shrink_to_fit();
@@ -53,6 +54,8 @@ public:
     // Goes up with every edit, undo, redo and newly opened project, so work
     // planned from an earlier look at the notes can tell it is out of date.
     juce::int64 getRevision() const { return revision; }
+    // Another project is shown with the same history (a DAW's clips).
+    void projectChanged() { newRevision(); }
 
     bool canUndo() const { return !undoStack.empty(); }
     bool canRedo() const { return !redoStack.empty(); }
@@ -65,7 +68,7 @@ public:
         undoStack.pop_back();
         
         const bool requiresResynthesis = action->requiresAudioResynthesis();
-        ++revision;
+        newRevision();
         action->undo();
         redoStack.push_back(std::move(action));
         
@@ -83,7 +86,7 @@ public:
         redoStack.pop_back();
         
         const bool requiresResynthesis = action->requiresAudioResynthesis();
-        ++revision;
+        newRevision();
         action->redo();
         undoStack.push_back(std::move(action));
         
@@ -95,7 +98,7 @@ public:
     
     void clear()
     {
-        ++revision;
+        newRevision();
         undoStack.clear();
         undoStack.shrink_to_fit();
         redoStack.clear();
@@ -121,7 +124,7 @@ public:
             stack.erase(std::remove_if(stack.begin(), stack.end(), [&key](const auto& action)
                 { return action->belongsToContext(key); }), stack.end());
         };
-        ++revision;
+        newRevision();
         remove(undoStack);
         remove(redoStack);
         if (onHistoryChanged) onHistoryChanged();
@@ -135,5 +138,14 @@ private:
     std::vector<std::unique_ptr<UndoableAction>> group;
     bool grouping = false;
     size_t maxHistory;
-    juce::int64 revision = 0;
+
+    // Never the same number twice, whichever history it is from: each track of
+    // a DAW has its own, and an edit planned on one must not fit another.
+    static juce::int64 nextRevision()
+    {
+        static std::atomic<juce::int64> last{0};
+        return ++last;
+    }
+    void newRevision() { revision = nextRevision(); }
+    juce::int64 revision = nextRevision();
 };

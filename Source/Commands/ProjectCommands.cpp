@@ -7,6 +7,7 @@
 #include "../Models/PolyphonicAssignment.h"
 #include "../Undo/ProjectSettingsAction.h"
 
+#include <functional>
 #include <map>
 #include <set>
 
@@ -83,6 +84,11 @@ Result commands::getState(CommandHost& host, const juce::var&)
     if (busy.isNotEmpty())
         state.set("busy_reason", busy);
 
+    if (host.isInHost())
+        for (const auto& clip : host.getClips())
+            if (clip.open)
+                state.set("clip", clip.name).set("track", clip.track);
+
     auto* project = host.getCommandProject();
     const bool open = project != nullptr && project->getAudioData().waveform.getNumSamples() > 0;
     state.set("recording_open", open);
@@ -128,6 +134,8 @@ Result commands::getState(CommandHost& host, const juce::var&)
         state.set("engine", host.usesClassicEngine() ? "classic" : "ai");
         if (const auto& reference = project->getMidiReference(); reference.guide != nullptr)
             state.set("midi_reference", reference.guide->filename);
+        if (const double offset = host.getTimelineOffsetSeconds(); host.isInHost())
+            state.set("daw_offset_seconds", rounded(offset));
         const auto transport = host.getTransport();
         state.set("playing", transport.playing).set("playhead_seconds", rounded(transport.playheadSeconds));
         if (const auto& loop = project->getLoopRange(); loop.endSeconds > loop.startSeconds)
@@ -355,6 +363,32 @@ Result commands::setMidiReference(CommandHost& host, const juce::var& arguments)
         && now.alignToSongStart == state.alignToSongStart)
         return changedReply(host, 0);
     return applySettings(host, [&state](Project& p) { p.setMidiReference(state); }, "Change MIDI Reference");
+}
+
+//==============================================================================
+Result commands::listClips(CommandHost& host, const juce::var&)
+{
+    const auto clips = host.getClips();
+    if (clips.empty())
+        return Result::failure(host.isInHost() ? "The DAW gives PitchNet no clips here. It works on what it captured itself."
+                                               : "The PitchNet app works on one file at a time: use open_file.");
+    juce::Array<juce::var> list;
+    for (const auto& clip : clips)
+        list.add(Object().set("id", clip.id).set("name", clip.name).set("track", clip.track)
+                     .set("daw_start", rounded(clip.startSeconds)).set("daw_end", rounded(clip.endSeconds))
+                     .set("open", clip.open));
+    return Result::success(Object().set("clips", list));
+}
+
+Result commands::openClip(CommandHost& host, const juce::var& arguments)
+{
+    if (const auto problem = checkFields(arguments, {"id"}))
+        return *problem;
+    if (host.getClips().empty())
+        return listClips(host, arguments);
+    if (!host.openClipFromCommand(arguments["id"].toString()))
+        return Result::failure("There is no clip with that id. Call list_clips again.");
+    return Result::success(Object());
 }
 
 //==============================================================================

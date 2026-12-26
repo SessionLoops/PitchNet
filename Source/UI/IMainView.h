@@ -49,6 +49,17 @@ struct MainViewTrackEntry {
   bool pinned = false;        // notes drawn on the canvas; never the active track
 };
 
+/** One clip (ARA playback region) on a track that has PitchNet, for commands
+ *  from outside the window. Times are the DAW's. */
+struct MainViewClipEntry {
+  juce::String key;
+  juce::String name;
+  juce::String track;
+  double startSeconds = 0.0;
+  double endSeconds = 0.0;
+  bool active = false; // the one the canvas shows
+};
+
 /** Track colour when the DAW sends none, or "Use DAW Track Color" is off. */
 constexpr juce::uint32 kDefaultTrackColour = 0xFFE6E6E6u;
 
@@ -83,6 +94,10 @@ public:
   virtual void showAnalysisProgress(double progress) = 0;
   virtual void hideAnalysisProgress() = 0;
   virtual void finishBackendRender(bool success) = 0;
+  // Lists every clip of the document, and shows one on the canvas (false: gone).
+  virtual void setClipAccess(
+      std::function<std::vector<MainViewClipEntry>()> /*list*/,
+      std::function<bool(const juce::String &)> /*open*/) {}
   virtual void setTrackPitchMacroTargets(
       std::function<std::vector<TrackPitchMacroTarget>()>) {}
   virtual void setOnProjectDataChanged(std::function<void()> callback) = 0;

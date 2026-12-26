@@ -15,7 +15,7 @@ juce::String MainComponent::getCommandBusyReason()
 {
   if (isLoadingAudio.load() || (editorController && editorController->isLoading()))
     return "it is loading or analyzing a recording";
-  if (!toolGroupEnabled || isInferenceBusy())
+  if (!toolGroupEnabled || isInferenceBusy() || backendRenderRunning)
     return "it is rendering";
   // An edit in the middle of a drag, or under a dialog that shows a preview,
   // would be overwritten by it.
@@ -35,6 +35,13 @@ juce::String MainComponent::getCommandBusyReason()
     if (const auto take = project->getPolyphonicTake(); take != nullptr && take->restoring)
       return "it is preparing the notes of the polyphonic take";
   return {};
+}
+
+void MainComponent::projectReplaced()
+{
+  backendRenderRunning = false;
+  if (undoManager)
+    undoManager->projectChanged();
 }
 
 void MainComponent::applyCommandAction(std::unique_ptr<UndoableAction> action)
@@ -188,6 +195,16 @@ juce::String MainComponent::exportMidiFromCommand(const juce::File &file)
   if (!MidiExporter::hasExportableNotes(notes))
     return "There are no notes to export.";
   return MidiExporter::exportToFile(notes, file, options) ? juce::String{} : "PitchNet could not export there.";
+}
+
+std::vector<CommandHost::Clip> MainComponent::getClips()
+{
+  std::vector<Clip> clips;
+  if (listClips)
+    for (const auto &entry : listClips())
+      clips.push_back({entry.key, entry.name, entry.track, entry.startSeconds,
+                       entry.endSeconds, entry.active});
+  return clips;
 }
 
 CommandHost::Transport MainComponent::getTransport()

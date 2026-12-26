@@ -222,6 +222,11 @@ public:
   void setRecordControlVisible(bool visible) override {
     toolbar.setRecordControlVisible(visible);
   }
+  void setClipAccess(std::function<std::vector<MainViewClipEntry>()> list,
+                     std::function<bool(const juce::String &)> open) override {
+    listClips = std::move(list);
+    openClip = std::move(open);
+  }
   void updateTrackList(const std::vector<MainViewTrackEntry> &tracks,
                        const juce::String &activeKey) override;
   void setOnTrackSelected(
@@ -513,6 +518,9 @@ private:
   juce::String saveAsFromCommand(const juce::File &file) override;
   juce::String exportAudioFromCommand(const juce::File &file, const AudioExport &settings) override;
   juce::String exportMidiFromCommand(const juce::File &file) override;
+  std::vector<Clip> getClips() override;
+  bool openClipFromCommand(const juce::String &id) override { return openClip && openClip(id); }
+  double getTimelineOffsetSeconds() override { return pianoRoll.projectToTimeline(0.0); }
   Transport getTransport() override;
   void playFromCommand() override { play(); }
   void pauseFromCommand() override { pause(); }
@@ -523,6 +531,11 @@ private:
   void selectNotesFromCommand(const std::vector<juce::int64> &ids) override { pianoRoll.selectNotes(ids); }
   void showRangeFromCommand(double fromSeconds, double toSeconds) override { pianoRoll.showTimeRange(fromSeconds, toSeconds); }
   bool lastRenderSucceeded = true;
+  bool backendRenderRunning = false; // the plug-in's renders
+  // The plug-in shows another clip: what was read from the last one is out of date.
+  void projectReplaced();
+  std::function<std::vector<MainViewClipEntry>()> listClips;
+  std::function<bool(const juce::String &)> openClip;
   CommandRunner commandRunner{*this};
   std::unique_ptr<AppConnection::Server> aiConnection;
   void setAiAccessAllowed(bool allowed); // and remembers it
