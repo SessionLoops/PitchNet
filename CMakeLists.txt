@@ -10,6 +10,16 @@ endif()
 
 project(PitchNet VERSION 1.1.0)
 
+# A plug-in lives inside someone else's process. Keep every symbol private
+# except the plug-in entry points (JUCE marks those itself). Without this,
+# macOS merges this plug-in's inline/template code (r8brain, ...) with a host
+# that carries the same library, and a call from here can land in the host's
+# differently-built copy and crash (seen as a SIGSEGV in
+# r8b::CDSPFracInterpolator::convolve0 when Recorder 8 hosted the plug-in).
+set(CMAKE_CXX_VISIBILITY_PRESET hidden)
+set(CMAKE_C_VISIBILITY_PRESET hidden)
+set(CMAKE_VISIBILITY_INLINES_HIDDEN ON)
+
 # Fail fast on a 32-bit toolchain. Every ONNX Runtime package selected below is
 # x64/arm64 only, so a 32-bit build cannot link - it dies much later with a wall
 # of unresolved _OrtGetApiBase@0 externals that says nothing about the real
