@@ -1903,6 +1903,9 @@ void PitchNetDocumentController::requestRegionCanvasAnalysis(
       processor->hydrateAraRegionProject(liveKey, buffer,
                                          sourceSampleRate, channels)) {
     processor->showAraRegionProjectIfActive(liveKey);
+    if (auto *restored =
+            region->getAudioModification<PitchNetAudioModification>())
+      processor->renderPendingAraEdits(liveKey, *restored);
     return;
   }
 

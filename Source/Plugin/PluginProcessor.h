@@ -279,6 +279,10 @@ public:
   bool hasAraRegionProject(const juce::String &regionKey) const;
   bool araRegionProjectNeedsSourceHydration(
       const juce::String &regionKey) const;
+  // Renders the edits a restored project was saved with before their audio
+  // was ready (Note "pendingRender"); does nothing when there are none.
+  void renderPendingAraEdits(const juce::String &regionKey,
+                             PitchNetAudioModification &modification);
   // `channels`: the source's own channels (at most two), for a polyphonic
   // project; `sourceBuffer` is the mono read the vocal path uses.
   bool hydrateAraRegionProject(const juce::String &regionKey,
