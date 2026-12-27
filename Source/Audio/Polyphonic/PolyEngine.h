@@ -102,8 +102,15 @@ struct Params
     // ---- sound model / masks ----
     int nmfIterations = 40;
     int nmfHarmonics = 40;
-    int nmfHalfWidth = 3;
-    float nmfSegmentSeconds = 0.5f;
+    int nmfHalfWidth = 6;
+    float nmfSegmentSeconds = 1.0f;
+    // A partial that decays or wavers spreads beyond the window's main lobe: d bins from its centre
+    // the model never falls below nmfSkirt / (1 + d).
+    float nmfSkirt = 0.12f;
+    // Shares are split by power, against this much of the noise floor. The floor is a median over
+    // neighbouring bins, which between a chord's partials is mostly those partials' own skirts.
+    float shareNoise = 0.1f;
+    float unexplainedBelow = 0.1f;     // a bin modelled below this much of its level is not the notes'
     float nmfMaxHz = 12000.0f;
     int preFrames = 3;                 // masks start this many frames before a note begins
     int postFrames = 3;

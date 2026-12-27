@@ -41,6 +41,7 @@ set(PITCHNET_TEST_SOURCES
     PitchCurveEdgeTests.cpp
     PitchDriftTests.cpp
     PluginStateArchiveTests.cpp
+    HarmonicLevelTests.cpp
     TimelineCoordinateTests.cpp
     TransportControllerLifetimeTests.cpp
     VisualWaveformEnvelopeTests.cpp
