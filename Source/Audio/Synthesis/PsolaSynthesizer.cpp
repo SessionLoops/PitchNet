@@ -373,6 +373,70 @@ void PsolaSynthesizer::matchLevel(std::vector<float> &output,
   matchTreble(output, request, samples, true);
 }
 
+namespace {
+
+/// Moves the marks of one voiced run, all by the same part of a period, to
+/// where the pulses carry their energy. A grain keeps what is under the middle
+/// of its window; seeded on a single loud sample the marks can sit beside the
+/// pulse, and its ring-down is then faded out and doubled with the next one.
+void centreMarksOnEnergy(const std::vector<float> &x, std::vector<int> &marks,
+                         size_t firstMark, int runStart, int runEnd) {
+  if (marks.size() < firstMark + 4)
+    return;
+
+  // Where in the period the energy lies, each period counting the same.
+  constexpr int kPhases = 48;
+  double profile[kPhases] = {};
+  for (size_t mark = firstMark; mark + 1 < marks.size(); ++mark) {
+    const int period = marks[mark + 1] - marks[mark];
+    double here[kPhases] = {}, total = 1.0e-12;
+    for (int i = 0; i < period; ++i) {
+      const double value = x[static_cast<size_t>(marks[mark] + i)];
+      here[i * kPhases / period] += value * value;
+      total += value * value;
+    }
+    for (int phase = 0; phase < kPhases; ++phase)
+      profile[phase] += here[phase] / total;
+  }
+
+  int best = 0;
+  double bestEnergy = -1.0;
+  for (int centre = 0; centre < kPhases; ++centre) {
+    double energy = 0.0;
+    for (int phase = 0; phase < kPhases; ++phase) {
+      const int apart = std::abs(phase - centre);
+      const double distance =
+          static_cast<double>(std::min(apart, kPhases - apart)) / kPhases;
+      energy += profile[phase] * std::pow(0.5 + 0.5 * std::cos(M_PI * distance), 8.0);
+    }
+    if (energy > bestEnergy) {
+      bestEnergy = energy;
+      best = centre;
+    }
+  }
+  if (best > kPhases / 2)
+    best -= kPhases;
+  if (best == 0)
+    return;
+
+  std::vector<int> moved;
+  moved.reserve(marks.size() - firstMark);
+  for (size_t mark = firstMark; mark < marks.size(); ++mark) {
+    const int period = mark + 1 < marks.size() ? marks[mark + 1] - marks[mark]
+                                               : marks[mark] - marks[mark - 1];
+    const int at = marks[mark] + static_cast<int>(std::lround(
+                                     static_cast<double>(best) * period / kPhases));
+    if (at >= runStart && at < runEnd)
+      moved.push_back(at);
+  }
+  if (moved.size() < 2)
+    return;
+  marks.resize(firstMark);
+  marks.insert(marks.end(), moved.begin(), moved.end());
+}
+
+} // namespace
+
 std::vector<int>
 PsolaSynthesizer::detectPitchMarks(const Request &request) {
   std::vector<int> marks;
@@ -419,6 +483,7 @@ PsolaSynthesizer::detectPitchMarks(const Request &request) {
     }
     marks.push_back(seed);
 
+    const size_t firstMarkOfRun = marks.size() - 1;
     // Walk forward one period at a time, letting correlation correct the
     // prediction. This self-corrects a slightly wrong F0 and, unlike raw peak
     // picking, does not jump an octave when a harmonic is louder than the
@@ -448,6 +513,7 @@ PsolaSynthesizer::detectPitchMarks(const Request &request) {
       marks.push_back(bestCandidate);
       current = bestCandidate;
     }
+    centreMarksOnEnergy(x, marks, firstMarkOfRun, runStart, runEnd);
   }
 
   std::sort(marks.begin(), marks.end());

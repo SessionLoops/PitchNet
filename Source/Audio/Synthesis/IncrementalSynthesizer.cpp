@@ -794,29 +794,37 @@ IncrementalSynthesizer::computeSynthesisRange(int dirtyStart, int dirtyEnd) {
 }
 
 /// Whether the recording repeats itself around @p centre at a sung pitch
-/// (70 to 1000 Hz). Near-silence does not count as periodic.
+/// (70 to 1000 Hz). Near-silence does not count as periodic. Read on the
+/// sample-to-sample difference: room rumble under a consonant is not a voice.
 static bool looksPeriodic(const float *audio, int numSamples, int centre,
                           int sampleRate) {
-  // Every second sample is enough for a pitch below 1 kHz.
-  constexpr int kStride = 2;
   const int longest = sampleRate / 70, shortest = sampleRate / 1000;
   const int window = longest;
   const int first = centre - (window + longest) / 2;
-  if (first < 0 || first + window + longest > numSamples)
+  if (shortest < 1 || first < 1 || first + window + longest > numSamples)
     return false;
 
-  const float *x = audio + first;
+  std::vector<float> x(static_cast<size_t>(window + longest));
+  double power = 0.0;
+  for (size_t i = 0; i < x.size(); ++i) {
+    const float *at = audio + first + i;
+    power += static_cast<double>(at[0]) * at[0];
+    x[i] = at[0] - at[-1];
+  }
+  if (power / static_cast<double>(x.size()) < 1.0e-7) // -70 dBFS
+    return false;
+
   double energy = 0.0;
-  for (int i = 0; i < window; i += kStride)
-    energy += static_cast<double>(x[i]) * x[i];
-  if (energy / (window / kStride) < 1.0e-7) // -70 dBFS
+  for (int i = 0; i < window; ++i)
+    energy += static_cast<double>(x[static_cast<size_t>(i)]) * x[static_cast<size_t>(i)];
+  if (energy <= 0.0)
     return false;
-
-  for (int lag = shortest; lag <= longest; lag += kStride) {
+  for (int lag = shortest; lag <= longest; ++lag) {
     double dot = 0.0, other = 0.0;
-    for (int i = 0; i < window; i += kStride) {
-      dot += static_cast<double>(x[i]) * x[i + lag];
-      other += static_cast<double>(x[i + lag]) * x[i + lag];
+    for (int i = 0; i < window; ++i) {
+      const double moved = x[static_cast<size_t>(i + lag)];
+      dot += x[static_cast<size_t>(i)] * moved;
+      other += moved * moved;
     }
     if (dot > 0.6 * std::sqrt(energy * other))
       return true;
