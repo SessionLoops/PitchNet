@@ -1,5 +1,6 @@
 #include "SwiftF0PitchDetector.h"
 #include "../Utils/AppLogger.h"
+#include "../Utils/OnnxRuntime.h"
 #include "../Utils/OnnxThreading.h"
 #include "../Utils/AudioResampler.h"
 
@@ -27,6 +28,8 @@ bool SwiftF0PitchDetector::loadModel(const juce::File &modelPath)
   loaded = false;
   try
   {
+    if (!OnnxRuntime::initialise(&lastError))
+      return false;
     onnxEnv = std::make_unique<Ort::Env>(ORT_LOGGING_LEVEL_WARNING,
                                          "SwiftF0PitchDetector");
     Ort::SessionOptions options;
