@@ -216,6 +216,17 @@ void applyLocalGainMatch(std::vector<float> &output,
 
 } // namespace
 
+void PsolaSynthesizer::matchLevel(std::vector<float> &output,
+                                  const Request &request) {
+  const int frames = request.numOutputFrames;
+  if (frames <= 0 || request.hopSize <= 0 || request.source.empty() ||
+      static_cast<int>(request.sourceFrame.size()) < frames ||
+      static_cast<int>(request.pitchRatio.size()) < frames)
+    return;
+  applyLocalGainMatch(output, request,
+                      std::min(static_cast<int>(output.size()), frames * request.hopSize));
+}
+
 std::vector<int>
 PsolaSynthesizer::detectPitchMarks(const Request &request) {
   std::vector<int> marks;
