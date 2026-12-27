@@ -8,6 +8,7 @@
 //   cents   the median pitch error against the moved source; gross: frames more than a semitone off or unreadable (%)
 //   rough   aperiodicity added to the source's own (dB; higher is rougher)
 //   env     the change of the long-term band levels, 300 Hz to 10 kHz, after matching loudness (dB rms); air: the same for 10-16 kHz, signed
+//   cons    the change of the consonants between the notes (ERB bands, dB)
 //   clicks  1 ms bursts above 6 kHz that stand 12 dB clear of the source's around them, per second of singing
 //   rt      with --roundtrip: moved, analysed again and moved back, against the original (ERB-band spectrogram, dB)
 // and a synthetic voice also by   ideal   the same voice sung at the new pitch (ERB-band spectrogram, dB).
@@ -207,7 +208,7 @@ Buffer above6k(const Buffer& x)
     return y;
 }
 
-struct Score { double loud = 0, level = 0, peak = 0, pk95 = 0, cents = 0, gross = 0, rough = 0, env = 0, air = 0, clicks = 0, rt = NAN, ideal = NAN, ms = 0; };
+struct Score { double loud = 0, level = 0, peak = 0, pk95 = 0, cents = 0, gross = 0, rough = 0, env = 0, air = 0, clicks = 0, cons = NAN, rt = NAN, ideal = NAN, ms = 0; };
 
 Score score(const Buffer& src, const Buffer& out, const std::vector<bool>& voiced, double st)
 {
@@ -256,6 +257,16 @@ Score score(const Buffer& src, const Buffer& out, const std::vector<bool>& voice
         if (qo[(size_t)k] > 16.0 * local) ++clicks;
     }
     r.clicks = windows ? clicks * 1000.0 / windows : 0;
+    // consonants: frames with sound but no pitch, against the source's (they should not change)
+    double top2 = 0; for (double p : bs.power) top2 = std::max(top2, p);
+    double sum = 0; long count = 0;
+    for (int f = 2; f + 2 < bs.frames; ++f)
+    {
+        bool quiet = true; for (int g = f; g < f + 4; ++g) quiet &= g < (int)voiced.size() && !voiced[(size_t)g];
+        if (!quiet) continue;
+        for (int b = 12; b < 40; ++b) if (bs.at(f, b) > top2 * 1e-5) { sum += std::abs(db(bo.at(f, b)) - db(bs.at(f, b))); ++count; }
+    }
+    if (count > 50) r.cons = sum / (double)count;
     return r;
 }
 
@@ -322,10 +333,10 @@ int main(int argc, char** argv)
     std::vector<Take> takes;
     if (synthetic) for (auto& s : kSingers) { auto x = sing(s, 1.0, 0); Take t; t.name = s.name; t.gain = x.back(); x.pop_back(); t.x = std::move(x); t.singer = &s; takes.push_back(std::move(t)); }
     for (auto& f : files) { Take t; const juce::File file(f); t.name = file.getParentDirectory().getFileName().substring(0, 12) + "/" + file.getFileNameWithoutExtension(); t.x = readTake(file, seconds); if (t.x.empty()) std::printf("can't read %s\n", f.toRawUTF8()); else takes.push_back(std::move(t)); }
-    std::printf("%-26s %-6s %4s | %6s %5s | %5s %5s | %5s %5s %6s | %5s %6s %6s | %5s %5s | %6s\n", "take", "engine", "st", "loud", "level", "peak", "pk95", "cents", "gross", "rough", "env", "air", "clicks", "rt", "ideal", "ms");
+    std::printf("%-26s %-6s %4s | %6s %5s | %5s %5s | %5s %5s %6s | %5s %6s %6s %5s | %5s %5s | %6s\n", "take", "engine", "st", "loud", "level", "peak", "pk95", "cents", "gross", "rough", "env", "air", "clicks", "cons", "rt", "ideal", "ms");
     struct Total { std::vector<Score> all; }; std::map<std::pair<juce::String, int>, Total> totals;
     auto print = [](const juce::String& name, const juce::String& engine, int st, const Score& s) {
-        std::printf("%-26s %-6s %+4d | %+6.2f %5.2f | %+5.1f %+5.1f | %5.1f %5.1f %+6.2f | %5.2f %+6.2f %6.2f | %5.2f %5.2f | %6.0f\n", name.substring(0, 26).toRawUTF8(), engine.toRawUTF8(), st, s.loud, s.level, s.peak, s.pk95, s.cents, s.gross, s.rough, s.env, s.air, s.clicks, s.rt, s.ideal, s.ms); std::fflush(stdout); };
+        std::printf("%-26s %-6s %+4d | %+6.2f %5.2f | %+5.1f %+5.1f | %5.1f %5.1f %+6.2f | %5.2f %+6.2f %6.2f %5.2f | %5.2f %5.2f | %6.0f\n", name.substring(0, 26).toRawUTF8(), engine.toRawUTF8(), st, s.loud, s.level, s.peak, s.pk95, s.cents, s.gross, s.rough, s.env, s.air, s.clicks, s.cons, s.rt, s.ideal, s.ms); std::fflush(stdout); };
     for (auto& take : takes)
     {
         const auto analysed = editor.analyse(take.x);
@@ -355,7 +366,7 @@ int main(int argc, char** argv)
     for (auto& [key, total] : totals)
     {
         Score m; auto mean = [&](double Score::*f) { double v = 0; int n = 0; for (auto& s : total.all) if (std::isfinite(s.*f)) { v += s.*f; ++n; } return n ? v / n : NAN; };
-        for (auto f : { &Score::loud, &Score::level, &Score::peak, &Score::pk95, &Score::cents, &Score::gross, &Score::rough, &Score::env, &Score::air, &Score::clicks, &Score::rt, &Score::ideal, &Score::ms }) m.*f = mean(f);
+        for (auto f : { &Score::loud, &Score::level, &Score::peak, &Score::pk95, &Score::cents, &Score::gross, &Score::rough, &Score::env, &Score::air, &Score::clicks, &Score::cons, &Score::rt, &Score::ideal, &Score::ms }) m.*f = mean(f);
         print(juce::String((int)total.all.size()) + " takes", key.first, key.second, m);
     }
     return 0;
