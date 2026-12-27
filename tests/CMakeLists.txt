@@ -40,6 +40,7 @@ set(PITCHNET_TEST_SOURCES
     PitchCurveEdgeTests.cpp
     PitchDriftTests.cpp
     PluginStateArchiveTests.cpp
+    HarmonicLevelTests.cpp
     PsolaStressTests.cpp
     ProjectModificationRangeTests.cpp
     TimelineCoordinateTests.cpp

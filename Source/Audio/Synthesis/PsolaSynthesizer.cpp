@@ -216,6 +216,169 @@ void applyLocalGainMatch(std::vector<float> &output,
   }
 }
 
+/// How strongly matchHarmonics acts at a shift. Chosen on ten recorded vocals
+/// and three synthetic voices: more than this copies the original's fine
+/// detail as well as its vowel, and it is off where it brought nothing (the
+/// grains of a moderate downward shift already carry the original's spectrum).
+double harmonicStrength(float ratio, bool neural) {
+  const double st = 12.0 * std::log2(std::max(1.0e-3, static_cast<double>(ratio)));
+  const double most = 0.6;
+  if (neural)
+    return most * std::clamp(st > 0.0 ? std::min(st, (12.0 - st) / 5.0) : -st, 0.0, 1.0);
+  return most * std::clamp(st > 0.0 ? st / 4.0 : (-st - 7.0) / 4.0, 0.0, 1.0);
+}
+
+/// Gives each harmonic of the shifted voice the level the original's spectrum
+/// has at its new frequency, which is where the vocal tract puts it. Without
+/// this the neural vocoder, asked for a pitch it knows badly, leaves the
+/// fundamental or every second harmonic weak, and the note is heard an octave
+/// high. The loudness is not changed; it is matched elsewhere.
+bool matchHarmonicsPass(std::vector<float> &output,
+                        const PsolaSynthesizer::Request &request,
+                        int numOutSamples, bool neural, int order, bool lowVoices) {
+  constexpr double kTopHz = 5000.0, kLimitDb = 12.0;
+  constexpr double kLongWindowBelowHz = 110.0; // lower pitches need the longer window to resolve
+  const int size = 1 << order, step = size / 8, half = size / 2;
+  juce::dsp::FFT fft(order);
+  std::vector<float> window(static_cast<size_t>(size));
+  for (int i = 0; i < size; ++i)
+    window[static_cast<size_t>(i)] =
+        static_cast<float>(0.5 - 0.5 * std::cos(2.0 * M_PI * i / size));
+  const double binHz = static_cast<double>(request.sampleRate) / size;
+  const int total = numOutSamples;
+  const int sourceSize = static_cast<int>(request.source.size());
+  std::vector<float> shifted(2 * static_cast<size_t>(size)), original(shifted.size());
+  std::vector<float> result, weight;
+  std::vector<std::uint8_t> touched;
+
+  // The harmonic at hz, in dB: the power of its main lobe.
+  auto levelDb = [&](const std::vector<float> &x, double hz, double spacing) {
+    const double reach = std::min(2.0, 0.45 * spacing / binHz);
+    const int first = std::max(1, static_cast<int>(std::ceil(hz / binHz - reach)));
+    const int last = std::min(half - 1, static_cast<int>(std::floor(hz / binHz + reach)));
+    double sum = 1.0e-12;
+    for (int k = first; k <= last; ++k) {
+      const double re = x[static_cast<size_t>(2 * k)], im = x[static_cast<size_t>(2 * k + 1)];
+      sum += re * re + im * im;
+    }
+    return 10.0 * std::log10(sum);
+  };
+  auto load = [&](std::vector<float> &into, const auto &from, int centre, int length) {
+    std::fill(into.begin(), into.end(), 0.0f);
+    for (int i = 0; i < size; ++i) {
+      const int k = centre + i - half;
+      if (k >= 0 && k < length)
+        into[static_cast<size_t>(i)] = from[static_cast<size_t>(k)] * window[static_cast<size_t>(i)];
+    }
+  };
+
+  struct Frame {
+    int source = 0;
+    double f0 = 0.0, f1 = 0.0, strength = 0.0;
+  };
+  const int frames = total / step + 1;
+  std::vector<Frame> plan(static_cast<size_t>(frames));
+  bool any = false;
+  for (int f = 0; f < frames; ++f) {
+    const double frame = static_cast<double>(f * step) / request.hopSize;
+    const double at = dspSynthesis::sampleSourceFrame(request.sourceFrame, frame, request.numOutputFrames);
+    const float ratio = dspSynthesis::samplePitchRatio(request.pitchRatio, frame, request.numOutputFrames);
+    auto &p = plan[static_cast<size_t>(f)];
+    p.source = static_cast<int>(std::lround(at * request.hopSize)) - request.sourceStartSample;
+    p.f0 = f0AtFrame(request.sourceF0, at);
+    p.f1 = p.f0 * ratio;
+    if (p.source < 0 || p.source >= sourceSize || !voicedAtFrame(request.sourceVoiced, at) ||
+        !(p.f0 > 40.0 && p.f0 < 2000.0 && p.f1 > 30.0) ||
+        (std::min(p.f0, p.f1) < kLongWindowBelowHz) != lowVoices)
+      continue;
+    p.strength = harmonicStrength(ratio, neural);
+    any = any || p.strength > 0.0;
+  }
+  if (!any)
+    return false;
+  result.assign(static_cast<size_t>(total), 0.0f);
+  weight.assign(static_cast<size_t>(total), 0.0f);
+  touched.assign(static_cast<size_t>(total), 0);
+
+  std::vector<double> sourceDb, gains;
+  for (int f = 0; f < frames; ++f) {
+    const auto &p = plan[static_cast<size_t>(f)];
+    // frames with nothing to correct only matter where they overlap one that has
+    bool near = false;
+    for (int d = -8; d <= 8 && !near; ++d)
+      near = f + d >= 0 && f + d < frames && plan[static_cast<size_t>(f + d)].strength > 0.0;
+    if (!near)
+      continue;
+    load(shifted, output, f * step, total);
+    if (p.strength > 0.0) {
+      load(original, request.source, p.source, sourceSize);
+      fft.performRealOnlyForwardTransform(original.data(), true);
+      fft.performRealOnlyForwardTransform(shifted.data(), true);
+      const double nyquist = 0.5 * request.sampleRate;
+      sourceDb.assign(1, 0.0);
+      for (int k = 1; k * p.f0 < std::min(kTopHz + 2.0 * p.f0, nyquist); ++k)
+        sourceDb.push_back(levelDb(original, k * p.f0, p.f0));
+      gains.assign(1, 0.0);
+      double sum = 0.0, power = 0.0;
+      if (sourceDb.size() > 3)
+        for (int m = 1; m * p.f1 < kTopHz; ++m) {
+          const double x = m * p.f1 / p.f0;
+          const int k = std::clamp(static_cast<int>(x), 1, static_cast<int>(sourceDb.size()) - 2);
+          const double low = sourceDb[static_cast<size_t>(k)], high = sourceDb[static_cast<size_t>(k + 1)];
+          const double have = levelDb(shifted, m * p.f1, p.f1);
+          const double gain = low + (high - low) * std::clamp(x - k, 0.0, 1.0) - have;
+          const double w = std::pow(10.0, have / 10.0);
+          gains.push_back(gain);
+          sum += w * gain;
+          power += w;
+        }
+      if (gains.size() > 1) {
+        const double mean = power > 0.0 ? sum / power : 0.0;
+        for (size_t m = 1; m < gains.size(); ++m)
+          gains[m] = std::clamp(p.strength * (gains[m] - mean), -kLimitDb, kLimitDb);
+        gains[0] = gains[1];
+        gains.push_back(0.0);
+        for (int k = 1; k <= half; ++k) {
+          const double x = k * binHz / p.f1;
+          const size_t m = static_cast<size_t>(x);
+          if (m + 1 >= gains.size())
+            break;
+          const float g = static_cast<float>(
+              std::pow(10.0, (gains[m] + (gains[m + 1] - gains[m]) * (x - static_cast<double>(m))) / 20.0));
+          shifted[static_cast<size_t>(2 * k)] *= g;
+          shifted[static_cast<size_t>(2 * k + 1)] *= g;
+        }
+      }
+      fft.performRealOnlyInverseTransform(shifted.data());
+    }
+    for (int i = 0; i < size; ++i) {
+      const int k = f * step + i - half;
+      if (k < 0 || k >= total)
+        continue;
+      const size_t n = static_cast<size_t>(k), w = static_cast<size_t>(i);
+      result[n] += shifted[w] * window[w];
+      weight[n] += window[w] * window[w];
+      if (p.strength > 0.0)
+        touched[n] = 1;
+    }
+  }
+  for (size_t n = 0; n < result.size(); ++n)
+    if (touched[n] && weight[n] > 0.1f)
+      output[n] = result[n] / weight[n];
+  return true;
+}
+
+/// True if anything was changed.
+bool matchHarmonics(std::vector<float> &output,
+                    const PsolaSynthesizer::Request &request, int numOutSamples, bool neural) {
+  if (request.sampleRate <= 0 || request.hopSize <= 0 || request.sourceF0.empty() || numOutSamples <= 0)
+    return false;
+  const int longOrder = request.sampleRate > 64000 ? 13 : 12;
+  const bool low = matchHarmonicsPass(output, request, numOutSamples, neural, longOrder, true);
+  const bool high = matchHarmonicsPass(output, request, numOutSamples, neural, longOrder - 1, false);
+  return low || high;
+}
+
 /// Brings the balance above 2 kHz back to the original's, band by band, over
 /// about 120 ms of voiced sound. The loudness match alone cannot: when a shift
 /// moves the strongest harmonics off a formant it raises everything, breath
@@ -369,6 +532,8 @@ void PsolaSynthesizer::matchLevel(std::vector<float> &output,
     return;
   const int samples = std::min(static_cast<int>(output.size()), frames * request.hopSize);
   applyLocalGainMatch(output, request, samples);
+  if (matchHarmonics(output, request, samples, true))
+    applyLocalGainMatch(output, request, samples);
   // The neural vocoder keeps the balance on downward shifts by itself.
   matchTreble(output, request, samples, true);
 }
@@ -913,6 +1078,8 @@ PsolaSynthesizer::render(const Request &request,
   // At a ratio of 1.0 every gain here computes to exactly 1.0, so the
   // bit-exact reconstruction survives.
   applyLocalGainMatch(output, request, numOutSamples);
+  if (matchHarmonics(output, request, numOutSamples, false))
+    applyLocalGainMatch(output, request, numOutSamples);
   matchTreble(output, request, numOutSamples, false);
 
   return output;
