@@ -23,7 +23,7 @@
 
 namespace
 {
-constexpr int kRate = 44100;
+constexpr int kRate = 44100, kHop = 512;   // (the analysis grid)
 constexpr double kPi = 3.14159265358979323846;
 using Buffer = std::vector<float>;
 
@@ -202,7 +202,7 @@ Score score(const Buffer& src, const Buffer& out, const std::vector<bool>& voice
 {
     Score r; const int n = (int)std::min(src.size(), out.size());
     // a window counts when every frame it touches is voiced
-    auto sung = [&](int a, int len) { for (int f = a / HOP_SIZE; f <= (a + len - 1) / HOP_SIZE; ++f) if (f < 0 || f >= (int)voiced.size() || !voiced[(size_t)f]) return false; return true; };
+    auto sung = [&](int a, int len) { for (int f = a / kHop; f <= (a + len - 1) / kHop; ++f) if (f < 0 || f >= (int)voiced.size() || !voiced[(size_t)f]) return false; return true; };
     const auto ks = kWeighted(src), ko = kWeighted(out);
     double es = 0, eo = 0; std::vector<double> level, pk;
     for (int a = 0; a + 2048 <= n; a += 1024)
