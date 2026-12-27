@@ -112,7 +112,11 @@ void applyLocalGainMatch(std::vector<float> &output,
   const int halfWidth = 2 * hopSize;
   constexpr double kMinRms = 1.0e-6;
   constexpr double kMinGain = 0.25;
+  // +12 dB covers every shift except large upward ones: an octave up can leave
+  // a high voice about 20 dB down (its harmonics move off the first formant),
+  // so the cap opens to +21.6 dB between ratios 1.5 and 2.
   constexpr double kMaxGain = 4.0;
+  constexpr double kMaxGainOctaveUp = 12.0;
   constexpr int kSmoothingRadius = 2;
 
   std::vector<double> gain(static_cast<size_t>(numOutputFrames), 1.0);
@@ -126,9 +130,14 @@ void applyLocalGainMatch(std::vector<float> &output,
     const double outputRms = windowRms(output, outputCentre, halfWidth);
     const double sourceRms = windowRms(request.source, sourceCentre, halfWidth);
 
+    const double up = std::clamp(
+        (static_cast<double>(request.pitchRatio[static_cast<size_t>(frame)]) - 1.5) / 0.5,
+        0.0, 1.0);
+    const double maxGain = kMaxGain + (kMaxGainOctaveUp - kMaxGain) * up;
+
     if (outputRms > kMinRms && sourceRms > kMinRms)
       gain[static_cast<size_t>(frame)] =
-          std::clamp(sourceRms / outputRms, kMinGain, kMaxGain);
+          std::clamp(sourceRms / outputRms, kMinGain, maxGain);
     else if (sourceRms <= kMinRms)
       gain[static_cast<size_t>(frame)] = 0.0;
   }
@@ -532,21 +541,32 @@ PsolaSynthesizer::render(const Request &request,
   // window sum is not constant. Dividing by it makes the amplitude exact for
   // any ratio - including 1.0, where this reduces to reconstructing the
   // original samples - instead of needing a gain correction afterwards.
-  // Floor the divisor rather than only guarding against zero. Lowering the
-  // pitch spreads grains until they barely overlap, and at an octave down they
-  // tile edge to edge so the envelope touches zero at every seam. Dividing by
-  // what is left there amplifies almost nothing into something audible; using
-  // a floor instead leaves a smooth amplitude dip, which is the honest
-  // consequence of asking for more periods than the source contains. Well
-  // overlapped regions sit near or above 1.0, so this never engages at
-  // moderate ratios and never touches the unity case.
+  // Lowering the pitch spreads the grains apart, and dividing by the window sum
+  // there undoes the window: each grain's faded ends, which still carry the
+  // neighbouring pulses, are boosted back to full level, so the old pitch shows
+  // through (measured with tools/quality as large harmonic level errors from
+  // about a fifth down). So deep downward shifts simply sum the grains and let
+  // the local gain match below restore the loudness. The two results are
+  // cross-faded from ratio 0.8 (about -4 st) to 0.7 (about -6 st); ratios of
+  // 0.8 and above are unchanged.
   constexpr float kMinEnvelope = 0.3f;
+  constexpr float kRampStartRatio = 0.8f;
+  constexpr float kRampEndRatio = 0.7f;
   std::vector<float> output(static_cast<size_t>(numOutSamples), 0.0f);
   for (int sample = 0; sample < numOutSamples; ++sample) {
     const size_t index = static_cast<size_t>(sample + pad);
     const float weight = envelope[index];
-    if (weight > kMinEnvelope)
-      output[static_cast<size_t>(sample)] = padded[index] / weight;
+    if (weight <= 0.0f)
+      continue;
+    const float depth = std::clamp(
+        (kRampStartRatio - ratioAt(sample)) / (kRampStartRatio - kRampEndRatio),
+        0.0f, 1.0f);
+    // Clamp the divisor instead of gating: a hard zero below the floor is a
+    // step discontinuity at every seam of an octave-down render.
+    const float divided = padded[index] / std::max(weight, kMinEnvelope);
+    const float summed = padded[index] / std::max(weight, 1.0f);
+    // Cross-fade the two results. An in-between floor is worse than either.
+    output[static_cast<size_t>(sample)] = divided + (summed - divided) * depth;
   }
 
   // Match the source's local loudness.
