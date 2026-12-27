@@ -7,6 +7,17 @@
 
 class PanelContainer;
 
+// Parent focus callbacks miss transitions between two descendants.
+class FocusScrollingViewport final : public juce::Viewport, private juce::FocusChangeListener
+{
+public:
+    FocusScrollingViewport();
+    ~FocusScrollingViewport() override;
+
+private:
+    void globalFocusChanged(juce::Component* focused) override;
+};
+
 /**
  * Base wrapper for content hosted in the side-panel container.
  */
@@ -65,7 +76,7 @@ private:
 
     // The content lives inside the viewport, so a panel shorter than the
     // content scrolls instead of clipping it.
-    juce::Viewport contentViewport;
+    FocusScrollingViewport contentViewport;
     juce::Component* contentComponent = nullptr;
     int contentPreferredHeight = 400;
     PanelContainer* panelContainer = nullptr;

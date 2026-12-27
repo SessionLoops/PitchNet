@@ -827,12 +827,15 @@ void NavigationShortcutsPanel::finishNaming(bool save)
     NavigationShortcuts::setActiveSetName(name);
   }
 
-  for (juce::Component *component : std::initializer_list<juce::Component *>{&setNameEditor,
-                          &confirmNameButton, &cancelNameButton})
-    component->setVisible(false);
   for (juce::Component *component : std::initializer_list<juce::Component *>{&setBox,
                           &saveSetButton, &setMenuButton})
     component->setVisible(true);
+  if (setNameEditor.hasKeyboardFocus(true) || confirmNameButton.hasKeyboardFocus(true) ||
+      cancelNameButton.hasKeyboardFocus(true))
+    setBox.grabKeyboardFocus();
+  for (juce::Component *component : std::initializer_list<juce::Component *>{&setNameEditor,
+                          &confirmNameButton, &cancelNameButton})
+    component->setVisible(false);
   resized();
 
   if (save && name.isNotEmpty())
@@ -1074,7 +1077,7 @@ NavigationShortcutsOverlay::NavigationShortcutsOverlay()
   setOpaque(false);
   setInterceptsMouseClicks(true, true);
   setTitle(TR("shortcuts.title"));
-  setFocusContainerType(juce::Component::FocusContainerType::focusContainer);
+  setFocusContainerType(juce::Component::FocusContainerType::keyboardFocusContainer);
   setWantsKeyboardFocus(false);
 
   addAndMakeVisible(panel);

@@ -22,7 +22,7 @@ public:
         onRefreshPreview(std::move(refreshPreview))
   {
     setTitle(TR("tooltip.quantize_macro"));
-    setFocusContainerType(juce::Component::FocusContainerType::focusContainer);
+    setFocusContainerType(juce::Component::FocusContainerType::keyboardFocusContainer);
     setWantsKeyboardFocus(false);
 
     pitchCenterLabel.setText(TR("quantize.pitch_center"), juce::dontSendNotification);

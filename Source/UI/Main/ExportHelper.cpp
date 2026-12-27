@@ -143,7 +143,7 @@ public:
         preFocus(juce::Component::getCurrentlyFocusedComponent()) {
     setOpaque(false);
     setTitle(TR("export.title"));
-    setFocusContainerType(juce::Component::FocusContainerType::focusContainer);
+    setFocusContainerType(juce::Component::FocusContainerType::keyboardFocusContainer);
     setWantsKeyboardFocus(false);
 
     addAndMakeVisible(title);

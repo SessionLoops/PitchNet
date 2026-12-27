@@ -1,6 +1,31 @@
 #include "DraggablePanel.h"
 #include "PanelContainer.h"
 
+FocusScrollingViewport::FocusScrollingViewport()
+{
+    juce::Desktop::getInstance().addFocusChangeListener(this);
+}
+
+FocusScrollingViewport::~FocusScrollingViewport()
+{
+    juce::Desktop::getInstance().removeFocusChangeListener(this);
+}
+
+void FocusScrollingViewport::globalFocusChanged(juce::Component* focused)
+{
+    auto* content = getViewedComponent();
+    if (focused == nullptr || content == nullptr || !content->isParentOf(focused))
+        return;
+
+    const auto view = getViewArea();
+    const auto bounds = content->getLocalArea(focused, focused->getLocalBounds());
+    const int margin = juce::jlimit(0, 12, view.getHeight() - bounds.getHeight());
+    if (bounds.getY() < view.getY())
+        setViewPosition(view.getX(), bounds.getY() - margin);
+    else if (bounds.getBottom() > view.getBottom())
+        setViewPosition(view.getX(), juce::jmin(bounds.getY(), bounds.getBottom() - view.getHeight() + margin));
+}
+
 DraggablePanel::DraggablePanel(const juce::String& id, const juce::String& panelTitle)
     : panelId(id), title(panelTitle)
 {

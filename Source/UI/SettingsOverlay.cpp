@@ -11,7 +11,7 @@ SettingsOverlay::SettingsOverlay(SettingsManager *settingsManager,
   setOpaque(false);
   setInterceptsMouseClicks(true, true);
   setTitle(TR("settings.title"));
-  setFocusContainerType(juce::Component::FocusContainerType::focusContainer);
+  setFocusContainerType(juce::Component::FocusContainerType::keyboardFocusContainer);
   setWantsKeyboardFocus(false);
 
   settingsComponent =
