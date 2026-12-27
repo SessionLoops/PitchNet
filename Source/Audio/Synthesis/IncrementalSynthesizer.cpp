@@ -1520,14 +1520,15 @@ void IncrementalSynthesizer::synthesizeRegion(ProgressCallback onProgress,
 
   // PSOLA's two input curves: where each output frame reads from in the
   // original audio, and how far its pitch has to move once it gets there.
-  // Built here on the message thread while the project is stable.
+  // Built here on the message thread while the project is stable. The neural
+  // path uses them too, to match its output's level to the original.
   DspSynthesisRequest dspRequest;
-  if (usePsola) {
+  {
     const auto sourceFrameMap = buildSourceFrameMap(startFrame, endFrame);
     auto pitchRatio =
         buildPitchRatioCurve(startFrame, endFrame, sourceFrameMap, adjustedF0Range);
 
-    if (sourceFrameMap.empty() || pitchRatio.empty()) {
+    if (usePsola && (sourceFrameMap.empty() || pitchRatio.empty())) {
       if (onComplete)
         onComplete(false);
       return;
@@ -1535,8 +1536,8 @@ void IncrementalSynthesizer::synthesizeRegion(ProgressCallback onProgress,
 
     // Copy only the span the curves actually reach, plus a window of context
     // on each side, rather than the whole track on every keystroke.
-    double minSourceFrame = sourceFrameMap.front();
-    double maxSourceFrame = sourceFrameMap.front();
+    double minSourceFrame = sourceFrameMap.empty() ? startFrame : sourceFrameMap.front();
+    double maxSourceFrame = minSourceFrame;
     for (double frame : sourceFrameMap) {
       minSourceFrame = std::min(minSourceFrame, frame);
       maxSourceFrame = std::max(maxSourceFrame, frame);
@@ -1553,14 +1554,17 @@ void IncrementalSynthesizer::synthesizeRegion(ProgressCallback onProgress,
         (static_cast<int>(std::ceil(maxSourceFrame)) + 1) * hopSize + context, 0,
         totalSourceSamples);
 
-    if (sourceEnd <= sourceStart || origWaveform.getNumChannels() <= 0) {
+    const bool hasSource =
+        sourceEnd > sourceStart && origWaveform.getNumChannels() > 0;
+    if (usePsola && !hasSource) {
       if (onComplete)
         onComplete(false);
       return;
     }
 
-    const float *sourcePtr = origWaveform.getReadPointer(0);
-    dspRequest.source.assign(sourcePtr + sourceStart, sourcePtr + sourceEnd);
+    const float *sourcePtr = hasSource ? origWaveform.getReadPointer(0) : nullptr;
+    if (hasSource)
+      dspRequest.source.assign(sourcePtr + sourceStart, sourcePtr + sourceEnd);
     dspRequest.sourceStartSample = sourceStart;
     dspRequest.sourceFrame = sourceFrameMap;
     dspRequest.pitchRatio = std::move(pitchRatio);
@@ -2474,8 +2478,15 @@ void IncrementalSynthesizer::synthesizeRegion(ProgressCallback onProgress,
       if (frame >= 0 && frame < static_cast<int>(voicedMask.size()) &&
           voicedMask[static_cast<size_t>(frame)])
         voicedRange[static_cast<size_t>(frame - startFrame)] = 1;
+    auto onInferred = [request = std::move(dspRequest),
+                       deliver = std::function<void(std::vector<float>)>(
+                           std::move(onRendered))](std::vector<float> audio) {
+      if (!audio.empty())
+        PsolaSynthesizer::matchLevel(audio, request);
+      deliver(std::move(audio));
+    };
     vocoder->inferAsync(std::move(melRange), std::move(adjustedF0Range),
-                        std::move(onRendered), capturedCancelFlag,
+                        std::move(onInferred), capturedCancelFlag,
                         std::move(voicedRange));
   }
 }
