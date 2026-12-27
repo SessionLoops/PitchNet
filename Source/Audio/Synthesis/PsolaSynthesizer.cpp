@@ -85,6 +85,55 @@ double normalisedCorrelation(const std::vector<float> &x, int centreA,
 }
 
 
+/**
+ * A 16-point windowed-sinc kernel for one sub-sample shift. A grain's shift is
+ * the same for all its samples, so it is worked out once per grain. A whole
+ * number of samples reads the source exactly.
+ */
+struct FractionalShift
+{
+  int whole = 0;
+  bool exact = true;
+  float tap[16] = {};
+
+  explicit FractionalShift(double shift) {
+    whole = static_cast<int>(std::floor(shift));
+    double frac = shift - whole;
+    if (frac > 1.0 - 1.0e-6) {
+      ++whole;
+      frac = 0.0;
+    }
+    exact = frac < 1.0e-6;
+    if (exact)
+      return;
+    const double s = std::sin(M_PI * frac);
+    double sum = 0.0;
+    for (int k = -7; k <= 8; ++k) {
+      const double t = frac - k;
+      const double value = ((k & 1) ? -s : s) / (M_PI * t) *
+                           (0.5 + 0.5 * std::cos(M_PI * t / 8.0));
+      tap[k + 7] = static_cast<float>(value);
+      sum += value;
+    }
+    for (float &value : tap)
+      value = static_cast<float>(value / sum);
+  }
+
+  float read(const std::vector<float> &x, int index) const {
+    const int base = index + whole;
+    const int size = static_cast<int>(x.size());
+    if (exact)
+      return base >= 0 && base < size ? x[static_cast<size_t>(base)] : 0.0f;
+    float out = 0.0f;
+    for (int k = -7; k <= 8; ++k) {
+      const int i = base + k;
+      if (i >= 0 && i < size)
+        out += x[static_cast<size_t>(i)] * tap[k + 7];
+    }
+    return out;
+  }
+};
+
 /// RMS over a window centred on @p centre, clipped to the buffer.
 double windowRms(const std::vector<float> &buffer, int centre, int halfWidth) {
   const int size = static_cast<int>(buffer.size());
@@ -269,6 +318,24 @@ PsolaSynthesizer::render(const Request &request,
   if (isCancelled(cancelFlag))
     return {};
 
+  // Where each mark sits between samples. A period is rarely a whole number of
+  // samples; placing grains on whole samples jitters every pulse by up to half a
+  // sample, heard as roughness.
+  std::vector<double> fraction(marks.size(), 0.0);
+  for (size_t i = 1; i < marks.size(); ++i) {
+    const double period = periodAt(request, marks[i]);
+    if (marks[i] - marks[i - 1] > 1.5 * period)
+      continue; // a new voiced run
+    const int half = std::max(4, static_cast<int>(period * 0.5));
+    const double before = normalisedCorrelation(x, marks[i - 1], marks[i] - 1, half);
+    const double here = normalisedCorrelation(x, marks[i - 1], marks[i], half);
+    const double after = normalisedCorrelation(x, marks[i - 1], marks[i] + 1, half);
+    const double curve = before - 2.0 * here + after;
+    const double step =
+        curve < -1.0e-12 ? std::clamp(0.5 * (before - after) / curve, -0.5, 0.5) : 0.0;
+    fraction[i] = std::clamp(fraction[i - 1] + step, -1.0, 1.0);
+  }
+
   // Grains straddle their placement point, so both ends need room for one.
   const int pad = static_cast<int>(std::lround(
       2.0 * static_cast<double>(request.sampleRate) / kMinPeriodHz));
@@ -402,7 +469,7 @@ PsolaSynthesizer::render(const Request &request,
         const double spacing = std::abs(
             static_cast<double>(marks[static_cast<size_t>(neighbour)] - grainCentre));
         if (spacing > 1.0 && spacing > 0.5 * f0Period && spacing < 2.0 * f0Period)
-          period = spacing;
+          period = std::abs(marks[static_cast<size_t>(neighbour)] + fraction[static_cast<size_t>(neighbour)] - grainCentre - fraction[static_cast<size_t>(index)]);
       }
 
       const double synthesisPeriod = period / ratioAt(outputPosition);
@@ -492,7 +559,7 @@ PsolaSynthesizer::render(const Request &request,
       if (slope > 1.0e-3) {
         // The snap error is in source samples, so divide by the local
         // d(source)/d(output) to land back in output samples.
-        const double correction = (static_cast<double>(grainCentre) - sourcePosition) / slope;
+        const double correction = (static_cast<double>(grainCentre) + fraction[static_cast<size_t>(index)] - sourcePosition) / slope;
 
         // Only anchor once a grain is actually near a mark. In the pre-roll,
         // before the first mark, the nearest one can be thousands of samples
@@ -519,23 +586,32 @@ PsolaSynthesizer::render(const Request &request,
       placementPosition += advance;
 
     // Hann grain of length 2 * grainHalf, added at the output position.
-    const int placement = static_cast<int>(std::lround(placementPosition)) + pad;
-    for (int offset = -grainHalf; offset < grainHalf; ++offset) {
-      const int destination = placement + offset;
+    const double placement = placementPosition + pad;
+    // unvoiced: read exactly where the time map says
+    const double centre = voiced ? grainCentre + fraction[static_cast<size_t>(index)] : sourcePosition;
+    // unshifted audio stays a sample-exact copy
+    const double placed = std::abs(ratioAt(outputPosition) - 1.0f) < 1.0e-4f
+                              ? pad + centre + std::round(placement - pad - centre)
+                              : placement;
+    // source position = destination + shift, the same for the whole grain
+    const FractionalShift shift(centre - placed);
+    const int firstDest = static_cast<int>(std::ceil(placed - grainHalf));
+    for (int destination = firstDest; destination < placed + grainHalf; ++destination) {
       if (destination < 0 || destination >= paddedLength)
         continue;
-      const int sourceIndex = grainCentre + offset;
-      if (sourceIndex < 0 || sourceIndex >= numSourceSamples)
+      const double offset = destination - placed;
+      const double sourceIndex = centre + offset;
+      if (sourceIndex < 0 || sourceIndex > numSourceSamples - 1)
         continue;
 
       const double phase =
-          (static_cast<double>(offset + grainHalf) + 0.5) /
+          (offset + grainHalf + 0.5) /
           static_cast<double>(2 * grainHalf);
       const float window =
           static_cast<float>(0.5 - 0.5 * std::cos(2.0 * M_PI * phase));
 
       padded[static_cast<size_t>(destination)] +=
-          x[static_cast<size_t>(sourceIndex)] * window;
+          shift.read(x, destination) * window;
       envelope[static_cast<size_t>(destination)] += window;
     }
 
