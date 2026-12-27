@@ -297,7 +297,7 @@ int main (int argc, char** argv)
     }
 
     const int n = 3 * kRate - (3 * kRate) % kHop;
-    const double shifts[] = { -12, -5, -2, -1, 1, 2, 5, 12 };
+    const double shifts[] = { -12, -7, -5, -2, -1, 1, 2, 5, 12 };
     std::printf ("PitchNet PSOLA quality harness (synthetic voices, ideal = same tract at the new pitch)%s\n\n", g_steady ? " [steady pitch]" : "");
     std::printf ("%-18s %6s | %9s %9s %5s | %7s | %8s %8s | %7s\n", "voice", "shift", "pitch med", "pitch p95", "oct", "harm dB", "HNR out", "HNR ideal", "level/in");
 
@@ -313,7 +313,9 @@ int main (int argc, char** argv)
             const auto out = PsolaSynthesizer::render (req);
             if ((int) out.size() != req.numOutputFrames * kHop) { ++failures; std::printf ("%-18s %+5.0f | render returned %zu samples\n", v.name, st, out.size()); continue; }
             const auto r = compare (out, ideal, src, v, ratio, (int) out.size());
-            std::printf ("%-18s %+5.0f | %7.1f c %7.1f c %5d | %7.2f | %8.1f %8.1f | %+6.2f\n", v.name, st, r.pitchMedCents, r.pitchP95Cents, r.octaveErrors, r.lsd, r.hnrOut, r.hnrIdeal, r.levelDb);
+            double pkOut = 0, pkIn = 0; for (float x : out) pkOut = std::max (pkOut, (double) std::abs (x)); for (float x : src) pkIn = std::max (pkIn, (double) std::abs (x));
+            const double peakDb = 20.0 * std::log10 ((pkOut + 1e-9) / (pkIn + 1e-9));
+            std::printf ("%-18s %+5.0f | %7.1f c %7.1f c %5d | %7.2f | %8.1f %8.1f | %+6.2f | peak %+5.1f\n", v.name, st, r.pitchMedCents, r.pitchP95Cents, r.octaveErrors, r.lsd, r.hnrOut, r.hnrIdeal, r.levelDb, peakDb);
             check (r.octaveErrors == 0, "octave errors", r.octaveErrors, 0);
             check (r.pitchMedCents < 8.0, "median pitch error (cents)", r.pitchMedCents, 8.0);
             check (r.lsd < 9.0, "harmonic level error vs ideal (dB)", r.lsd, 9.0);
@@ -429,6 +431,8 @@ int main (int argc, char** argv)
             if (r > worstRatio) { worstRatio = r; worstSt = st; }
         }
         std::printf ("  worst step ratio %.2f at %+d st\n", worstRatio, worstSt);
+        // the same step against the source's own largest step: PSOLA re-lays the source's pulses, so a seam click would stand out here
+        std::printf ("  largest step at -12 st / the source's largest step: %.2f\n", stepOf (PsolaSynthesizer::render (makeRequest (v, clean, -12))) / (stepOf (clean) + 1e-9));
         check (worstRatio < 3.0, "no clicks: largest step against the ideal's", worstRatio, 3.0);
 
         // the same note with 40 dB SNR white noise; pitch must still hold

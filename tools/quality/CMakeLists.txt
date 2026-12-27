@@ -3,7 +3,7 @@
 # The engine sources are copied unchanged into the build folder next to a small JuceHeader.h that pulls in only the JUCE
 # modules the engines use, so the harness does not need the GUI libraries.
 cmake_minimum_required(VERSION 3.22)
-project(pitchnet_quality CXX)
+project(pitchnet_quality C CXX)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 if(NOT JUCE_DIR)
