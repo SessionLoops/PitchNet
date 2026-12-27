@@ -4177,6 +4177,28 @@ bool PitchNetAudioProcessor::hydrateAraRegionProject(
   return true;
 }
 
+void PitchNetAudioProcessor::renderPendingAraEdits(
+    const juce::String &regionKey, PitchNetAudioModification &modification) {
+  auto *project = findAraRegionProject(regionKey);
+  if (project == nullptr || isPolyphonicProject(*project) ||
+      !projectHasSourceData(*project))
+    return;
+
+  int first = std::numeric_limits<int>::max();
+  int last = -1;
+  for (const auto &note : project->getNotes()) {
+    if (note.isRest() || !note.isDirty() || !note.isSynthDirty())
+      continue;
+    first = std::min(first, std::min(note.getStartFrame(), note.getSrcStartFrame()));
+    last = std::max(last, std::max(note.getEndFrame(), note.getSrcEndFrame()));
+  }
+  if (last < 0)
+    return;
+
+  project->markNoteEditDirtyRange(first, last);
+  requestPluginProjectRender(*project, &modification);
+}
+
 void PitchNetAudioProcessor::setAsidePolyphonicTake(Project &project) {
   // A clip that is not on the canvas keeps its notes, their levels and its
   // edits, but not the analysis (masks, about 20 MB per minute of dense
