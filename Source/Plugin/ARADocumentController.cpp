@@ -1798,6 +1798,28 @@ void PitchNetDocumentController::didEnableAudioSourceSamplesAccess(
   currentAudioSource = audioSource;
   currentDocument = document;
 
+  // A host that never opens the editor (a headless ARA host such as Recorder 8
+  // asking only for notes) sends no region selection, so nothing is bound yet.
+  // Bind the source's first usable region so its notes can be analysed.
+  if (currentPlaybackRegion == nullptr) {
+    for (auto *modification : audioSource->getAudioModifications()) {
+      if (!modification)
+        continue;
+      for (auto *region : modification->getPlaybackRegions()) {
+        if (!region || !shouldProcessPlaybackRegion(region))
+          continue;
+        currentPlaybackRegion = region;
+        if (!currentRegionSequence)
+          currentRegionSequence = region->getRegionSequence();
+        break;
+      }
+      if (currentPlaybackRegion)
+        break;
+    }
+  }
+  ARA_DIAG("samplesEnabled bound=" +
+           juce::String(currentPlaybackRegion ? 1 : 0));
+
   if (currentPlaybackRegion) {
     if (auto *modification = currentPlaybackRegion->getAudioModification();
         modification != nullptr &&
@@ -1809,9 +1831,13 @@ void PitchNetDocumentController::didEnableAudioSourceSamplesAccess(
 
 void PitchNetDocumentController::requestRegionCanvasAnalysis(
     juce::ARAPlaybackRegion *region) {
+  auto *processor = getRegionCanvasProcessor();
+  ARA_DIAG("canvasRequestEnter hostEditing=" + juce::String(hostEditing ? 1 : 0) +
+           " region=" + juce::String(region ? 1 : 0) +
+           " processor=" + juce::String(processor ? 1 : 0) + " workerRunning=" +
+           juce::String(processor && processor->isAraCanvasWorkerRunning() ? 1 : 0));
   if (hostEditing)
     return;
-  auto *processor = getRegionCanvasProcessor();
   if (region == nullptr || processor == nullptr ||
       processor->isAraCanvasWorkerRunning())
     return;
