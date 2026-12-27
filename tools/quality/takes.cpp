@@ -66,7 +66,7 @@ Buffer readTake(const juce::File& file, double seconds)
     int best = 0; float loud = -1;
     for (int a = 0; a + n <= all.getNumSamples(); a += (int)rate)
         if (const float l = all.getRMSLevel(0, a, n); l > loud) { loud = l; best = a; }
-    const int out = (int)(n * kRate / rate);
+    const int out = (int)((double)n * kRate / rate);
     Buffer y((size_t)out);
     if (std::abs(rate - kRate) < 0.5) std::copy_n(all.getReadPointer(0, best), out, y.data());
     else
