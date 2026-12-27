@@ -1,4 +1,5 @@
 #include "IncrementalSynthesizer.h"
+#include "PeakCeiling.h"
 #include "CommitPhaseAlign.h"
 #include "BreathSibilanceProtection.h"
 #include "FormantShifter.h"
@@ -1506,6 +1507,11 @@ void IncrementalSynthesizer::synthesizeRegion(ProgressCallback onProgress,
   const int formantSampleRate = audioData.sampleRate;
   const bool hasGlobalFormant = std::abs(project->getFormantShift()) > 0.001f;
 
+  const float originalPeak =
+      origWaveform.getNumChannels() > 0
+          ? origWaveform.getMagnitude(0, 0, totalOrigSamples)
+          : 0.0f;
+
   // Mel is the neural vocoder's input and is not cheap to copy, so the PSOLA
   // path skips building it entirely.
   std::vector<std::vector<float>> melRange;
@@ -1626,7 +1632,7 @@ void IncrementalSynthesizer::synthesizeRegion(ProgressCallback onProgress,
       [state = state, capturedCancelFlag, capturedProject, capturedStartFrame,
        capturedEndFrame, hopSize, currentJobId, onComplete, reportFailure, elapsedText,
        formantShifts, formantF0, formantSampleRate, hasGlobalFormant,
-       hasDirtyNoteAnchors, f0DirtyStart, f0DirtyEnd, usePsola,
+       originalPeak, hasDirtyNoteAnchors, f0DirtyStart, f0DirtyEnd, usePsola,
        capturedNoteCount, commitFrameRanges = std::move(commitFrameRanges),
        blendMask = std::move(blendMask),
        originalSegment = std::move(originalSegment),
@@ -1657,7 +1663,7 @@ void IncrementalSynthesizer::synthesizeRegion(ProgressCallback onProgress,
                      f0DirtyStart, f0DirtyEnd, capturedNoteCount,
                      commitFrameRanges, blendMask, originalSegment,
                      audioMovePatches, formantShifts, formantF0, formantSampleRate, hasGlobalFormant,
-                     usePsola, synthesizedAudio = std::move(synthesizedAudio)]() mutable {
+                     usePsola, originalPeak, synthesizedAudio = std::move(synthesizedAudio)]() mutable {
           if (currentJobId != state->jobId.load())
             return;
           if (capturedCancelFlag->load()) {
@@ -1733,6 +1739,10 @@ void IncrementalSynthesizer::synthesizeRegion(ProgressCallback onProgress,
             }
             return;
           }
+
+          // Both engines match the original's loudness; hold the peaks to the
+          // original's own, so a downward shift of a hot take cannot clip.
+          peakceiling::apply(synthesizedAudio, originalPeak, formantSampleRate);
 
           juce::MessageManager::callAsync(
               [state = state, capturedCancelFlag, capturedProject, capturedStartFrame,
