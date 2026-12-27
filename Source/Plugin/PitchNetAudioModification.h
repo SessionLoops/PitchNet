@@ -5,6 +5,8 @@
 
 #if JucePlugin_Enable_ARA
 
+#include "AraNoteContent.h"
+
 #include <atomic>
 #include <memory>
 
@@ -87,6 +89,7 @@ public:
             sourceModification->processedAudio->startSampleInModification);
       }
       projectArchive = sourceModification->projectArchive;
+      publishedNotes = sourceModification->publishedNotes;
     }
   }
 
@@ -123,6 +126,29 @@ public:
 
     const juce::SpinLock::ScopedLockType lock(processedAudioLock);
     projectArchive = juce::MemoryBlock(data, sizeInBytes);
+  }
+
+  // Notes offered to the ARA host (kARAContentTypeNotes). Held as plain data so
+  // the host can read them from its own thread without touching the Project.
+  // Returns true when the list actually changed, so the caller only tells the
+  // host about a real change.
+  bool setPublishedNotes(std::vector<pitchnet::ara::PublishedNote> notes) const {
+    const juce::SpinLock::ScopedLockType lock(processedAudioLock);
+    auto same = [](const pitchnet::ara::PublishedNote &x,
+                   const pitchnet::ara::PublishedNote &y) {
+      return x.startSec == y.startSec && x.endSec == y.endSec &&
+             x.pitch == y.pitch && x.volume == y.volume;
+    };
+    if (notes.size() == publishedNotes.size() &&
+        std::equal(notes.begin(), notes.end(), publishedNotes.begin(), same))
+      return false;
+    publishedNotes = std::move(notes);
+    return true;
+  }
+
+  std::vector<pitchnet::ara::PublishedNote> copyPublishedNotes() const {
+    const juce::SpinLock::ScopedLockType lock(processedAudioLock);
+    return publishedNotes;
   }
 
   void clearProjectArchive() const {
@@ -252,6 +278,7 @@ private:
   mutable juce::SpinLock processedAudioLock;
   std::unique_ptr<ProcessedRegionData> processedAudio;
   mutable juce::MemoryBlock projectArchive;
+  mutable std::vector<pitchnet::ara::PublishedNote> publishedNotes;
 };
 
 #endif // JucePlugin_Enable_ARA

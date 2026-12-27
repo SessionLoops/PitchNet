@@ -270,6 +270,12 @@ public:
   // regionKey.
   bool serializeAraRegionProject(const juce::String &regionKey,
                                  juce::MemoryBlock &out) const;
+  // Offer the region's current notes to the ARA host (kARAContentTypeNotes):
+  // copies them, in modification seconds with pitch correction applied, onto
+  // the modification and, when they changed and this is the message thread,
+  // tells the host. Call after the region's project changes.
+  void publishAraNotes(PitchNetAudioModification &modification,
+                       const juce::String &regionKey) const;
   bool hasAraRegionProject(const juce::String &regionKey) const;
   bool araRegionProjectNeedsSourceHydration(
       const juce::String &regionKey) const;
