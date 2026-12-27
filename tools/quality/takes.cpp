@@ -116,6 +116,17 @@ Buffer sing(const Singer& s, double ratio, double gain)
             const double o = (1 - r) * y[(size_t)i] + a1 * y1 + a2 * y2; y2 = y1; y1 = o; y[(size_t)i] = o;
         }
     }
+    // breath above the formants (3 kHz and up), as every real voice has
+    {
+        double hp1 = 0, hp2 = 0, lastIn = 0, last1 = 0; const double k = std::exp(-2 * kPi * 3000.0 / kRate);
+        for (int i = 0; i < n; ++i)
+        {
+            const double t = i / (double)kRate, inNote = std::fmod(t, 0.75), env = std::clamp(std::min(inNote / 0.03, (0.70 - inNote) / 0.04), 0.0, 1.0);
+            const double white = 2.0 * random.nextDouble() - 1.0;
+            hp1 = k * (hp1 + white - lastIn); lastIn = white; hp2 = k * (hp2 + hp1 - last1); last1 = hp1;
+            y[(size_t)i] += env * 0.012 * s.breath * hp2;
+        }
+    }
     if (gain <= 0) { double pk = 1e-9; for (double v : y) pk = std::max(pk, std::abs(v)); gain = 0.5 / pk; }
     Buffer out((size_t)n + 1);
     for (int i = 0; i < n; ++i) out[(size_t)i] = (float)(gain * y[(size_t)i]);
@@ -327,7 +338,14 @@ int main(int argc, char** argv)
             const auto out = editor.move(*analysed, st, type, ms);
             if (out.empty()) { std::printf("%-26s %-6s %+4d | no render\n", take.name.toRawUTF8(), engine.toRawUTF8(), st); continue; }
             auto s = score(take.x, out, voiced, st); s.ms = ms;
-            if (take.singer) { auto ideal = sing(*take.singer, std::pow(2.0, st / 12.0), take.gain); ideal.pop_back(); s.ideal = distance(out, ideal); }
+            if (take.singer)
+            {
+                auto ideal = sing(*take.singer, std::pow(2.0, st / 12.0), take.gain); ideal.pop_back();
+                // the engines keep the original's loudness on purpose: compare the sound, not the level
+                double a = 0, b = 0; for (float v : kWeighted(out)) a += v * (double)v; for (float v : kWeighted(ideal)) b += v * (double)v;
+                for (auto& v : ideal) v *= (float)std::sqrt(a / b);
+                s.ideal = distance(out, ideal);
+            }
             if (keep != juce::File()) write(keep.getChildFile(take.name.replaceCharacter('/', '_') + "_" + engine + "_" + word + ".wav"), out);
             if (roundTrip) if (const auto again = editor.analyse(out)) { double unused = 0; const auto back = editor.move(*again, -st, type, unused); if (!back.empty()) s.rt = distance(back, take.x); }
             print(take.name, engine, st, s); totals[{engine, st}].all.push_back(s);

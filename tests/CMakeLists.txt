@@ -33,6 +33,7 @@ set(PITCHNET_TEST_SOURCES
     NoteUndoTests.cpp
     OctaveErrorRepairTests.cpp
     OriginalWaveformRestoreTests.cpp
+    PeakCeilingTests.cpp
     PendingRenderTests.cpp
     PitchDrawingTests.cpp
     PitchCurveGapTests.cpp
