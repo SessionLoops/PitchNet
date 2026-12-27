@@ -1,0 +1,344 @@
+// Scores both synthesis engines through the editor's own path (analysis, note edit, render, splice) on recordings and on synthetic voices.
+//
+//   pitchnet_takes [--engines psola,neural] [--shifts -12,-5,5,12] [--seconds 12] [--roundtrip] [--synthetic] [--keep <folder>] <recording> ...
+//
+// Every note of a take is moved by the shift. Without a perfect version to compare with, a recording is scored by
+//   loud    loudness against the source over the sung parts (K-weighted, dB); level: the median note-frame error (dB)
+//   peak    the take's highest peak against the source's (dB); pk95: the 95th percentile of the same per 93 ms
+//   cents   the median pitch error against the moved source; gross: frames more than a semitone off or unreadable (%)
+//   rough   aperiodicity added to the source's own (dB; higher is rougher)
+//   env     the change of the long-term band levels, 300 Hz to 10 kHz, after matching loudness (dB rms); air: the same for 10-16 kHz, signed
+//   clicks  1 ms bursts above 6 kHz that stand 12 dB clear of the source's around them, per second of singing
+//   rt      with --roundtrip: moved, analysed again and moved back, against the original (ERB-band spectrogram, dB)
+// and a synthetic voice also by   ideal   the same voice sung at the new pitch (ERB-band spectrogram, dB).
+// Recordings are only read. Needs Resources/models in the working folder or beside the program.
+#include "../../Source/Audio/EditorController.h"
+#include "../../Source/Utils/OnnxRuntime.h"
+#include "../../Source/Utils/PitchCurveProcessor.h"
+#include <cmath>
+#include <complex>
+#include <cstdio>
+#include <functional>
+#include <map>
+
+namespace
+{
+constexpr int kRate = 44100;
+constexpr double kPi = 3.14159265358979323846;
+using Buffer = std::vector<float>;
+
+double db(double power) { return 10.0 * std::log10(power + 1e-14); }
+double median(std::vector<double> v) { if (v.empty()) return NAN; std::sort(v.begin(), v.end()); return v[v.size() / 2]; }
+double percentile(std::vector<double> v, double p) { if (v.empty()) return NAN; std::sort(v.begin(), v.end()); return v[(size_t)(p * (double)(v.size() - 1))]; }
+
+bool waitFor(const std::function<bool()>& done, int seconds)
+{
+    const auto end = juce::Time::getMillisecondCounter() + (juce::uint32)seconds * 1000u;
+    while (!done())
+    {
+        if (juce::Time::getMillisecondCounter() > end) return false;
+        juce::MessageManager::getInstance()->runDispatchLoopUntil(5);
+    }
+    return true;
+}
+
+void write(const juce::File& file, const Buffer& x)
+{
+    file.deleteFile();
+    juce::WavAudioFormat format;
+    std::unique_ptr<juce::OutputStream> stream = file.createOutputStream();
+    auto writer = format.createWriterFor(stream, juce::AudioFormatWriterOptions{}.withSampleRate(kRate).withNumChannels(1).withBitsPerSample(24));
+    const float* p = x.data();
+    if (writer) writer->writeFromFloatArrays(&p, 1, (int)x.size());
+}
+
+// The loudest stretch of a recording: first channel, 44.1 kHz
+Buffer readTake(const juce::File& file, double seconds)
+{
+    juce::AudioFormatManager formats;
+    formats.registerBasicFormats();
+    std::unique_ptr<juce::AudioFormatReader> reader(formats.createReaderFor(file));
+    if (!reader) return {};
+    juce::AudioBuffer<float> all(1, (int)reader->lengthInSamples);
+    reader->read(&all, 0, all.getNumSamples(), 0, true, false);
+    const double rate = reader->sampleRate;
+    const int n = std::min(all.getNumSamples(), (int)(seconds * rate));
+    int best = 0; float loud = -1;
+    for (int a = 0; a + n <= all.getNumSamples(); a += (int)rate)
+        if (const float l = all.getRMSLevel(0, a, n); l > loud) { loud = l; best = a; }
+    const int out = (int)(n * kRate / rate);
+    Buffer y((size_t)out);
+    if (std::abs(rate - kRate) < 0.5) std::copy_n(all.getReadPointer(0, best), out, y.data());
+    else
+    {
+        juce::WindowedSincInterpolator sinc;
+        sinc.process(rate / kRate, all.getReadPointer(0, best), y.data(), out, all.getNumSamples() - best, 0);
+    }
+    return y;
+}
+
+// ---------- the synthetic singer: jittered glottal pulses with breath noise, vibrato, through moving formants ----------
+struct Singer { const char* name; double f0; double breath; };
+const Singer kSingers[] = { { "synthetic low", 110.0, 0.02 }, { "synthetic mid", 196.0, 0.04 }, { "synthetic high", 330.0, 0.05 } };
+
+Buffer sing(const Singer& s, double ratio, double gain)
+{
+    const int n = 6 * kRate;
+    std::vector<double> y((size_t)n, 0.0);
+    const double steps[] = { 0, 2, 4, 5, 4, 0, -1, 0 };
+    juce::Random random(7);
+    double phase = 0, last = 0, jitter = 0, noiseLp = 0;
+    for (int i = 0; i < n; ++i)
+    {
+        const double t = i / (double)kRate, inNote = std::fmod(t, 0.75);
+        const int note = std::min(7, (int)(t / 0.75));
+        const double f = s.f0 * ratio * std::pow(2.0, (steps[note] + 0.35 * std::sin(2 * kPi * 5.3 * t) * std::min(1.0, inNote / 0.3) + 0.03 * jitter) / 12.0);
+        phase += f / kRate;
+        if (phase >= 1.0) { phase -= 1.0; jitter = 2.0 * random.nextDouble() - 1.0; }
+        const double flow = phase < 0.4 ? 0.5 * (1.0 - std::cos(kPi * phase / 0.4)) : phase < 0.6 ? std::cos(0.5 * kPi * (phase - 0.4) / 0.2) : 0.0;
+        const double env = std::clamp(std::min(inNote / 0.03, (0.70 - inNote) / 0.04), 0.0, 1.0);
+        const double white = 2.0 * random.nextDouble() - 1.0;
+        noiseLp += 0.5 * (white - noiseLp);
+        // the pulse per second carries the same flow whatever the pitch; the breath follows the open phase
+        y[(size_t)i] = env * ((flow - last) * 30.0 + s.breath * noiseLp * (0.3 + 0.7 * flow));
+        last = flow;
+    }
+    const double vowels[3][4] = { { 700, 1220, 2600, 3300 }, { 530, 1840, 2480, 3400 }, { 400, 800, 2600, 3300 } };
+    const double bw[] = { 80, 90, 120, 130 };
+    for (int k = 0; k < 4; ++k)
+    {
+        double y1 = 0, y2 = 0;
+        for (int i = 0; i < n; ++i)
+        {
+            const double t = i / (double)kRate / 1.5; const int a = (int)t % 3, b = (a + 1) % 3; const double mix = t - std::floor(t);
+            const double fr = vowels[a][k] + (vowels[b][k] - vowels[a][k]) * mix;
+            const double r = std::exp(-kPi * bw[k] / kRate), a1 = 2 * r * std::cos(2 * kPi * fr / kRate), a2 = -r * r;
+            const double o = (1 - r) * y[(size_t)i] + a1 * y1 + a2 * y2; y2 = y1; y1 = o; y[(size_t)i] = o;
+        }
+    }
+    if (gain <= 0) { double pk = 1e-9; for (double v : y) pk = std::max(pk, std::abs(v)); gain = 0.5 / pk; }
+    Buffer out((size_t)n + 1);
+    for (int i = 0; i < n; ++i) out[(size_t)i] = (float)(gain * y[(size_t)i]);
+    out[(size_t)n] = (float)gain;                      // (carried to the ideal, so both share one scale)
+    return out;
+}
+
+// ---------- measurement ----------
+struct Reading { double hz = 0, aperiodic = 1; };
+Reading yin(const float* x)                          // 4096 samples
+{
+    constexpr int len = 4096, tMin = kRate / 1200, tMax = 1250;
+    static thread_local std::vector<float> cm((size_t)tMax + 1);
+    double run = 0; Reading r;
+    for (int tau = 1; tau <= tMax; ++tau)
+    {
+        float s = 0; const float* y = x + tau;
+        for (int i = 0; i < len - tMax; ++i) { const float e = x[i] - y[i]; s += e * e; }
+        run += s; cm[(size_t)tau] = run > 0 ? (float)(s * tau / run) : 1.0f;
+    }
+    int at = -1;
+    for (int tau = tMin; tau < tMax; ++tau)
+        if (cm[(size_t)tau] < 0.25f) { while (tau + 1 < tMax && cm[(size_t)tau + 1] < cm[(size_t)tau]) ++tau; at = tau; break; }
+    if (at < 0) return r;
+    const double a = cm[(size_t)at - 1], b = cm[(size_t)at], c = cm[(size_t)at + 1], den = a - 2 * b + c, d = std::abs(den) > 1e-12 ? 0.5 * (a - c) / den : 0.0;
+    r.hz = kRate / (at + d); r.aperiodic = std::max(1e-5, b - 0.25 * (a - c) * d);
+    return r;
+}
+
+// 40 ERB-spaced band powers, 80 Hz to 18 kHz, of 2048 Hann-windowed samples every `hop`
+struct Bands { int frames = 0; std::vector<double> power; double at(int f, int b) const { return power[(size_t)(f * 40 + b)]; } };
+double bandHz(double b) { const double lo = 21.4 * std::log10(1 + 0.00437 * 80), hi = 21.4 * std::log10(1 + 0.00437 * 18000); return (std::pow(10.0, (lo + (hi - lo) * b / 40.0) / 21.4) - 1) / 0.00437; }
+Bands bands(const Buffer& x, int size, int hop = 512)
+{
+    static juce::dsp::FFT fft(11);
+    static std::vector<float> window = [] { std::vector<float> w(2048); for (int i = 0; i < 2048; ++i) w[(size_t)i] = (float)(0.5 - 0.5 * std::cos(2 * kPi * i / 2048)); return w; }();
+    Bands r; std::vector<float> d(4096);
+    for (int a = 0; a + 2048 <= size; a += hop, ++r.frames)
+    {
+        std::fill(d.begin(), d.end(), 0.0f);
+        for (int i = 0; i < 2048; ++i) d[(size_t)i] = x[(size_t)(a + i)] * window[(size_t)i];
+        fft.performFrequencyOnlyForwardTransform(d.data());
+        for (int b = 0; b < 40; ++b)
+        {
+            const int k0 = (int)std::lround(bandHz(b) * 2048 / kRate), k1 = std::max(k0 + 1, (int)std::lround(bandHz(b + 1) * 2048 / kRate));
+            double p = 0; for (int k = k0; k < k1; ++k) p += (double)d[(size_t)k] * d[(size_t)k];
+            r.power.push_back(p);
+        }
+    }
+    return r;
+}
+
+// Mean absolute band-level difference (dB) where either is within 50 dB of the louder's peak
+double distance(const Buffer& a, const Buffer& b)
+{
+    const int n = (int)std::min(a.size(), b.size());
+    const auto x = bands(a, n), y = bands(b, n);
+    double top = 0; for (double p : y.power) top = std::max(top, p);
+    const double floor = top * 1e-5; double sum = 0; long count = 0;
+    for (size_t i = 0; i < x.power.size(); ++i)
+        if (std::max(x.power[i], y.power[i]) > floor) { sum += std::abs(db(std::max(x.power[i], floor)) - db(std::max(y.power[i], floor))); ++count; }
+    return count ? sum / (double)count : 0;
+}
+
+Buffer kWeighted(const Buffer& x)                    // BS.1770 at 44.1 kHz
+{
+    Buffer y = x;
+    const double c[2][5] = { { 1.5308412300503478, -2.6509799951547297, 1.1690790799215869, -1.6636551132560204, 0.7125954280732254 },
+                             { 0.9995600645425144, -1.999120129085029, 0.9995600645425144, -1.989169673629796, 0.9891990357870394 } };
+    for (auto& k : c) { double x1 = 0, x2 = 0, y1 = 0, y2 = 0; for (auto& v : y) { const double in = v, o = k[0] * in + k[1] * x1 + k[2] * x2 - k[3] * y1 - k[4] * y2; x2 = x1; x1 = in; y2 = y1; y1 = o; v = (float)o; } }
+    return y;
+}
+
+Buffer above6k(const Buffer& x)
+{
+    juce::IIRFilter f; Buffer y = x;
+    for (int pass = 0; pass < 2; ++pass) { f.setCoefficients(juce::IIRCoefficients::makeHighPass(kRate, 6000.0)); f.reset(); f.processSamples(y.data(), (int)y.size()); }
+    return y;
+}
+
+struct Score { double loud = 0, level = 0, peak = 0, pk95 = 0, cents = 0, gross = 0, rough = 0, env = 0, air = 0, clicks = 0, rt = NAN, ideal = NAN, ms = 0; };
+
+Score score(const Buffer& src, const Buffer& out, const std::vector<bool>& voiced, double st)
+{
+    Score r; const int n = (int)std::min(src.size(), out.size());
+    // a window counts when every frame it touches is voiced
+    auto sung = [&](int a, int len) { for (int f = a / HOP_SIZE; f <= (a + len - 1) / HOP_SIZE; ++f) if (f < 0 || f >= (int)voiced.size() || !voiced[(size_t)f]) return false; return true; };
+    const auto ks = kWeighted(src), ko = kWeighted(out);
+    double es = 0, eo = 0; std::vector<double> level, pk;
+    for (int a = 0; a + 2048 <= n; a += 1024)
+    {
+        if (!sung(a, 2048)) continue;
+        double s = 0, o = 0, rs = 0, ro = 0;
+        for (int i = a; i < a + 2048; ++i) { s += ks[(size_t)i] * (double)ks[(size_t)i]; o += ko[(size_t)i] * (double)ko[(size_t)i]; rs += src[(size_t)i] * (double)src[(size_t)i]; ro += out[(size_t)i] * (double)out[(size_t)i]; }
+        es += s; eo += o; if (rs > 1e-5) level.push_back(std::abs(db(ro) - db(rs)));
+    }
+    r.loud = db(eo) - db(es); r.level = median(level);
+    auto top = [](const Buffer& x, int a, int b) { float p = 0; for (int i = a; i < b; ++i) p = std::max(p, std::abs(x[(size_t)i])); return (double)p; };
+    r.peak = 2.0 * (db(top(out, 0, n)) - db(top(src, 0, n)));
+    std::vector<double> cents, rough; int frames = 0, bad = 0;
+    for (int a = 0; a + 4096 <= n; a += 1024)
+    {
+        if (!sung(a, 4096)) continue;
+        const double ps = top(src, a, a + 4096);
+        if (ps < 0.003) continue;
+        pk.push_back(2.0 * (db(top(out, a, a + 4096)) - db(ps)));
+        const auto s = yin(src.data() + a);
+        if (s.hz <= 0 || s.aperiodic > 0.1) continue;
+        ++frames; const auto o = yin(out.data() + a);
+        const double e = o.hz > 0 ? 1200.0 * std::log2(o.hz / s.hz) - 100.0 * st : 9999.0;
+        if (std::abs(e) > 100.0) { ++bad; continue; }
+        cents.push_back(std::abs(e)); rough.push_back(db(o.aperiodic) - db(s.aperiodic));
+    }
+    r.pk95 = percentile(pk, 0.95); r.cents = median(cents); r.gross = frames ? 100.0 * bad / frames : NAN; r.rough = median(rough);
+    const auto bs = bands(src, n), bo = bands(out, n); std::vector<double> ls(40), lo(40);
+    for (int f = 0; f < bs.frames; ++f) if (sung(f * 512, 2048)) for (int b = 0; b < 40; ++b) { ls[(size_t)b] += bs.at(f, b); lo[(size_t)b] += bo.at(f, b); }
+    double e = 0, air = 0; int ne = 0, na = 0;
+    for (int b = 0; b < 40; ++b) { const double d = db(lo[(size_t)b]) - db(ls[(size_t)b]) - r.loud, hz = bandHz(b + 0.5); if (hz > 300 && hz < 10000) { e += d * d; ++ne; } else if (hz >= 10000 && hz < 16000) { air += d; ++na; } }
+    r.env = std::sqrt(e / std::max(1, ne)); r.air = air / std::max(1, na);
+    const auto hs = above6k(src), ho = above6k(out); constexpr int ms = 44; std::vector<double> qs, qo;
+    for (int a = 0; a + ms <= n; a += ms) { double s = 0, o = 0; for (int i = a; i < a + ms; ++i) { s += hs[(size_t)i] * (double)hs[(size_t)i]; o += ho[(size_t)i] * (double)ho[(size_t)i]; } qs.push_back(s); qo.push_back(o); }
+    int clicks = 0, windows = 0;
+    for (int k = 20; k + 20 < (int)qs.size(); ++k)
+    {
+        if (!sung(k * ms, ms)) continue;
+        ++windows; double local = 1e-7; for (int j = k - 20; j <= k + 20; ++j) local = std::max(local, qs[(size_t)j]);
+        if (qo[(size_t)k] > 16.0 * local) ++clicks;
+    }
+    r.clicks = windows ? clicks * 1000.0 / windows : 0;
+    return r;
+}
+
+// ---------- the editor's path ----------
+struct Editor
+{
+    EditorController controller{false};
+    Editor() { controller.reloadInferenceModels(false); }
+
+    std::unique_ptr<Project> analyse(const Buffer& x)
+    {
+        const auto file = juce::File::createTempFile(".wav");
+        write(file, x);
+        bool done = false;
+        controller.loadAudioFileAsync(file, [](double, const juce::String&) {}, [&](const juce::AudioBuffer<float>&) { done = true; }, [&] { done = true; });
+        const bool ok = waitFor([&] { return done; }, 300);
+        juce::MessageManager::getInstance()->runDispatchLoopUntil(100);
+        file.deleteFile();
+        auto* p = controller.getProject();
+        return ok && p != nullptr && !p->getNotes().empty() ? std::make_unique<Project>(*p) : nullptr;
+    }
+
+    Buffer move(const Project& analysed, double st, SynthesisEngineType engine, double& ms)
+    {
+        auto& p = *controller.getProject();
+        p = analysed;
+        int first = 1 << 30, last = 0;
+        for (auto& note : p.getNotes())
+        {
+            if (note.isRest()) continue;
+            note.setMidiNote(note.getMidiNote() + (float)st); note.markDirty(); note.markSynthDirty();
+            first = std::min(first, note.getStartFrame()); last = std::max(last, note.getEndFrame());
+        }
+        PitchCurveProcessor::rebuildBaseFromNotes(p);
+        p.markNoteEditDirtyRange(first, last);
+        controller.setSynthesisEngineType(engine);
+        std::atomic<bool> rerun{false}; bool done = false, ok = false;
+        const double t0 = juce::Time::getMillisecondCounterHiRes();
+        controller.resynthesizeIncrementalAsync(p, nullptr, [&](bool good) { ok = good; done = true; }, rerun, true);
+        waitFor([&] { return done; }, 300);
+        ms = juce::Time::getMillisecondCounterHiRes() - t0;
+        if (!ok || controller.getSynthesisEngineType() != engine) return {};
+        const auto& w = p.getAudioData().waveform;
+        return Buffer(w.getReadPointer(0), w.getReadPointer(0) + w.getNumSamples());
+    }
+};
+} // namespace
+
+int main(int argc, char** argv)
+{
+    juce::ScopedJuceInitialiser_GUI gui;
+    juce::StringArray files, engines{"psola", "neural"}, shifts{"-12", "-5", "5", "12"}; double seconds = 12; bool roundTrip = false, synthetic = false; juce::File keep;
+    for (int i = 1; i < argc; ++i)
+    {
+        const juce::String a(argv[i]); const auto next = [&] { return juce::String(i + 1 < argc ? argv[++i] : ""); };
+        if (a == "--engines") engines = juce::StringArray::fromTokens(next(), ",", ""); else if (a == "--shifts") shifts = juce::StringArray::fromTokens(next(), ",", "");
+        else if (a == "--seconds") seconds = next().getDoubleValue(); else if (a == "--roundtrip") roundTrip = true; else if (a == "--synthetic") synthetic = true;
+        else if (a == "--keep") { keep = juce::File(next()); keep.createDirectory(); } else files.add(a);
+    }
+    juce::String error;
+    if (!OnnxRuntime::initialise(&error)) std::printf("no ONNX Runtime: %s\n", error.toRawUTF8());
+    Editor editor;
+    struct Take { juce::String name; Buffer x; const Singer* singer = nullptr; double gain = 0; };
+    std::vector<Take> takes;
+    if (synthetic) for (auto& s : kSingers) { auto x = sing(s, 1.0, 0); Take t; t.name = s.name; t.gain = x.back(); x.pop_back(); t.x = std::move(x); t.singer = &s; takes.push_back(std::move(t)); }
+    for (auto& f : files) { Take t; const juce::File file(f); t.name = file.getParentDirectory().getFileName().substring(0, 12) + "/" + file.getFileNameWithoutExtension(); t.x = readTake(file, seconds); if (t.x.empty()) std::printf("can't read %s\n", f.toRawUTF8()); else takes.push_back(std::move(t)); }
+    std::printf("%-26s %-6s %4s | %6s %5s | %5s %5s | %5s %5s %6s | %5s %6s %6s | %5s %5s | %6s\n", "take", "engine", "st", "loud", "level", "peak", "pk95", "cents", "gross", "rough", "env", "air", "clicks", "rt", "ideal", "ms");
+    struct Total { std::vector<Score> all; }; std::map<std::pair<juce::String, int>, Total> totals;
+    auto print = [](const juce::String& name, const juce::String& engine, int st, const Score& s) {
+        std::printf("%-26s %-6s %+4d | %+6.2f %5.2f | %+5.1f %+5.1f | %5.1f %5.1f %+6.2f | %5.2f %+6.2f %6.2f | %5.2f %5.2f | %6.0f\n", name.substring(0, 26).toRawUTF8(), engine.toRawUTF8(), st, s.loud, s.level, s.peak, s.pk95, s.cents, s.gross, s.rough, s.env, s.air, s.clicks, s.rt, s.ideal, s.ms); std::fflush(stdout); };
+    for (auto& take : takes)
+    {
+        const auto analysed = editor.analyse(take.x);
+        if (!analysed) { std::printf("%-26s no notes found\n", take.name.toRawUTF8()); continue; }
+        const auto voiced = analysed->getAudioData().voicedMask;
+        if (keep != juce::File()) write(keep.getChildFile(take.name.replaceCharacter('/', '_') + "_source.wav"), take.x);
+        for (auto& engine : engines) for (auto& word : shifts)
+        {
+            const int st = word.getIntValue(); const auto type = engine == "psola" ? SynthesisEngineType::Psola : SynthesisEngineType::Vocoder; double ms = 0;
+            const auto out = editor.move(*analysed, st, type, ms);
+            if (out.empty()) { std::printf("%-26s %-6s %+4d | no render\n", take.name.toRawUTF8(), engine.toRawUTF8(), st); continue; }
+            auto s = score(take.x, out, voiced, st); s.ms = ms;
+            if (take.singer) { auto ideal = sing(*take.singer, std::pow(2.0, st / 12.0), take.gain); ideal.pop_back(); s.ideal = distance(out, ideal); }
+            if (keep != juce::File()) write(keep.getChildFile(take.name.replaceCharacter('/', '_') + "_" + engine + "_" + word + ".wav"), out);
+            if (roundTrip) if (const auto again = editor.analyse(out)) { double unused = 0; const auto back = editor.move(*again, -st, type, unused); if (!back.empty()) s.rt = distance(back, take.x); }
+            print(take.name, engine, st, s); totals[{engine, st}].all.push_back(s);
+        }
+    }
+    std::printf("\nmean over the takes\n");
+    for (auto& [key, total] : totals)
+    {
+        Score m; auto mean = [&](double Score::*f) { double v = 0; int n = 0; for (auto& s : total.all) if (std::isfinite(s.*f)) { v += s.*f; ++n; } return n ? v / n : NAN; };
+        for (auto f : { &Score::loud, &Score::level, &Score::peak, &Score::pk95, &Score::cents, &Score::gross, &Score::rough, &Score::env, &Score::air, &Score::clicks, &Score::rt, &Score::ideal, &Score::ms }) m.*f = mean(f);
+        print(juce::String((int)total.all.size()) + " takes", key.first, key.second, m);
+    }
+    return 0;
+}
