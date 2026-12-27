@@ -1,8 +1,7 @@
 // Random renders through the Classic (PSOLA) engine: odd pitch curves, time
 // maps that jump, voicing that flickers, sources shorter than the edit. Every
-// render must be the asked length and finite; unshifted sound must come back
-// as it was. `PsolaStressTests 1000 5000` runs 1000
-// cases from the 5000th on.
+// render must be the asked length, finite and not wildly loud.
+// `PsolaStressTests 1000 5000` runs 1000 cases from the 5000th on.
 #include "../Source/Audio/Synthesis/PsolaSynthesizer.h"
 #include "TestAssert.h"
 
