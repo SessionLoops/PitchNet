@@ -790,6 +790,37 @@ IncrementalSynthesizer::computeSynthesisRange(int dirtyStart, int dirtyEnd) {
   return {start, end};
 }
 
+/// Whether the recording repeats itself around @p centre at a sung pitch
+/// (70 to 1000 Hz). Near-silence does not count as periodic.
+static bool looksPeriodic(const float *audio, int numSamples, int centre,
+                          int sampleRate) {
+  // Every second sample is enough for a pitch below 1 kHz.
+  constexpr int kStride = 2;
+  const int longest = sampleRate / 70, shortest = sampleRate / 1000;
+  const int window = longest;
+  const int first = centre - (window + longest) / 2;
+  if (first < 0 || first + window + longest > numSamples)
+    return false;
+
+  const float *x = audio + first;
+  double energy = 0.0;
+  for (int i = 0; i < window; i += kStride)
+    energy += static_cast<double>(x[i]) * x[i];
+  if (energy / (window / kStride) < 1.0e-7) // -70 dBFS
+    return false;
+
+  for (int lag = shortest; lag <= longest; lag += kStride) {
+    double dot = 0.0, other = 0.0;
+    for (int i = 0; i < window; i += kStride) {
+      dot += static_cast<double>(x[i]) * x[i + lag];
+      other += static_cast<double>(x[i + lag]) * x[i + lag];
+    }
+    if (dot > 0.6 * std::sqrt(energy * other))
+      return true;
+  }
+  return false;
+}
+
 // ---------------------------------------------------------------------------
 // generateBlendMask: per-sample blend factor from voicedMask and the
 // breath/sibilance labels.
@@ -808,9 +839,23 @@ IncrementalSynthesizer::generateBlendMask(int startFrame, int endFrame,
   // orig/synth combing artifacts at note junctions.
   std::vector<float> frameMask(numFrames, 1.0f);
 
-  // Keep original audio only for long unvoiced runs (e.g. clear breaths/silence),
-  // not for short UV gaps between notes.
+  // Keep original audio for unvoiced runs: clear breaths and silence, and the
+  // consonants between notes, which a synthesizer only blurs.
+  //
+  // The voiced mask alone is not trusted for the short ones: where it misses a
+  // piece of a sung note, keeping the original would play that piece at its
+  // old pitch. A short run is kept only where the recording really has no
+  // period, so an overlooked note is still synthesized with its neighbours.
   constexpr int kKeepOriginalUnvoicedFrames = 24;
+  constexpr int kKeepConsonantFrames = 8;
+  const auto &recording = project->getAudioData().originalWaveform.getNumSamples() > 0
+                              ? project->getAudioData().originalWaveform
+                              : project->getAudioData().waveform;
+  const auto hasPeriod = [&](int frame) {
+    return recording.getNumChannels() > 0 &&
+           looksPeriodic(recording.getReadPointer(0), recording.getNumSamples(),
+                         frame * hopSize, project->getAudioData().sampleRate);
+  };
   if (numFrames > 0 && totalFrames > 0) {
     int i = 0;
     while (i < numFrames) {
@@ -832,10 +877,24 @@ IncrementalSynthesizer::generateBlendMask(int startFrame, int endFrame,
         ++i;
       }
       const int runEnd = i;
-      const int runLen = runEnd - runStart;
-      if (runLen >= kKeepOriginalUnvoicedFrames) {
+      if (runEnd - runStart >= kKeepOriginalUnvoicedFrames) {
         for (int k = runStart; k < runEnd; ++k)
           frameMask[k] = 0.0f;
+        continue;
+      }
+      // The pieces of a short run without a period, each long enough for the
+      // two ramps below and some original between them.
+      for (int k = runStart; k < runEnd;) {
+        if (hasPeriod(startFrame + k)) {
+          ++k;
+          continue;
+        }
+        const int pieceStart = k;
+        while (k < runEnd && !hasPeriod(startFrame + k))
+          ++k;
+        if (k - pieceStart >= kKeepConsonantFrames)
+          for (int j = pieceStart; j < k; ++j)
+            frameMask[j] = 0.0f;
       }
     }
   }
@@ -853,7 +912,7 @@ IncrementalSynthesizer::generateBlendMask(int startFrame, int endFrame,
   // The ramp lies entirely inside the kept unvoiced run, never in the voiced
   // frames beside it: there it would mix the original voice with the
   // shifted one, which combs (the same rule as BreathSibilanceProtection.h).
-  // A kept run is at least kKeepOriginalUnvoicedFrames long, so it has room.
+  // A kept run is at least kKeepConsonantFrames long, so it has room for both.
   constexpr int kMinRampSamples = 512;
   const int kRampSamples = std::max(kMinRampSamples, hopSize * 2);
   for (int i = 0; i < numFrames - 1; ++i) {
