@@ -545,8 +545,10 @@ PsolaSynthesizer::render(const Request &request,
   for (int sample = 0; sample < numOutSamples; ++sample) {
     const size_t index = static_cast<size_t>(sample + pad);
     const float weight = envelope[index];
-    if (weight > kMinEnvelope)
-      output[static_cast<size_t>(sample)] = padded[index] / weight;
+    // Clamp the divisor instead of gating: a hard zero below the floor is a
+    // step discontinuity at every seam of an octave-down render.
+    if (weight > 0.0f)
+      output[static_cast<size_t>(sample)] = padded[index] / std::max(weight, kMinEnvelope);
   }
 
   // Match the source's local loudness.
