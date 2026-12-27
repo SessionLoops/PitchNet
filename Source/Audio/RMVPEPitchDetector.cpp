@@ -1,5 +1,6 @@
 #include "RMVPEPitchDetector.h"
 #include "../Utils/AppLogger.h"
+#include "../Utils/OnnxRuntime.h"
 #include "../Utils/OnnxThreading.h"
 #include <algorithm>
 #include <chrono>
@@ -38,6 +39,8 @@ bool RMVPEPitchDetector::loadModel(const juce::File &modelPath,
   try
   {
     // Initialize ONNX Runtime
+    if (!OnnxRuntime::initialise(&lastError))
+      return false;
     onnxEnv = std::make_unique<Ort::Env>(ORT_LOGGING_LEVEL_WARNING,
                                          "RMVPEPitchDetector");
 

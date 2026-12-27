@@ -19,6 +19,7 @@ set(PITCHNET_TEST_SOURCES
     AraRegionSliceTests.cpp
     AraChordTrackTests.cpp
     AraTempoMapTests.cpp
+    AraNoteContentTests.cpp
     BreathSibilanceTests.cpp
     CommitPhaseAlignTests.cpp
     DrawnNoteCentreTests.cpp
@@ -32,11 +33,14 @@ set(PITCHNET_TEST_SOURCES
     NoteUndoTests.cpp
     OctaveErrorRepairTests.cpp
     OriginalWaveformRestoreTests.cpp
+    PeakCeilingTests.cpp
+    PendingRenderTests.cpp
     PitchDrawingTests.cpp
     PitchCurveGapTests.cpp
     PitchCurveEdgeTests.cpp
     PitchDriftTests.cpp
     PluginStateArchiveTests.cpp
+    PsolaStressTests.cpp
     ProjectModificationRangeTests.cpp
     TimelineCoordinateTests.cpp
     VisualWaveformEnvelopeTests.cpp
@@ -134,3 +138,8 @@ add_executable(ProjectFileUiTests ProjectFileUiTests.cpp)
 target_link_libraries(ProjectFileUiTests PRIVATE pitchnet_ui)
 target_compile_features(ProjectFileUiTests PRIVATE cxx_std_17)
 add_test(NAME ProjectFileUiTests COMMAND ProjectFileUiTests)
+
+# Not a test: scores both synthesis engines on recordings (tools/quality/README.md).
+add_executable(pitchnet_takes EXCLUDE_FROM_ALL ../tools/quality/takes.cpp)
+target_link_libraries(pitchnet_takes PRIVATE pitchnet_core)
+target_compile_features(pitchnet_takes PRIVATE cxx_std_17)

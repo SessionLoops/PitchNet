@@ -1,4 +1,5 @@
 #include "IncrementalSynthesizer.h"
+#include "PeakCeiling.h"
 #include "CommitPhaseAlign.h"
 #include "BreathSibilanceProtection.h"
 #include "FormantShifter.h"
@@ -789,6 +790,45 @@ IncrementalSynthesizer::computeSynthesisRange(int dirtyStart, int dirtyEnd) {
   return {start, end};
 }
 
+/// Whether the recording repeats itself around @p centre at a sung pitch
+/// (70 to 1000 Hz). Near-silence does not count as periodic. Read on the
+/// sample-to-sample difference: room rumble under a consonant is not a voice.
+static bool looksPeriodic(const float *audio, int numSamples, int centre,
+                          int sampleRate) {
+  const int longest = sampleRate / 70, shortest = sampleRate / 1000;
+  const int window = longest;
+  const int first = centre - (window + longest) / 2;
+  if (shortest < 1 || first < 1 || first + window + longest > numSamples)
+    return false;
+
+  std::vector<float> x(static_cast<size_t>(window + longest));
+  double power = 0.0;
+  for (size_t i = 0; i < x.size(); ++i) {
+    const float *at = audio + first + i;
+    power += static_cast<double>(at[0]) * at[0];
+    x[i] = at[0] - at[-1];
+  }
+  if (power / static_cast<double>(x.size()) < 1.0e-7) // -70 dBFS
+    return false;
+
+  double energy = 0.0;
+  for (int i = 0; i < window; ++i)
+    energy += static_cast<double>(x[static_cast<size_t>(i)]) * x[static_cast<size_t>(i)];
+  if (energy <= 0.0)
+    return false;
+  for (int lag = shortest; lag <= longest; ++lag) {
+    double dot = 0.0, other = 0.0;
+    for (int i = 0; i < window; ++i) {
+      const double moved = x[static_cast<size_t>(i + lag)];
+      dot += x[static_cast<size_t>(i)] * moved;
+      other += moved * moved;
+    }
+    if (dot > 0.6 * std::sqrt(energy * other))
+      return true;
+  }
+  return false;
+}
+
 // ---------------------------------------------------------------------------
 // generateBlendMask: per-sample blend factor from voicedMask and the
 // breath/sibilance labels.
@@ -807,9 +847,23 @@ IncrementalSynthesizer::generateBlendMask(int startFrame, int endFrame,
   // orig/synth combing artifacts at note junctions.
   std::vector<float> frameMask(numFrames, 1.0f);
 
-  // Keep original audio only for long unvoiced runs (e.g. clear breaths/silence),
-  // not for short UV gaps between notes.
+  // Keep original audio for unvoiced runs: clear breaths and silence, and the
+  // consonants between notes, which a synthesizer only blurs.
+  //
+  // The voiced mask alone is not trusted for the short ones: where it misses a
+  // piece of a sung note, keeping the original would play that piece at its
+  // old pitch. A short run is kept only where the recording really has no
+  // period, so an overlooked note is still synthesized with its neighbours.
   constexpr int kKeepOriginalUnvoicedFrames = 24;
+  constexpr int kKeepConsonantFrames = 8;
+  const auto &recording = project->getAudioData().originalWaveform.getNumSamples() > 0
+                              ? project->getAudioData().originalWaveform
+                              : project->getAudioData().waveform;
+  const auto hasPeriod = [&](int frame) {
+    return recording.getNumChannels() > 0 &&
+           looksPeriodic(recording.getReadPointer(0), recording.getNumSamples(),
+                         frame * hopSize, project->getAudioData().sampleRate);
+  };
   if (numFrames > 0 && totalFrames > 0) {
     int i = 0;
     while (i < numFrames) {
@@ -831,10 +885,24 @@ IncrementalSynthesizer::generateBlendMask(int startFrame, int endFrame,
         ++i;
       }
       const int runEnd = i;
-      const int runLen = runEnd - runStart;
-      if (runLen >= kKeepOriginalUnvoicedFrames) {
+      if (runEnd - runStart >= kKeepOriginalUnvoicedFrames) {
         for (int k = runStart; k < runEnd; ++k)
           frameMask[k] = 0.0f;
+        continue;
+      }
+      // The pieces of a short run without a period, each long enough for the
+      // two ramps below and some original between them.
+      for (int k = runStart; k < runEnd;) {
+        if (hasPeriod(startFrame + k)) {
+          ++k;
+          continue;
+        }
+        const int pieceStart = k;
+        while (k < runEnd && !hasPeriod(startFrame + k))
+          ++k;
+        if (k - pieceStart >= kKeepConsonantFrames)
+          for (int j = pieceStart; j < k; ++j)
+            frameMask[j] = 0.0f;
       }
     }
   }
@@ -852,7 +920,7 @@ IncrementalSynthesizer::generateBlendMask(int startFrame, int endFrame,
   // The ramp lies entirely inside the kept unvoiced run, never in the voiced
   // frames beside it: there it would mix the original voice with the
   // shifted one, which combs (the same rule as BreathSibilanceProtection.h).
-  // A kept run is at least kKeepOriginalUnvoicedFrames long, so it has room.
+  // A kept run is at least kKeepConsonantFrames long, so it has room for both.
   constexpr int kMinRampSamples = 512;
   const int kRampSamples = std::max(kMinRampSamples, hopSize * 2);
   for (int i = 0; i < numFrames - 1; ++i) {
@@ -1503,6 +1571,11 @@ void IncrementalSynthesizer::synthesizeRegion(ProgressCallback onProgress,
   const int formantSampleRate = audioData.sampleRate;
   const bool hasGlobalFormant = std::abs(project->getFormantShift()) > 0.001f;
 
+  const float originalPeak =
+      origWaveform.getNumChannels() > 0
+          ? origWaveform.getMagnitude(0, 0, totalOrigSamples)
+          : 0.0f;
+
   // Mel is the neural vocoder's input and is not cheap to copy, so the PSOLA
   // path skips building it entirely.
   std::vector<std::vector<float>> melRange;
@@ -1520,14 +1593,15 @@ void IncrementalSynthesizer::synthesizeRegion(ProgressCallback onProgress,
 
   // PSOLA's two input curves: where each output frame reads from in the
   // original audio, and how far its pitch has to move once it gets there.
-  // Built here on the message thread while the project is stable.
+  // Built here on the message thread while the project is stable. The neural
+  // path uses them too, to match its output's level to the original.
   DspSynthesisRequest dspRequest;
-  if (usePsola) {
+  {
     const auto sourceFrameMap = buildSourceFrameMap(startFrame, endFrame);
     auto pitchRatio =
         buildPitchRatioCurve(startFrame, endFrame, sourceFrameMap, adjustedF0Range);
 
-    if (sourceFrameMap.empty() || pitchRatio.empty()) {
+    if (usePsola && (sourceFrameMap.empty() || pitchRatio.empty())) {
       if (onComplete)
         onComplete(false);
       return;
@@ -1535,8 +1609,8 @@ void IncrementalSynthesizer::synthesizeRegion(ProgressCallback onProgress,
 
     // Copy only the span the curves actually reach, plus a window of context
     // on each side, rather than the whole track on every keystroke.
-    double minSourceFrame = sourceFrameMap.front();
-    double maxSourceFrame = sourceFrameMap.front();
+    double minSourceFrame = sourceFrameMap.empty() ? startFrame : sourceFrameMap.front();
+    double maxSourceFrame = minSourceFrame;
     for (double frame : sourceFrameMap) {
       minSourceFrame = std::min(minSourceFrame, frame);
       maxSourceFrame = std::max(maxSourceFrame, frame);
@@ -1553,14 +1627,17 @@ void IncrementalSynthesizer::synthesizeRegion(ProgressCallback onProgress,
         (static_cast<int>(std::ceil(maxSourceFrame)) + 1) * hopSize + context, 0,
         totalSourceSamples);
 
-    if (sourceEnd <= sourceStart || origWaveform.getNumChannels() <= 0) {
+    const bool hasSource =
+        sourceEnd > sourceStart && origWaveform.getNumChannels() > 0;
+    if (usePsola && !hasSource) {
       if (onComplete)
         onComplete(false);
       return;
     }
 
-    const float *sourcePtr = origWaveform.getReadPointer(0);
-    dspRequest.source.assign(sourcePtr + sourceStart, sourcePtr + sourceEnd);
+    const float *sourcePtr = hasSource ? origWaveform.getReadPointer(0) : nullptr;
+    if (hasSource)
+      dspRequest.source.assign(sourcePtr + sourceStart, sourcePtr + sourceEnd);
     dspRequest.sourceStartSample = sourceStart;
     dspRequest.sourceFrame = sourceFrameMap;
     dspRequest.pitchRatio = std::move(pitchRatio);
@@ -1610,7 +1687,7 @@ void IncrementalSynthesizer::synthesizeRegion(ProgressCallback onProgress,
       [this, capturedCancelFlag, capturedProject, capturedStartFrame,
        capturedEndFrame, hopSize, currentJobId, onComplete, elapsedText,
        formantShifts, formantF0, formantSampleRate, hasGlobalFormant,
-       hasDirtyNoteAnchors, f0DirtyStart, f0DirtyEnd, usePsola,
+       originalPeak, hasDirtyNoteAnchors, f0DirtyStart, f0DirtyEnd, usePsola,
        capturedNoteCount, commitFrameRanges = std::move(commitFrameRanges),
        blendMask = std::move(blendMask),
        originalSegment = std::move(originalSegment),
@@ -1641,7 +1718,7 @@ void IncrementalSynthesizer::synthesizeRegion(ProgressCallback onProgress,
                      f0DirtyStart, f0DirtyEnd, capturedNoteCount,
                      commitFrameRanges, blendMask, originalSegment,
                      audioMovePatches, formantShifts, formantF0, formantSampleRate, hasGlobalFormant,
-                     usePsola, synthesizedAudio = std::move(synthesizedAudio)]() mutable {
+                     usePsola, originalPeak, synthesizedAudio = std::move(synthesizedAudio)]() mutable {
           if (currentJobId != jobId.load())
             return;
           if (capturedCancelFlag->load()) {
@@ -1719,6 +1796,10 @@ void IncrementalSynthesizer::synthesizeRegion(ProgressCallback onProgress,
             }
             return;
           }
+
+          // Both engines match the original's loudness; hold the peaks to the
+          // original's own, so a downward shift of a hot take cannot clip.
+          peakceiling::apply(synthesizedAudio, originalPeak, formantSampleRate);
 
           juce::MessageManager::callAsync(
               [this, capturedCancelFlag, capturedProject, capturedStartFrame,
@@ -2474,8 +2555,15 @@ void IncrementalSynthesizer::synthesizeRegion(ProgressCallback onProgress,
       if (frame >= 0 && frame < static_cast<int>(voicedMask.size()) &&
           voicedMask[static_cast<size_t>(frame)])
         voicedRange[static_cast<size_t>(frame - startFrame)] = 1;
+    auto onInferred = [request = std::move(dspRequest),
+                       deliver = std::function<void(std::vector<float>)>(
+                           std::move(onRendered))](std::vector<float> audio) {
+      if (!audio.empty())
+        PsolaSynthesizer::matchLevel(audio, request);
+      deliver(std::move(audio));
+    };
     vocoder->inferAsync(std::move(melRange), std::move(adjustedF0Range),
-                        std::move(onRendered), capturedCancelFlag,
+                        std::move(onInferred), capturedCancelFlag,
                         std::move(voicedRange));
   }
 }

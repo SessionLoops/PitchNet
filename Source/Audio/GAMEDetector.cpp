@@ -1,5 +1,6 @@
 #include "GAMEDetector.h"
 #include "../Utils/AppLogger.h"
+#include "../Utils/OnnxRuntime.h"
 #include "../Utils/OnnxThreading.h"
 #include "../Utils/Localization.h"
 #include <algorithm>
@@ -243,6 +244,8 @@ bool GAMEDetector::loadModels(const juce::File &gameDir, GPUProvider provider,
         estimator.session.reset();
         bd2dur.session.reset();
 
+        if (!OnnxRuntime::initialise(&lastError))
+            return false;
         onnxEnv = std::make_unique<Ort::Env>(ORT_LOGGING_LEVEL_WARNING,
                                              "GAMEDetector");
         auto heavyOpts = createSessionOptions(provider, deviceId);

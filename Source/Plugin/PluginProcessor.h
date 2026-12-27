@@ -270,9 +270,19 @@ public:
   // regionKey.
   bool serializeAraRegionProject(const juce::String &regionKey,
                                  juce::MemoryBlock &out) const;
+  // Offer the region's current notes to the ARA host (kARAContentTypeNotes):
+  // copies them, in modification seconds with pitch correction applied, onto
+  // the modification and, when they changed and this is the message thread,
+  // tells the host. Call after the region's project changes.
+  void publishAraNotes(PitchNetAudioModification &modification,
+                       const juce::String &regionKey) const;
   bool hasAraRegionProject(const juce::String &regionKey) const;
   bool araRegionProjectNeedsSourceHydration(
       const juce::String &regionKey) const;
+  // Renders the edits a restored project was saved with before their audio
+  // was ready (Note "pendingRender"); does nothing when there are none.
+  void renderPendingAraEdits(const juce::String &regionKey,
+                             PitchNetAudioModification &modification);
   // `channels`: the source's own channels (at most two), for a polyphonic
   // project; `sourceBuffer` is the mono read the vocal path uses.
   bool hydrateAraRegionProject(const juce::String &regionKey,

@@ -52,6 +52,14 @@ public:
                                    const std::shared_ptr<std::atomic<bool>> &cancelFlag = nullptr);
 
   /**
+   * Give a render the original's loudness, frame by frame: @p output against
+   * the source slice and curves of @p request (sourceF0 and sourceVoiced are
+   * not needed). PSOLA does this itself; the neural vocoder's output needs it
+   * too, as its level falls when pitched down and rises when pitched up.
+   */
+  static void matchLevel(std::vector<float> &output, const Request &request);
+
+  /**
    * Pitch marks for @p request's source slice, one per pitch period inside
    * each voiced run, in slice-relative samples. Exposed for testing.
    */
