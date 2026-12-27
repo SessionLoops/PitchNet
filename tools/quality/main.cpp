@@ -11,6 +11,7 @@
 // Prints a table and a PASS/FAIL against the limits below. Limits are first-pass guesses, kept loose so known gaps show as FAIL; tighten them to a committed reference when
 // this harness was written, plus margin: they stop a regression, they do not say the sound is good. The numbers are the point.
 #include "PsolaSynthesizer.h"
+#include "FormantShifter.h"
 #include <algorithm>
 #include <cmath>
 #include <complex>
@@ -249,6 +250,30 @@ void check (bool ok, const char* what, double value, double limit)
 int main (int argc, char** argv)
 {
     for (int i = 1; i < argc; ++i) { if (std::string (argv[i]) == "--steady") g_steady = true; if (std::string (argv[i]) == "--glottal") g_glottal = true; }
+    if (argc >= 2 && std::string (argv[1]) == "--formant")   // the formant shifter against the same voice with its formants moved (report only)
+    {
+        const int m = 3 * kRate - (3 * kRate) % kHop;
+        std::printf ("formant shifter: harmonic level error vs ideal (dB), 'bypass' = the same figure with nothing done\n");
+        for (const auto& v : kVoices)
+            for (double st : { -5.0, -3.0, -1.0, 1.0, 3.0, 5.0 })
+            {
+                Voice moved = v;
+                for (double& f : moved.formant) f *= std::pow (2.0, st / 12.0);
+                const auto src = makeVoice (v, 1.0, m);
+                auto ideal = makeVoice (moved, 1.0, m), out = src;
+                // makeVoice scales by the voice's own peak; match the ideal's loudness to the input so only shape is scored
+                auto energy = [] (const std::vector<float>& x) { double e = 0; for (float q : x) e += (double) q * q; return e; };
+                const float g = (float) std::sqrt (energy (src) / energy (ideal));
+                for (auto& q : ideal) q *= g;
+                std::vector<float> f0 ((size_t) (m / kHop + 1));
+                for (size_t i = 0; i < f0.size(); ++i) f0[i] = (float) f0At (v, (double) (i * kHop) / kRate, (double) m / kRate);
+                formant::process (out, std::vector<float> (f0.size(), (float) st), f0, kHop, kRate);
+                const auto r = compare (out, ideal, src, v, 1.0, m), b = compare (src, ideal, src, v, 1.0, m);
+                double pk = 0, pi = 0; for (float q : out) pk = std::max (pk, (double) std::abs (q)); for (float q : src) pi = std::max (pi, (double) std::abs (q));
+                std::printf ("  %-18s %+3.0f st | error %5.2f (bypass %5.2f) | level %+5.1f dB | peak %+5.1f dB | pitch %.1f c\n", v.name, st, r.lsd, b.lsd, r.levelDb, 20.0 * std::log10 (pk / pi), r.pitchMedCents);
+            }
+        return 0;
+    }
     if (argc >= 4 && std::string (argv[1]) == "--frames")   // --frames <voice> <semitones>: the pitch the tracker reads, frame by frame
     {
         const auto& v = kVoices[std::atoi (argv[2])];
