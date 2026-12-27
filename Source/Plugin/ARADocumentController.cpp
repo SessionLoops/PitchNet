@@ -2002,8 +2002,10 @@ void PitchNetDocumentController::snapshotRegionState(
     return;
 
   juce::MemoryBlock archive;
-  if (processor->serializeAraRegionProject(pitchnetRegionKey(region), archive))
+  if (processor->serializeAraRegionProject(pitchnetRegionKey(region), archive)) {
     modification->setProjectArchive(archive.getData(), archive.getSize());
+    processor->publishAraNotes(*modification, pitchnetRegionKey(region));
+  }
 }
 
 void PitchNetDocumentController::didUpdateAudioModificationProperties(
