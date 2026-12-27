@@ -91,16 +91,27 @@ static void testControllerNavigationCoalescingAndUndo()
   CHECK(project.getNotes()[0].isSelected());
   CHECK(!project.getNotes()[1].isSelected());
 
+  const auto ctrlAlt = juce::ModifierKeys::ctrlModifier | juce::ModifierKeys::altModifier;
+  for (int code : {juce::KeyPress::leftKey, juce::KeyPress::rightKey,
+                   juce::KeyPress::homeKey, juce::KeyPress::endKey})
+    CHECK(!controller.handleKeyPress(juce::KeyPress(code, ctrlAlt, 0)));
+  CHECK(project.getNotes()[0].isSelected());
+
   // Navigate to second note with Right
   CHECK(controller.handleKeyPress(juce::KeyPress(juce::KeyPress::rightKey)));
   CHECK(!project.getNotes()[0].isSelected());
   CHECK(project.getNotes()[1].isSelected());
 
-  // Extend selection to third note with Shift+Right
+  // Shift+Right exits breath navigation, so plain Left returns to the second note.
+  CHECK(controller.executeCommand(CommandIDs::a11yToggleBreathMode));
   CHECK(controller.handleKeyPress(
       juce::KeyPress(juce::KeyPress::rightKey, juce::ModifierKeys::shiftModifier, 0)));
   CHECK(project.getNotes()[1].isSelected());
   CHECK(project.getNotes()[2].isSelected());
+
+  CHECK(controller.handleKeyPress(juce::KeyPress(juce::KeyPress::leftKey)));
+  CHECK(project.getNotes()[1].isSelected());
+  CHECK(!project.getNotes()[2].isSelected());
 
   // Jump to first note with Ctrl+Home
   CHECK(controller.handleKeyPress(
@@ -253,6 +264,26 @@ static void testMouseDownFlushAndPolySelectionGuard()
     CHECK(controller != nullptr);
     auto& layer = roll.getPolyphonicLayer();
 
+    // A vocal-only property must not survive switching to a polyphonic project.
+    Project vocal;
+    roll.setProject(&vocal);
+    CHECK(controller->executeCommand(CommandIDs::a11yPropFormant));
+    roll.setProject(&project);
+    CHECK(controller->handleKeyPress(juce::KeyPress(juce::KeyPress::homeKey)));
+    CHECK(controller->getFocusSummaryString().contains(TR("param.pitch")));
+    const auto ctrlAlt = juce::ModifierKeys::ctrlModifier | juce::ModifierKeys::altModifier;
+    CHECK(!controller->handleKeyPress(juce::KeyPress(juce::KeyPress::backspaceKey, ctrlAlt, 0)));
+    CHECK(layer.getNoteInfo(0) && !layer.getNoteInfo(0)->muted);
+
+    CHECK(controller->handleKeyPress(
+        juce::KeyPress(juce::KeyPress::rightKey, juce::ModifierKeys::shiftModifier, 0)));
+    CHECK(layer.getSelection().size() == 2);
+    CHECK(controller->getFocusSummaryString().startsWith(
+        MusicalSpeechFormatter::formatPitchAndCents(67.0f, project.getPitchReferenceHz())));
+    CHECK(controller->executeCommand(CommandIDs::a11yPlayheadToNote));
+    const auto focused = layer.getNoteInfo(1);
+    CHECK(focused && std::abs(roll.getCursorTime() - focused->startSeconds) < 1.0e-6);
+
     // Guard check: if selection changes externally before flush, pending shift
     // must NOT be committed to the newly selected note.
     const auto ctrlUp = juce::KeyPress(juce::KeyPress::upKey, juce::ModifierKeys::ctrlModifier, 0);
@@ -276,6 +307,20 @@ static void testMouseDownFlushAndPolySelectionGuard()
     const auto info1AfterMouse = layer.getNoteInfo(1);
     CHECK(info0AfterMouse.has_value() && std::abs(info0AfterMouse->midi - 61.0f) < 0.05f);
     CHECK(info1AfterMouse.has_value() && std::abs(info1AfterMouse->midi - 67.0f) < 0.05f);
+
+    layer.select(1, false);
+    CHECK(controller->executeCommand(CommandIDs::a11yPropNoteDuration));
+    CHECK(controller->handleKeyPress(ctrlUp));
+    const auto longer = layer.getNoteInfo(1);
+    CHECK(longer && longer->endSeconds > info1AfterMouse->endSeconds);
+    CHECK(std::abs(longer->startSeconds - info1AfterMouse->startSeconds) < 1.0e-6);
+
+    // A higher note starting 50 microseconds earlier still sorts first.
+    Project::PolyphonicEdits edits;
+    edits[0].timeOffsetSeconds = info1AfterMouse->startSeconds - info0AfterMouse->startSeconds + 0.00005;
+    project.setPolyphonicEdits(edits);
+    const auto ordered = layer.getOrderedNotesForNavigation();
+    CHECK(ordered.size() == 2 && ordered[0].key == 1 && ordered[1].key == 0);
   }
 }
 
@@ -346,6 +391,64 @@ static void testEdgesChromaticOutOfTuneAndCursorSplit()
   CHECK(controller->executeCommand(CommandIDs::a11yCompareReference));
 }
 
+static void testSplitSelectionTarget()
+{
+  for (bool inside : {false, true})
+  {
+    Project project;
+    project.getAudioData().sampleRate = SAMPLE_RATE;
+    project.getAudioData().f0.assign(100, 440.0f);
+    project.getAudioData().basePitch.assign(100, 69.0f);
+    project.getAudioData().deltaPitch.assign(100, 0.0f);
+    project.addNote(Note(5, 25, 69.0f));
+    project.addNote(Note(30, 50, 69.0f));
+    project.addNote(Note(55, 75, 69.0f));
+    PitchUndoManager history;
+    PianoRollComponent roll;
+    roll.setSize(800, 400);
+    roll.setProject(&project);
+    roll.setUndoManager(&history);
+    auto* controller = roll.getAccessibilityController();
+    CHECK(controller != nullptr);
+    CHECK(controller->handleKeyPress(juce::KeyPress(juce::KeyPress::homeKey)));
+    const juce::KeyPress extend(juce::KeyPress::rightKey, juce::ModifierKeys::shiftModifier, 0);
+    CHECK(controller->handleKeyPress(extend));
+    CHECK(controller->handleKeyPress(extend));
+    CHECK(project.getSelectedNotes().size() == 3);
+    roll.setCursorTime(inside ? framesToSeconds(38.25f) : 0.0);
+    CHECK(controller->executeCommand(CommandIDs::a11ySplitNote));
+    CHECK(project.getNotes().size() == 4);
+    const int expected = inside ? 38 : 65;
+    bool found = false;
+    for (const auto& note : project.getNotes())
+      found = found || note.getStartFrame() == expected;
+    CHECK(found);
+  }
+}
+
+static void testRightBracketStepsPlayhead()
+{
+  Project project;
+  project.getAudioData().sampleRate = SAMPLE_RATE;
+  project.getAudioData().f0.assign(200, 440.0f);
+  project.getAudioData().basePitch.assign(200, 69.0f);
+  project.getAudioData().deltaPitch.assign(200, 0.0f);
+  project.addNote(Note(10, 60, 69.0f));
+  PianoRollComponent roll;
+  roll.setSize(800, 400);
+  roll.setProject(&project);
+  roll.setCursorTime(0.0);
+  auto* controller = roll.getAccessibilityController();
+  CHECK(controller != nullptr);
+  double requestedSeek = -1.0;
+  controller->onRequestSeek = [&](double t) { requestedSeek = t; };
+  // ']' has ASCII code 0x5D (same as VK_APPS on Windows); with a text character
+  // it must step the playhead forward rather than opening the Restore menu.
+  const juce::KeyPress rightBracket(']', juce::ModifierKeys::noModifiers, ']');
+  CHECK(controller->handleKeyPress(rightBracket));
+  CHECK(requestedSeek > 0.0);
+}
+
 int main()
 {
   juce::ScopedJuceInitialiser_GUI gui;
@@ -354,6 +457,8 @@ int main()
   testControllerNavigationCoalescingAndUndo();
   testMouseDownFlushAndPolySelectionGuard();
   testEdgesChromaticOutOfTuneAndCursorSplit();
+  testSplitSelectionTarget();
+  testRightBracketStepsPlayhead();
   std::cout << "AccessibilityTests: ALL PASSED\n";
   return 0;
 }

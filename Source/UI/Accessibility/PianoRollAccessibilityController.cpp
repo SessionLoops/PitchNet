@@ -25,6 +25,42 @@ namespace AccessibilityUI
 
 namespace
 {
+using PropertyMode = PianoRollAccessibilityController::PropertyMode;
+
+void validateProperty(PropertyMode& active, const std::vector<PropertyMode>& available)
+{
+    if (std::find(available.begin(), available.end(), active) == available.end())
+        active = PropertyMode::Pitch;
+}
+
+int getFocusedPolyNoteKey(const PolyphonicNoteLayer& layer, int index,
+                          const std::vector<PolyphonicNoteLayer::AccessiblePolyNoteInfo>& ordered)
+{
+    const auto& sel = layer.getSelection();
+    if (index >= 0 && index < static_cast<int>(ordered.size()))
+    {
+        const int key = ordered[static_cast<size_t>(index)].key;
+        if (sel.count(key) != 0)
+            return key;
+    }
+    return sel.empty() ? -1 : *sel.begin();
+}
+
+int getFocusedPolyNoteKey(const PolyphonicNoteLayer& layer, int index)
+{
+    return getFocusedPolyNoteKey(layer, index, layer.getOrderedNotesForNavigation());
+}
+
+juce::String localizeModifierNames(juce::String text)
+{
+#if JUCE_MAC
+    text = text.replace("Ctrl+Alt", "Cmd+Option")
+               .replace("Ctrl", "Cmd")
+               .replace("Alt", "Option");
+#endif
+    return text;
+}
+
 class PianoRollAccessibilityHandler final : public juce::AccessibilityHandler
 {
 public:
@@ -152,6 +188,7 @@ void PianoRollAccessibilityController::onProjectChanged()
     breathNavigationMode_ = false;
     focusedChordIndex_ = -1;
     chordNavigationMode_ = false;
+    validateProperty(activeProperty_, availableProperties());
 }
 
 void PianoRollAccessibilityController::timerCallback()
@@ -564,10 +601,13 @@ juce::String PianoRollAccessibilityController::propertyName(PropertyMode mode) c
 std::vector<PianoRollAccessibilityController::PropertyMode>
 PianoRollAccessibilityController::availableProperties() const
 {
-    if (breathNavigationMode_ && focusedBreathKey_ >= 0 && !owner_.isPolyphonicActive())
+    // The roll receives the new project before the polyphonic layer does.
+    const auto* project = owner_.getProject();
+    const bool polyphonic = project != nullptr && project->isPolyphonic();
+    if (breathNavigationMode_ && focusedBreathKey_ >= 0 && !polyphonic)
         return { PropertyMode::Amplitude };
 
-    if (owner_.isPolyphonicActive())
+    if (polyphonic)
     {
         return {
             PropertyMode::Pitch,
@@ -618,26 +658,15 @@ juce::String PianoRollAccessibilityController::currentPropertyValueString(Proper
         if (sel.empty())
             return TR("param.no_selection");
 
-        const auto ordered = layer.getOrderedNotesForNavigation();
-        int primaryKey = *sel.begin();
-        if (polyFocusOrderIndex_ >= 0 && polyFocusOrderIndex_ < static_cast<int>(ordered.size()) &&
-            sel.count(ordered[static_cast<size_t>(polyFocusOrderIndex_)].key) > 0)
-        {
-            primaryKey = ordered[static_cast<size_t>(polyFocusOrderIndex_)].key;
-        }
-        const auto info = layer.getNoteInfo(primaryKey);
+        const auto info = layer.getNoteInfo(getFocusedPolyNoteKey(layer, polyFocusOrderIndex_));
         if (!info)
             return TR("param.no_selection");
-
-        const float previewShift = (pendingKind_ == PendingKind::PolyPitchShift)
-                                       ? pendingPolySemitoneDelta_
-                                       : 0.0f;
 
         switch (mode)
         {
             case PropertyMode::Pitch:
             case PropertyMode::FinePitch:
-                return MusicalSpeechFormatter::formatPitchAndCents(info->midi + previewShift, refHz);
+                return MusicalSpeechFormatter::formatPitchAndCents(info->midi, refHz);
             case PropertyMode::NoteStart:
                 return formatProjectSeconds(info->startSeconds);
             case PropertyMode::NoteEnd:
@@ -648,7 +677,7 @@ juce::String PianoRollAccessibilityController::currentPropertyValueString(Proper
                 return MusicalSpeechFormatter::formatDecibels(
                     pendingKind_ == PendingKind::PolyGain ? pendingPolyTargetGainDb_ : info->gainDb);
             default:
-                return MusicalSpeechFormatter::formatPitchAndCents(info->midi + previewShift, refHz);
+                return MusicalSpeechFormatter::formatPitchAndCents(info->midi, refHz);
         }
     }
 
@@ -703,14 +732,15 @@ juce::String PianoRollAccessibilityController::getFocusSummaryString() const
     const int refHz = proj->getPitchReferenceHz();
     if (owner_.isPolyphonicActive())
     {
-        const auto ordered = owner_.getPolyphonicLayer().getOrderedNotesForNavigation();
-        const auto& sel = owner_.getPolyphonicLayer().getSelection();
+        const auto& layer = owner_.getPolyphonicLayer();
+        const auto ordered = layer.getOrderedNotesForNavigation();
+        const auto& sel = layer.getSelection();
         if (ordered.empty())
             return TR("a11y.poly_mode_empty");
         if (sel.empty())
             return TR("a11y.poly_mode_none_selected").replace("{count}", juce::String(ordered.size()));
 
-        const auto info = owner_.getPolyphonicLayer().getNoteInfo(*sel.begin());
+        const auto info = layer.getNoteInfo(getFocusedPolyNoteKey(layer, polyFocusOrderIndex_, ordered));
         if (!info)
             return TR("a11y.poly_mode");
         return MusicalSpeechFormatter::formatPitchAndCents(info->midi, refHz) +
@@ -738,6 +768,7 @@ bool PianoRollAccessibilityController::executeCommand(juce::CommandID commandID)
     if (dynamic_cast<juce::TextEditor*>(juce::Component::getCurrentlyFocusedComponent()) != nullptr)
         return false;
 
+    validateProperty(activeProperty_, availableProperties());
     switch (commandID)
     {
         case CommandIDs::a11yNextLandmark:
@@ -844,6 +875,8 @@ bool PianoRollAccessibilityController::executeCommand(juce::CommandID commandID)
                                 : "a11y.no_breaths"));
                 return true;
             }
+            chordNavigationMode_ = false;
+            focusedChordIndex_ = -1;
             breathNavigationMode_ = !breathNavigationMode_;
             focusedBreathKey_ = -1;
             if (!breathNavigationMode_ && activeProperty_ == PropertyMode::Amplitude)
@@ -856,6 +889,8 @@ bool PianoRollAccessibilityController::executeCommand(juce::CommandID commandID)
             flushPendingCommit();
             if (owner_.isChordLaneVisible())
             {
+                breathNavigationMode_ = false;
+                focusedBreathKey_ = -1;
                 chordNavigationMode_ = !chordNavigationMode_;
                 focusedChordIndex_ = -1;
                 announce(chordNavigationMode_ ? TR("a11y.chord_mode_on")
@@ -911,14 +946,16 @@ bool PianoRollAccessibilityController::handleKeyPress(const juce::KeyPress& key)
     if (dynamic_cast<juce::TextEditor*>(juce::Component::getCurrentlyFocusedComponent()) != nullptr)
         return false;
 
+    validateProperty(activeProperty_, availableProperties());
     const auto mods = key.getModifiers();
     const bool ctrl = mods.isCommandDown() || mods.isCtrlDown();
     const bool alt = mods.isAltDown();
     const bool shift = mods.isShiftDown();
     const int keyCode = key.getKeyCode();
 
-    // Windows Applications / Menu key (0x5D) for Restore context menu
-    if (!ctrl && !alt && keyCode == 0x5D)
+    // Windows Applications / Menu key (VK_APPS == 0x5D) shares its virtual key
+    // code with ASCII ']', so require textCharacter == 0 to avoid hijacking ']'.
+    if (!ctrl && !alt && !shift && keyCode == 0x5D && key.getTextCharacter() == 0)
     {
         flushPendingCommit();
         return openRestoreContextMenu();
@@ -973,7 +1010,16 @@ bool PianoRollAccessibilityController::handleKeyPress(const juce::KeyPress& key)
         return false;
     }
 
+    if (ctrl || alt)
+        return false;
+
     // Unmodified or Shift-only navigation & continuous keys inside the Piano Roll:
+    if (!shift && (keyCode == juce::KeyPress::homeKey || keyCode == juce::KeyPress::endKey))
+    {
+        flushPendingCommit();
+        return navigateFirstOrLast(keyCode == juce::KeyPress::endKey);
+    }
+
     if (keyCode == juce::KeyPress::leftKey || keyCode == juce::KeyPress::rightKey)
     {
         flushPendingCommit();
@@ -1019,7 +1065,7 @@ bool PianoRollAccessibilityController::handleKeyPress(const juce::KeyPress& key)
             }
             else if (!layer.getSelection().empty())
             {
-                const auto info = layer.getNoteInfo(*layer.getSelection().begin());
+                const auto info = layer.getNoteInfo(getFocusedPolyNoteKey(layer, polyFocusOrderIndex_));
                 announce(info && info->muted ? TR("a11y.muted") : TR("a11y.unmuted"));
             }
             else
@@ -1049,6 +1095,8 @@ bool PianoRollAccessibilityController::handleKeyPress(const juce::KeyPress& key)
 
 bool PianoRollAccessibilityController::navigateNotes(int direction, bool extendSelection)
 {
+    breathNavigationMode_ = false;
+    focusedBreathKey_ = -1;
     auto* proj = owner_.getProject();
     if (proj == nullptr)
     {
@@ -1281,6 +1329,8 @@ bool PianoRollAccessibilityController::navigateNotes(int direction, bool extendS
 
 bool PianoRollAccessibilityController::navigateFirstOrLast(bool toLast)
 {
+    breathNavigationMode_ = false;
+    focusedBreathKey_ = -1;
     auto* proj = owner_.getProject();
     if (proj == nullptr)
     {
@@ -1548,10 +1598,10 @@ bool PianoRollAccessibilityController::movePlayheadToSelectedNote()
 
     if (owner_.isPolyphonicActive())
     {
-        const auto& sel = owner_.getPolyphonicLayer().getSelection();
-        if (!sel.empty())
+        const auto& layer = owner_.getPolyphonicLayer();
+        if (!layer.getSelection().empty())
         {
-            if (const auto info = owner_.getPolyphonicLayer().getNoteInfo(*sel.begin()))
+            if (const auto info = layer.getNoteInfo(getFocusedPolyNoteKey(layer, polyFocusOrderIndex_)))
             {
                 targetSec = info->startSeconds;
                 noteDesc = MusicalSpeechFormatter::formatPitchAndCents(info->midi, refHz);
@@ -1594,6 +1644,8 @@ double PianoRollAccessibilityController::getEffectiveCursorProjectSeconds() cons
 
 bool PianoRollAccessibilityController::navigateOutOfTuneNotes(int direction)
 {
+    breathNavigationMode_ = false;
+    focusedBreathKey_ = -1;
     auto* proj = owner_.getProject();
     if (proj == nullptr)
     {
@@ -1955,6 +2007,8 @@ bool PianoRollAccessibilityController::navigatePolyphonicChordGroup(int directio
 
 bool PianoRollAccessibilityController::selectNoteAtPlayhead()
 {
+    breathNavigationMode_ = false;
+    focusedBreathKey_ = -1;
     auto* proj = owner_.getProject();
     if (proj == nullptr)
         return false;
@@ -2617,10 +2671,8 @@ bool PianoRollAccessibilityController::adjustPolyphonicProperty(PropertyMode mod
     bool changed = false;
     if (mode == PropertyMode::NoteStart)
         changed = layer.stretchSelectionEdgeSeconds(true, static_cast<double>(direction) * stepSec);
-    else if (mode == PropertyMode::NoteEnd)
+    else if (mode == PropertyMode::NoteEnd || mode == PropertyMode::NoteDuration)
         changed = layer.stretchSelectionEdgeSeconds(false, static_cast<double>(direction) * stepSec);
-    else if (mode == PropertyMode::NoteDuration)
-        changed = layer.shiftSelectionTimeSeconds(static_cast<double>(direction) * stepSec);
 
     owner_.repaint();
     juce::String msg = propertyName(mode) + " " + currentPropertyValueString(mode);
@@ -2630,7 +2682,7 @@ bool PianoRollAccessibilityController::adjustPolyphonicProperty(PropertyMode mod
     {
         if (const auto& sel = layer.getSelection(); !sel.empty())
         {
-            if (const auto info = layer.getNoteInfo(*sel.begin()))
+            if (const auto info = layer.getNoteInfo(getFocusedPolyNoteKey(layer, polyFocusOrderIndex_)))
             {
                 if (const auto refHint = buildReferenceEdgeHint(
                         info->startSeconds, info->endSeconds, mode == PropertyMode::NoteStart);
@@ -2659,7 +2711,8 @@ bool PianoRollAccessibilityController::auditionSelectedNote()
             announce(TR("param.no_selection"));
             return true;
         }
-        if (const auto info = owner_.getPolyphonicLayer().getNoteInfo(*sel.begin()))
+        const auto& layer = owner_.getPolyphonicLayer();
+        if (const auto info = layer.getNoteInfo(getFocusedPolyNoteKey(layer, polyFocusOrderIndex_)))
         {
             const int startFrame = std::max(0, secondsToFrames(static_cast<float>(info->startSeconds)));
             const int endFrame = std::max(startFrame + 1, secondsToFrames(static_cast<float>(info->endSeconds)));
@@ -2842,7 +2895,25 @@ bool PianoRollAccessibilityController::splitOrMergeSelectedNotes(bool merge)
         return true;
     }
 
+    const double cursor = getEffectiveCursorProjectSeconds();
     Note* target = selected.front();
+    if (selected.size() > 1)
+    {
+        const auto hit = std::find_if(selected.begin(), selected.end(), [cursor](const Note* note)
+        {
+            return cursor >= framesToSeconds(note->getStartFrame()) &&
+                   cursor < framesToSeconds(note->getEndFrame());
+        });
+        if (hit != selected.end())
+            target = *hit;
+        else
+        {
+            const auto ordered = getOrderedVocalNotes();
+            const int focus = findFocusedVocalIndex(ordered);
+            if (focus >= 0)
+                target = ordered[static_cast<size_t>(focus)];
+        }
+    }
     const int startFrame = target->getStartFrame();
     const int endFrame = target->getEndFrame();
     if (endFrame - startFrame < 2)
@@ -2851,7 +2922,7 @@ bool PianoRollAccessibilityController::splitOrMergeSelectedNotes(bool merge)
         return true;
     }
 
-    int splitFrame = secondsToFrames(static_cast<float>(getEffectiveCursorProjectSeconds()));
+    int splitFrame = secondsToFrames(static_cast<float>(cursor));
     bool usedCursor = (splitFrame > startFrame + 1 && splitFrame < endFrame - 1);
     bool usedPitchJump = false;
 
@@ -2933,6 +3004,7 @@ struct RefNoteEntry
 
 struct RefTrackGroup
 {
+    juce::String groupKey;
     juce::String name;
     std::vector<RefNoteEntry> notes;
 };
@@ -3017,10 +3089,12 @@ void collectReferenceTracks(const PianoRollComponent& owner,
                 continue;
             const juce::String trackName =
                 region.name.isNotEmpty() ? region.name : TR("tooltip.reference_track");
+            const juce::String groupKey =
+                region.trackKey.isNotEmpty() ? region.trackKey : trackName;
             RefTrackGroup* group = nullptr;
             for (auto& existing : outGroups)
             {
-                if (existing.name == trackName)
+                if (existing.groupKey == groupKey)
                 {
                     group = &existing;
                     break;
@@ -3028,7 +3102,7 @@ void collectReferenceTracks(const PianoRollComponent& owner,
             }
             if (group == nullptr)
             {
-                outGroups.push_back({trackName, {}});
+                outGroups.push_back({groupKey, trackName, {}});
                 group = &outGroups.back();
             }
             if (!region.notes.empty())
@@ -3097,7 +3171,7 @@ void collectReferenceTracks(const PianoRollComponent& owner,
         owner.getProject() != nullptr)
     {
         const float refOffset = ScaleUtils::getReferenceOffsetSemitones(refHz);
-        RefTrackGroup midiGroup { TR("param.midi_ref"), {} };
+        RefTrackGroup midiGroup { "midi", TR("param.midi_ref"), {} };
         for (const auto& n : midiReferenceNotes)
         {
             const double s = std::max(placement.start, n.startSeconds + placement.origin);
@@ -3179,7 +3253,7 @@ juce::String PianoRollAccessibilityController::buildReferenceSummary(double note
         std::sort(overlapping.begin(), overlapping.end(),
                   [](const RefNoteEntry& a, const RefNoteEntry& b)
                   {
-                      if (std::abs(a.startSec - b.startSec) > 1.0e-4)
+                      if (a.startSec != b.startSec)
                           return a.startSec < b.startSec;
                       return a.midi < b.midi;
                   });
@@ -3362,7 +3436,7 @@ bool PianoRollAccessibilityController::speakReferenceComparison() const
             announce(TR("param.no_selection"));
             return true;
         }
-        const auto info = layer.getNoteInfo(*sel.begin());
+        const auto info = layer.getNoteInfo(getFocusedPolyNoteKey(layer, polyFocusOrderIndex_));
         if (!info)
         {
             announce(TR("param.no_selection"));
@@ -3506,7 +3580,8 @@ bool PianoRollAccessibilityController::openRestoreContextMenu()
             announce(TR("param.no_selection"));
             return true;
         }
-        if (const auto info = owner_.getPolyphonicLayer().getNoteInfo(*sel.begin()))
+        const auto& layer = owner_.getPolyphonicLayer();
+        if (const auto info = layer.getNoteInfo(getFocusedPolyNoteKey(layer, polyFocusOrderIndex_)))
         {
             owner_.showPolyphonicMenu(owner_.timeToX(info->startSeconds),
                                       owner_.midiToY(info->midi));
@@ -3560,19 +3635,10 @@ void PianoRollAccessibilityController::speakSelectedPitchAndCents() const
             announce(TR("param.no_selection"));
             return;
         }
-        const auto ordered = owner_.getPolyphonicLayer().getOrderedNotesForNavigation();
-        int primaryKey = *sel.begin();
-        if (polyFocusOrderIndex_ >= 0 && polyFocusOrderIndex_ < static_cast<int>(ordered.size()) &&
-            sel.count(ordered[static_cast<size_t>(polyFocusOrderIndex_)].key) > 0)
+        const auto& layer = owner_.getPolyphonicLayer();
+        if (const auto info = layer.getNoteInfo(getFocusedPolyNoteKey(layer, polyFocusOrderIndex_)))
         {
-            primaryKey = ordered[static_cast<size_t>(polyFocusOrderIndex_)].key;
-        }
-        if (const auto info = owner_.getPolyphonicLayer().getNoteInfo(primaryKey))
-        {
-            const float shift = (pendingKind_ == PendingKind::PolyPitchShift)
-                                    ? pendingPolySemitoneDelta_
-                                    : 0.0f;
-            juce::String msg = MusicalSpeechFormatter::formatPitchAndCents(info->midi + shift, refHz);
+            juce::String msg = MusicalSpeechFormatter::formatPitchAndCents(info->midi, refHz);
             if (sel.size() > 1)
                 msg = TR("a11y.notes_prefix")
                           .replace("{count}", juce::String(sel.size()))
@@ -3625,22 +3691,16 @@ void PianoRollAccessibilityController::speakFullNoteInspector() const
             return;
         }
 
-        int orderIdx = 0;
-        for (size_t i = 0; i < ordered.size(); ++i)
+        const int key = getFocusedPolyNoteKey(layer, polyFocusOrderIndex_, ordered);
+        const auto it = std::find_if(ordered.begin(), ordered.end(),
+                                     [key](const auto& note) { return note.key == key; });
+        if (it == ordered.end())
         {
-            if (sel.count(ordered[i].key) > 0)
-            {
-                orderIdx = static_cast<int>(i);
-                break;
-            }
+            announce(TR("param.no_selection"));
+            return;
         }
-        if (polyFocusOrderIndex_ >= 0 && polyFocusOrderIndex_ < static_cast<int>(ordered.size()) &&
-            sel.count(ordered[static_cast<size_t>(polyFocusOrderIndex_)].key) > 0)
-        {
-            orderIdx = polyFocusOrderIndex_;
-        }
-
-        const auto& info = ordered[static_cast<size_t>(orderIdx)];
+        const int orderIdx = static_cast<int>(it - ordered.begin());
+        const auto& info = *it;
         juce::String msg = TR("a11y.note_of")
                                .replace("{index}", juce::String(orderIdx + 1))
                                .replace("{total}", juce::String(ordered.size())) +

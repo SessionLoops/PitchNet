@@ -212,8 +212,7 @@ void TrackListPanel::rebuildPinButtons()
     {
         auto button = std::make_unique<ToggleButton>();
         button->setImage(pinImage);
-        button->setTitle(TR("tooltip.reference_track") + ": " + tracks[i].name);
-        button->setTooltip(TR("tooltip.reference_track"));
+        button->setMouseClickGrabsKeyboardFocus(false);
         button->setClickingTogglesState(true);
         button->onClick = [this, i]
         {
@@ -342,7 +341,19 @@ void TrackListPanel::setTracks(const std::vector<MainViewTrackEntry>& newTracks,
                                const juce::String& newActiveKey)
 {
     const bool countChanged = newTracks.size() != tracks.size();
+    int nextFocus = -1;
+    if (focusedTrackIndex >= 0 && focusedTrackIndex < static_cast<int>(tracks.size()))
+    {
+        const auto& focusedKey = tracks[static_cast<size_t>(focusedTrackIndex)].key;
+        for (size_t i = 0; i < newTracks.size(); ++i)
+            if (newTracks[i].key == focusedKey)
+            {
+                nextFocus = static_cast<int>(i);
+                break;
+            }
+    }
     tracks = newTracks;
+    focusedTrackIndex = nextFocus;
     activeKey = newActiveKey;
 
     if (countChanged)
@@ -356,7 +367,7 @@ void TrackListPanel::setTracks(const std::vector<MainViewTrackEntry>& newTracks,
             onPreferredHeightChanged();
     }
 
-    repaint();
+    refreshLocalisedText();
 }
 
 int TrackListPanel::getPreferredHeight() const

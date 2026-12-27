@@ -1327,7 +1327,8 @@ void PitchNetAudioProcessorEditor::publishAraRegionPreviews(
   // Builds (or reuses) one region's preview and appends it.
   const auto addPreview = [&](juce::ARAPlaybackRegion *region,
                               const juce::String &regionKey,
-                              const juce::String &regionName, bool isActive,
+                              const juce::String &regionName,
+                              const juce::String &trackKey, bool isActive,
                               bool pinned, juce::Colour outlineColour) {
     // regionKey is the region selector (which window); edits are owned by
     // the modification, so the Project is looked up by the modification key.
@@ -1382,6 +1383,7 @@ void PitchNetAudioProcessorEditor::publishAraRegionPreviews(
     auto &preview = cacheEntry.preview;
     preview.key = regionKey;
     preview.name = regionName;
+    preview.trackKey = trackKey;
     preview.startSeconds = start;
     preview.endSeconds = end;
     preview.active = isActive;
@@ -1405,7 +1407,7 @@ void PitchNetAudioProcessorEditor::publishAraRegionPreviews(
                          reinterpret_cast<std::uintptr_t>(sourceProject)))
               << "\t" << juce::String(static_cast<juce::int64>(revision));
     if (pinned)
-      signature << "\tP" << outlineColour.toString();
+      signature << "\tP" << trackKey << "\t" << outlineColour.toString();
     nextCache[regionKey] = std::move(cacheEntry);
   };
 
@@ -1414,7 +1416,7 @@ void PitchNetAudioProcessorEditor::publishAraRegionPreviews(
     if (activeSequence != nullptr &&
         region->getRegionSequence() != activeSequence)
       continue;
-    addPreview(region, entries[i].key, entries[i].name,
+    addPreview(region, entries[i].key, entries[i].name, {},
                entries[i].key == activeSelector, false, {});
   }
 
@@ -1432,8 +1434,10 @@ void PitchNetAudioProcessorEditor::publishAraRegionPreviews(
     if (document != nullptr)
       for (auto *sequence :
            document->getRegionSequences<juce::ARARegionSequence>()) {
-        if (sequence == nullptr || sequence == activeSequence ||
-            pinnedTrackKeys.count(araTrackKey(sequence)) == 0)
+        if (sequence == nullptr || sequence == activeSequence)
+          continue;
+        const auto pinnedKey = araTrackKey(sequence);
+        if (pinnedTrackKeys.count(pinnedKey) == 0)
           continue;
         MainViewTrackEntry track;
         track.colour = araTrackColour(*sequence, track.hasHostColour);
@@ -1444,7 +1448,7 @@ void PitchNetAudioProcessorEditor::publishAraRegionPreviews(
         for (auto *region :
              sequence->getPlaybackRegions<juce::ARAPlaybackRegion>())
           if (region != nullptr && region->getAudioModification() != nullptr)
-            addPreview(region, pitchnetRegionSelector(*region), pinnedName, false, true,
+            addPreview(region, pitchnetRegionSelector(*region), pinnedName, pinnedKey, false, true,
                        outline);
       }
   }
