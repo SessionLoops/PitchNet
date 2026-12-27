@@ -71,7 +71,7 @@ render: input spectrum − edited notes' shares + their transformed shares ─�
 | Estimation and cancellation | take the strongest crest, follow it while it stays within 50 cents and above 10 % of its peak, cancel half of its fundamental and of its other harmonics capped by a median-of-7 smoothness envelope (Klapuri 2003), repeat | energy of other notes on shared partials survives; guaranteed progress |
 | Repeated notes | cut where the note's own partials rise again together, far above its own amplitude modulation | a re-struck note becomes two notes; vibrato and bowing do not split notes |
 | Note filter | gradient-boosted trees over 19 DSP features (+2 from Basic Pitch) trained on real-instrument mixtures | see below |
-| Sound model | pitch-informed harmonic NMF (Ewert & Müller 2012), KL divergence, 0.5 s templates | +4.6 dB SDR over a fixed harmonic model with the same notes (below) |
+| Sound model | pitch-informed harmonic NMF (Ewert & Müller 2012), KL divergence, 1 s templates | +4.6 dB SDR over a fixed harmonic model with the same notes (below) |
 | Note processing | partial regions moved in the STFT with accumulated phase (Laroche & Dolson 1999) | edits the mixture's spectrum directly: no separate signal per note, pitch curves per frame |
 | Stretching | after the attack, each partial region is read at a stretched source time and re-phased to continue its own phase (phase locking per partial); a lengthened DECAYING note instead plays as recorded up to its release, rings on at each partial's own decay rate, then plays its release | the attack keeps its speed; nothing else in the recording moves; a piano note made longer rings on instead of slowing down |
 
@@ -113,12 +113,16 @@ posteriors separate real octaves from overtones far better than spectral cues.
 Its onset output is not used.
 
 **Sound model.** Each active note gets 40 harmonic kernels (the Hann main lobe
-at the measured partial frequency, snapped to a spectral peak when one is within
-1 %), a template of harmonic weights per 0.5 s segment (smoothed across
+with a low skirt beside it, for partials that decay or waver, at the measured partial frequency, snapped to a spectral peak when one is within
+1 %), a template of harmonic weights per 1 s segment (smoothed across
 segments) and a per-frame gain, fitted to the magnitude spectrogram with the
 median noise floor as a fixed extra component. A note's share of a bin is its
-model over the total model including noise, so shares never exceed one and the
-noise stays in the recording. Solved in 4-second blocks with 0.5 s margins.
+model's power over the total model's, with a tenth of the noise floor (between a
+chord's partials the median floor is mostly their own skirts), so shares never
+exceed one. Where the model explains less than a tenth of a bin's level, a note
+nobody detected sounds there and most of it stays in the recording. Against
+0.5 s templates, no skirt and shares by magnitude with the whole floor, mean
+separation SDR rises by 0.7 to 1.2 dB on the four mixture sets (test set: 7.9 to 8.7 dB). Solved in 4-second blocks with 0.5 s margins.
 
 **Rendering.** For an edited note and each partial region in each frame: subtract
 `w·X` from the frame; if not muted, add `g·w·X` shifted by

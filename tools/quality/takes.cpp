@@ -88,7 +88,7 @@ Buffer sing(const Singer& s, double ratio, double gain)
     std::vector<double> y((size_t)n, 0.0);
     const double steps[] = { 0, 2, 4, 5, 4, 0, -1, 0 };
     juce::Random random(7);
-    double phase = 0, last = 0, jitter = 0, noiseLp = 0;
+    double phase = 0, saw = 0, jitter = 0, noiseLp = 0;
     for (int i = 0; i < n; ++i)
     {
         const double t = i / (double)kRate, inNote = std::fmod(t, 0.75);
@@ -96,13 +96,13 @@ Buffer sing(const Singer& s, double ratio, double gain)
         const double f = s.f0 * ratio * std::pow(2.0, (steps[note] + 0.35 * std::sin(2 * kPi * 5.3 * t) * std::min(1.0, inNote / 0.3) + 0.03 * jitter) / 12.0);
         phase += f / kRate;
         if (phase >= 1.0) { phase -= 1.0; jitter = 2.0 * random.nextDouble() - 1.0; }
-        const double flow = phase < 0.4 ? 0.5 * (1.0 - std::cos(kPi * phase / 0.4)) : phase < 0.6 ? std::cos(0.5 * kPi * (phase - 0.4) / 0.2) : 0.0;
+        // a source whose spectrum does not move with the pitch (a softened sawtooth), so the ideal is the same voice, not another one
+        saw += 0.35 * (2.0 * phase - 1.0 - saw);
+        const double flow = phase;
         const double env = std::clamp(std::min(inNote / 0.03, (0.70 - inNote) / 0.04), 0.0, 1.0);
         const double white = 2.0 * random.nextDouble() - 1.0;
         noiseLp += 0.5 * (white - noiseLp);
-        // the pulse per second carries the same flow whatever the pitch; the breath follows the open phase
-        y[(size_t)i] = env * ((flow - last) * 30.0 + s.breath * noiseLp * (0.3 + 0.7 * flow));
-        last = flow;
+        y[(size_t)i] = env * (saw * 3.0 + s.breath * noiseLp * (0.3 + 0.7 * flow));
     }
     const double vowels[3][4] = { { 700, 1220, 2600, 3300 }, { 530, 1840, 2480, 3400 }, { 400, 800, 2600, 3300 } };
     const double bw[] = { 80, 90, 120, 130 };
@@ -208,7 +208,7 @@ Buffer above6k(const Buffer& x)
     return y;
 }
 
-struct Score { double loud = 0, level = 0, peak = 0, pk95 = 0, cents = 0, gross = 0, rough = 0, env = 0, air = 0, clicks = 0, cons = NAN, rt = NAN, ideal = NAN, ms = 0; };
+struct Score { double loud = 0, level = 0, peak = 0, pk95 = 0, cents = 0, gross = 0, octave = 0, rough = 0, env = 0, air = 0, clicks = 0, cons = NAN, rt = NAN, ideal = NAN, ms = 0; };
 
 Score score(const Buffer& src, const Buffer& out, const std::vector<bool>& voiced, double st)
 {
@@ -227,7 +227,7 @@ Score score(const Buffer& src, const Buffer& out, const std::vector<bool>& voice
     r.loud = db(eo) - db(es); r.level = median(level);
     auto top = [](const Buffer& x, int a, int b) { float p = 0; for (int i = a; i < b; ++i) p = std::max(p, std::abs(x[(size_t)i])); return (double)p; };
     r.peak = 2.0 * (db(top(out, 0, n)) - db(top(src, 0, n)));
-    std::vector<double> cents, rough; int frames = 0, bad = 0;
+    std::vector<double> cents, rough; int frames = 0, bad = 0, octave = 0;
     for (int a = 0; a + 4096 <= n; a += 1024)
     {
         if (!sung(a, 4096)) continue;
@@ -238,10 +238,10 @@ Score score(const Buffer& src, const Buffer& out, const std::vector<bool>& voice
         if (s.hz <= 0 || s.aperiodic > 0.1) continue;
         ++frames; const auto o = yin(out.data() + a);
         const double e = o.hz > 0 ? 1200.0 * std::log2(o.hz / s.hz) - 100.0 * st : 9999.0;
-        if (std::abs(e) > 100.0) { ++bad; continue; }
+        if (std::abs(e) > 100.0) { ++bad; if (o.hz > 0 && std::abs(e - 1200.0) < 150.0) ++octave; continue; }
         cents.push_back(std::abs(e)); rough.push_back(db(o.aperiodic) - db(s.aperiodic));
     }
-    r.pk95 = percentile(pk, 0.95); r.cents = median(cents); r.gross = frames ? 100.0 * bad / frames : NAN; r.rough = median(rough);
+    r.pk95 = percentile(pk, 0.95); r.cents = median(cents); r.gross = frames ? 100.0 * bad / frames : NAN; r.rough = median(rough); r.octave = frames ? 100.0 * octave / frames : NAN;
     const auto bs = bands(src, n), bo = bands(out, n); std::vector<double> ls(40), lo(40);
     for (int f = 0; f < bs.frames; ++f) if (sung(f * 512, 2048)) for (int b = 0; b < 40; ++b) { ls[(size_t)b] += bs.at(f, b); lo[(size_t)b] += bo.at(f, b); }
     double e = 0, air = 0; int ne = 0, na = 0;
@@ -333,10 +333,10 @@ int main(int argc, char** argv)
     std::vector<Take> takes;
     if (synthetic) for (auto& s : kSingers) { auto x = sing(s, 1.0, 0); Take t; t.name = s.name; t.gain = x.back(); x.pop_back(); t.x = std::move(x); t.singer = &s; takes.push_back(std::move(t)); }
     for (auto& f : files) { Take t; const juce::File file(f); t.name = file.getParentDirectory().getFileName().substring(0, 12) + "/" + file.getFileNameWithoutExtension(); t.x = readTake(file, seconds); if (t.x.empty()) std::printf("can't read %s\n", f.toRawUTF8()); else takes.push_back(std::move(t)); }
-    std::printf("%-26s %-6s %4s | %6s %5s | %5s %5s | %5s %5s %6s | %5s %6s %6s %5s | %5s %5s | %6s\n", "take", "engine", "st", "loud", "level", "peak", "pk95", "cents", "gross", "rough", "env", "air", "clicks", "cons", "rt", "ideal", "ms");
+    std::printf("%-26s %-6s %4s | %6s %5s | %5s %5s | %5s %5s %5s %6s | %5s %6s %6s %5s | %5s %5s | %6s\n", "take", "engine", "st", "loud", "level", "peak", "pk95", "cents", "gross", "oct", "rough", "env", "air", "clicks", "cons", "rt", "ideal", "ms");
     struct Total { std::vector<Score> all; }; std::map<std::pair<juce::String, int>, Total> totals;
-    auto print = [](const juce::String& name, const juce::String& engine, int st, const Score& s) {
-        std::printf("%-26s %-6s %+4d | %+6.2f %5.2f | %+5.1f %+5.1f | %5.1f %5.1f %+6.2f | %5.2f %+6.2f %6.2f %5.2f | %5.2f %5.2f | %6.0f\n", name.substring(0, 26).toRawUTF8(), engine.toRawUTF8(), st, s.loud, s.level, s.peak, s.pk95, s.cents, s.gross, s.rough, s.env, s.air, s.clicks, s.cons, s.rt, s.ideal, s.ms); std::fflush(stdout); };
+    auto print = [](const juce::String& name, const juce::String& engine, double st, const Score& s) {
+        std::printf("%-26s %-6s %+5.1f | %+6.2f %5.2f | %+5.1f %+5.1f | %5.1f %5.1f %5.1f %+6.2f | %5.2f %+6.2f %6.2f %5.2f | %5.2f %5.2f | %6.0f\n", name.substring(0, 26).toRawUTF8(), engine.toRawUTF8(), st, s.loud, s.level, s.peak, s.pk95, s.cents, s.gross, s.octave, s.rough, s.env, s.air, s.clicks, s.cons, s.rt, s.ideal, s.ms); std::fflush(stdout); };
     for (auto& take : takes)
     {
         const auto analysed = editor.analyse(take.x);
@@ -345,9 +345,9 @@ int main(int argc, char** argv)
         if (keep != juce::File()) write(keep.getChildFile(take.name.replaceCharacter('/', '_') + "_source.wav"), take.x);
         for (auto& engine : engines) for (auto& word : shifts)
         {
-            const int st = word.getIntValue(); const auto type = engine == "psola" ? SynthesisEngineType::Psola : SynthesisEngineType::Vocoder; double ms = 0;
+            const double st = word.getDoubleValue(); const auto type = engine == "psola" ? SynthesisEngineType::Psola : SynthesisEngineType::Vocoder; double ms = 0;
             const auto out = editor.move(*analysed, st, type, ms);
-            if (out.empty()) { std::printf("%-26s %-6s %+4d | no render\n", take.name.toRawUTF8(), engine.toRawUTF8(), st); continue; }
+            if (out.empty()) { std::printf("%-26s %-6s %+5.1f | no render\n", take.name.toRawUTF8(), engine.toRawUTF8(), st); continue; }
             auto s = score(take.x, out, voiced, st); s.ms = ms;
             if (take.singer)
             {
@@ -356,18 +356,19 @@ int main(int argc, char** argv)
                 double a = 0, b = 0; for (float v : kWeighted(out)) a += v * (double)v; for (float v : kWeighted(ideal)) b += v * (double)v;
                 for (auto& v : ideal) v *= (float)std::sqrt(a / b);
                 s.ideal = distance(out, ideal);
+                if (engine == engines[0]) { auto f = score(take.x, ideal, voiced, st); f.ideal = 0; print(take.name, "ideal", st, f); }
             }
             if (keep != juce::File()) write(keep.getChildFile(take.name.replaceCharacter('/', '_') + "_" + engine + "_" + word + ".wav"), out);
             if (roundTrip) if (const auto again = editor.analyse(out)) { double unused = 0; const auto back = editor.move(*again, -st, type, unused); if (!back.empty()) s.rt = distance(back, take.x); }
-            print(take.name, engine, st, s); totals[{engine, st}].all.push_back(s);
+            print(take.name, engine, st, s); totals[{engine, (int)std::lround(st * 100)}].all.push_back(s);
         }
     }
     std::printf("\nmean over the takes\n");
     for (auto& [key, total] : totals)
     {
         Score m; auto mean = [&](double Score::*f) { double v = 0; int n = 0; for (auto& s : total.all) if (std::isfinite(s.*f)) { v += s.*f; ++n; } return n ? v / n : NAN; };
-        for (auto f : { &Score::loud, &Score::level, &Score::peak, &Score::pk95, &Score::cents, &Score::gross, &Score::rough, &Score::env, &Score::air, &Score::clicks, &Score::cons, &Score::rt, &Score::ideal, &Score::ms }) m.*f = mean(f);
-        print(juce::String((int)total.all.size()) + " takes", key.first, key.second, m);
+        for (auto f : { &Score::loud, &Score::level, &Score::peak, &Score::pk95, &Score::cents, &Score::gross, &Score::octave, &Score::rough, &Score::env, &Score::air, &Score::clicks, &Score::cons, &Score::rt, &Score::ideal, &Score::ms }) m.*f = mean(f);
+        print(juce::String((int)total.all.size()) + " takes", key.first, key.second / 100.0, m);
     }
     return 0;
 }

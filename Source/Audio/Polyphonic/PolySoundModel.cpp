@@ -80,7 +80,8 @@ void nmfBlock(const Context& ctx, const std::vector<Candidate>& notes, const std
                 for (int o = -p.nmfHalfWidth; o <= p.nmfHalfWidth; ++o)
                 {
                     const int kk = k0 + o;
-                    const float phi = hannLobe(static_cast<float>(kk) - kc);
+                    const float d = std::fabs(static_cast<float>(kk) - kc);
+                    const float phi = std::max(hannLobe(d), p.nmfSkirt / (1.0f + d));
                     if (kk < 1 || kk > kmax || phi <= 1e-3f)
                         continue;
                     entries.push_back({t, kk, q, h - 1, (t - a) / segLen, phi, kc});
@@ -213,6 +214,19 @@ void nmfBlock(const Context& ctx, const std::vector<Candidate>& notes, const std
     }
     evaluate();
 
+    // shares by power: a bin one note clearly owns goes to it almost whole
+    auto square = [](double v) { return v * v; };
+    for (int c = 0; c < numCells; ++c)
+        Vh[static_cast<size_t>(c)] = square(p.shareNoise * cellNoise[static_cast<size_t>(c)]);
+    for (size_t e = 0; e < entries.size(); ++e)
+    {
+        contrib[e] = square(contrib[e]);
+        Vh[static_cast<size_t>(cell[e])] += contrib[e];
+    }
+    // where the notes explain next to nothing of a bin, a note nobody detected sounds there: it stays
+    for (int c = 0; c < numCells; ++c)
+        Vh[static_cast<size_t>(c)] = std::max(Vh[static_cast<size_t>(c)], square(p.unexplainedBelow * cellV[static_cast<size_t>(c)]));
+
     std::vector<size_t> byKey;
     for (size_t e = 0; e < entries.size(); ++e)
         if (entries[e].t >= coreLo && entries[e].t < coreHi)
@@ -251,7 +265,7 @@ void nmfBlock(const Context& ctx, const std::vector<Candidate>& notes, const std
         {
             const size_t e = byKey[s];
             nm.weights[static_cast<size_t>(pm.weightOffset + entries[e].k - kLo)] =
-                static_cast<float>(contrib[e] / (Vh[static_cast<size_t>(cell[e])] + eps));
+                static_cast<float>(contrib[e] / (Vh[static_cast<size_t>(cell[e])] + 1e-30));
         }
         nm.partials.push_back(pm);
         q = r;
