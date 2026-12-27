@@ -1,7 +1,8 @@
 // Random renders through the Classic (PSOLA) engine: odd pitch curves, time
 // maps that jump, voicing that flickers, sources shorter than the edit. Every
 // render must be the asked length and finite; unshifted sound must come back
-// as it was. `PsolaStressTests 20000` runs more cases.
+// as it was. `PsolaStressTests 1000 5000` runs 1000
+// cases from the 5000th on.
 #include "../Source/Audio/Synthesis/PsolaSynthesizer.h"
 #include "TestAssert.h"
 
@@ -12,8 +13,9 @@
 int main(int argc, char** argv)
 {
     const int cases = argc > 1 ? std::atoi(argv[1]) : 300;
+    const int from = argc > 2 ? std::atoi(argv[2]) : 0;
     float tallest = 0.0f;
-    for (int seed = 0; seed < cases; ++seed)
+    for (int seed = from; seed < from + cases; ++seed)
     {
         std::mt19937 random(static_cast<unsigned>(seed));
         const auto between = [&](double a, double b) { return std::uniform_real_distribution<double>(a, b)(random); };
