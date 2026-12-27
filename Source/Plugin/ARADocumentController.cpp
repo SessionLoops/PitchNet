@@ -2303,7 +2303,22 @@ void PitchNetDocumentController::refreshHostMusicalTimeline() {
 
   std::optional<pitchnet::ara::MusicalTimeline> timeline;
   std::vector<polyphonic::ChordSpan> chords;
-  if (auto *context = findCurrentMusicalContext()) {
+  auto *context = findCurrentMusicalContext();
+  // A host tearing a document down destroys its musical context inside its
+  // last edit block, so this can run after the context is gone from the
+  // document while a region or sequence still points at it. Only read host
+  // content from a context the document still holds, and never from an empty
+  // document.
+  if (context != nullptr) {
+    const auto *document = currentDocument;
+    bool held = false;
+    if (document != nullptr && !document->getAudioSources().empty())
+      for (auto *candidate : document->getMusicalContexts())
+        held = held || candidate == context;
+    if (!held)
+      context = nullptr;
+  }
+  if (context != nullptr) {
     const ARA::PlugIn::HostContentReader<ARA::kARAContentTypeTempoEntries>
         tempoReader(context);
     if (tempoReader && tempoReader.getEventCount() >= 2) {
