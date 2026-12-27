@@ -510,6 +510,14 @@ PsolaSynthesizer::render(const Request &request,
       needsAnchor = true;
     }
 
+    // The timeline must move forward. On an upward shift the onset anchor can
+    // pull a grain back by more than the step it then takes, landing in the
+    // unvoiced stretch again, which re-arms the anchor: the two alternate until
+    // the guard runs out and the rest of the render is silent. Stepping on by
+    // whole synthesis periods keeps the anchored phase.
+    while (placementPosition + advance <= outputPosition)
+      placementPosition += advance;
+
     // Hann grain of length 2 * grainHalf, added at the output position.
     const int placement = static_cast<int>(std::lround(placementPosition)) + pad;
     for (int offset = -grainHalf; offset < grainHalf; ++offset) {
