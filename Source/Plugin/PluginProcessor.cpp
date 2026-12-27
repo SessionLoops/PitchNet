@@ -3866,6 +3866,8 @@ void PitchNetAudioProcessor::startAraRegionAnalysis(
           if (serializeAraRegionProject(regionKey, projectArchive))
             modification->setProjectArchive(projectArchive.getData(),
                                             projectArchive.getSize());
+          // A fresh analysis is when a host first has notes to read.
+          publishAraNotes(*modification, regionKey);
         }
 
         // No audio is published on analysis: an unedited region plays its raw
