@@ -232,10 +232,19 @@ Vocoder::Vocoder()
   // Initialize ONNX Runtime environment
   try
   {
-    onnxEnv =
-        std::make_unique<Ort::Env>(ORT_LOGGING_LEVEL_WARNING, "PitchNet");
-    allocator = std::make_unique<Ort::AllocatorWithDefaultOptions>();
-    log("ONNX Runtime initialized successfully");
+    // Without the runtime every ONNX call would go through a null pointer, so
+    // the vocoder stays unloaded and the editor falls back to Classic.
+    juce::String runtimeError;
+    if (!OnnxRuntime::initialise(&runtimeError))
+      log("ONNX Runtime unavailable: " + runtimeError.toStdString());
+    else
+      onnxEnv =
+          std::make_unique<Ort::Env>(ORT_LOGGING_LEVEL_WARNING, "PitchNet");
+    if (onnxEnv)
+    {
+      allocator = std::make_unique<Ort::AllocatorWithDefaultOptions>();
+      log("ONNX Runtime initialized successfully");
+    }
   }
   catch (const Ort::Exception &e)
   {

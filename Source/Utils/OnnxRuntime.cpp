@@ -35,6 +35,11 @@ const OrtApiBase *getApiBase()
 
   void *runtime = dlopen(runtimePath.getFullPathName().toRawUTF8(),
                          RTLD_NOW | RTLD_LOCAL);
+  // A program without a bundle (the unit tests) has no Frameworks folder. It
+  // links the runtime through its own rpath, and @rpath here is resolved
+  // against this image, so a host's copy still cannot be picked up.
+  if (runtime == nullptr)
+    runtime = dlopen("@rpath/libonnxruntime.dylib", RTLD_NOW | RTLD_LOCAL);
   if (runtime == nullptr)
   {
     initialisationError = "Could not load PitchNet's ONNX Runtime: " +
