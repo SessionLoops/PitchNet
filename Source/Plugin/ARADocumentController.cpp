@@ -2004,9 +2004,13 @@ void PitchNetDocumentController::didEndEditing(juce::ARADocument *document) {
   refreshHostMusicalTimeline();
 
   if (auto *processor = getRegionCanvasProcessor();
-      processor != nullptr && processor->getMainComponent() != nullptr &&
-      currentPlaybackRegion != nullptr) {
-    processor->setActiveAraRegion(currentPlaybackRegion);
+      processor != nullptr && currentPlaybackRegion != nullptr) {
+    // With an editor open, show the region. Without one (a host that only
+    // wants the notes) there is nothing to show, but the analysis still has
+    // to run: sample access is often enabled inside the host's edit block,
+    // where the request above is refused, and nothing else would retry it.
+    if (processor->getMainComponent() != nullptr)
+      processor->setActiveAraRegion(currentPlaybackRegion);
     requestRegionCanvasAnalysis(currentPlaybackRegion);
   }
 }
