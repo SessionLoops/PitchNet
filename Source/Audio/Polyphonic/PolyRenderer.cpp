@@ -117,7 +117,7 @@ Envelope noteEnvelope(const NoteMasks& nm, double sampleRate)
  * Where a note's attack is, in frames (fractional): the sharpest rise of the recording's upper range from
  * four frames before its first frame to three after, or the frame before it if nothing rises (a slow start).
  */
-double attackFrame(const std::vector<std::vector<float>>& channels, int startFrame, const Params& p)
+double attackFrame(const std::vector<std::vector<float>>& channels, int startFrame, const Params& p, double* rise = nullptr)
 {
     const int H = p.hop, step = std::max(1, static_cast<int>(p.sampleRate / 1000.0));   // 1 ms
     const int first = (startFrame - 4) * H, count = 7 * H / step, before = 8, after = 4;
@@ -149,7 +149,19 @@ double attackFrame(const std::vector<std::vector<float>>& channels, int startFra
             frame = (first + b * step) / static_cast<double>(H);
         }
     }
+    if (rise != nullptr)
+        *rise = best;
     return frame;
+}
+
+constexpr double kHardRise = 10.0;   // 10 dB within 4 ms: an attack sharp enough for its smear to be heard
+
+/** The first sample of a note's attack where it is a hard one, else -1. */
+std::ptrdiff_t hardAttack(const std::vector<std::vector<float>>& channels, const Analysis& A, int note)
+{
+    double rise = 0.0;
+    const double at = attackFrame(channels, A.notes[static_cast<size_t>(note)].startFrame, A.params, &rise);
+    return rise >= kHardRise ? static_cast<std::ptrdiff_t>(std::lround(at * A.params.hop)) : -1;
 }
 
 /** Range of a note's partial masks at frame t. */
@@ -205,6 +217,9 @@ struct EditState
     // the phase a partial of 1 Hz has gained at each frame of the note, 0 at its attack (one value: a constant shift)
     std::vector<double> turns;
     double attack = 0.0;                          // the attack, in frames
+    // The first sample of the note's hard attack, < 0 for a soft one. Before it the note has no sound to change, but a
+    // frame's transform spreads what an edit does over its whole window, up to N/2 samples ahead of the hit.
+    std::ptrdiff_t gateFrom = -1;
     double turnAt(int s, int startFrame) const
     {
         if (turns.size() == 1)
@@ -970,6 +985,7 @@ std::vector<std::vector<float>> synthesize(const Analysis& A, const std::vector<
         s.maskHi = hi;
         s.touchLo = lo;
         s.touchHi = hi;
+        s.gateFrom = hardAttack(channels, A, ni);
         if (s.copy)
         {
             // a copy is only added, D frames later: its own frames stay as they are
@@ -1047,6 +1063,50 @@ std::vector<std::vector<float>> synthesize(const Analysis& A, const std::vector<
     std::vector<std::vector<float>> out(static_cast<size_t>(numCh), std::vector<float>(static_cast<size_t>(to - from), 0.0f));
     std::vector<float> frame(static_cast<size_t>(N));
     std::vector<Complex> spec(static_cast<size_t>(K));
+    std::vector<std::vector<Complex>> gated(static_cast<size_t>(numCh), std::vector<Complex>(static_cast<size_t>(K)));
+    const int gateRise = std::max(1, static_cast<int>(0.0015 * p.sampleRate));
+    // What is written into Y while one of these lives is one note's part of frame u. Where the frame reaches over the
+    // note's hard attack (its first sample `from`; < 0: none), that part is kept off everything before the attack:
+    // transformed on its own, faded in there and added to the output directly.
+    struct AttackGate
+    {
+        std::function<void()> close;
+        ~AttackGate()
+        {
+            if (close)
+                close();
+        }
+    };
+    auto openGate = [&](AttackGate& gate, int u, std::ptrdiff_t from, bool negative) {
+        const std::ptrdiff_t start = static_cast<std::ptrdiff_t>(u) * H - pad;
+        if (from < 0 || start >= from)
+            return;
+        for (auto& g : gated)
+            std::fill(g.begin(), g.end(), Complex{});
+        Y.swap(gated);
+        gate.close = [&, start, u, from, negative] {
+            Y.swap(gated);
+            for (int c = 0; c < numCh; ++c)
+            {
+                for (int k = 0; k < K; ++k)
+                    spec[static_cast<size_t>(k)] = gated[static_cast<size_t>(c)][static_cast<size_t>(k)] * scale;
+                spec[0] = {spec[0].real(), 0.0f};
+                spec[static_cast<size_t>(K - 1)] = {spec[static_cast<size_t>(K - 1)].real(), 0.0f};
+                fft.inverse(spec.data(), frame.data());
+                auto& a = acc[static_cast<size_t>(c)];
+                for (int i = static_cast<int>(std::max<std::ptrdiff_t>(0, from - gateRise - start)); i < N; ++i)
+                {
+                    const double t = (start + i - (from - gateRise)) / static_cast<double>(gateRise);
+                    const double open = t >= 1.0 ? 1.0 : 0.5 - 0.5 * std::cos(kPi * t);
+                    a[static_cast<size_t>((static_cast<std::ptrdiff_t>(u) * H + i) % N)] +=
+                        (negative ? -open : open) * static_cast<double>(frame[static_cast<size_t>(i)]) * window[static_cast<size_t>(i)];
+                }
+            }
+        };
+    };
+    std::vector<std::ptrdiff_t> soloGate(soloNotes.size(), -1);
+    for (size_t j = 0; j < soloNotes.size(); ++j)
+        soloGate[j] = hardAttack(channels, A, soloNotes[j]);
 
     auto fracDelay = [&](double delta, int k) {
         return delta == 0.0 ? Complex(1.0f, 0.0f) : std::polar(1.0f, static_cast<float>(-2.0 * kPi * k * delta / N));
@@ -1117,6 +1177,8 @@ std::vector<std::vector<float>> synthesize(const Analysis& A, const std::vector<
                 const int ni = soloNotes[j];
                 if (soloEdited[static_cast<size_t>(ni)])
                     continue;                           // added below as its edited copy
+                AttackGate own;
+                openGate(own, u, soloGate[j], false);
                 // its part of what no note owns, when it takes its background
                 if (u >= soloClaims[j].first && u <= soloClaims[j].second)
                 {
@@ -1195,6 +1257,10 @@ std::vector<std::vector<float>> synthesize(const Analysis& A, const std::vector<
             const NoteEdit& ed = *st.edit;
             // 1) remove the note's own share at this frame (on its own there is nothing to remove,
             // and a copy leaves its note where it is)
+            {
+            AttackGate removed;
+            if (!soloMode && !warm && !st.copy)
+                openGate(removed, u, st.gateFrom, st.negative);
             if (!soloMode && !warm && !st.copy)
             {
                 const auto [b, e] = partialsAt(nm, u);
@@ -1219,8 +1285,12 @@ std::vector<std::vector<float>> synthesize(const Analysis& A, const std::vector<
                         for (int k = 0; k < K; ++k)
                             y[static_cast<size_t>(k)] -= part[static_cast<size_t>(k)];
                     }
+            }
             if (ed.mute)
                 continue;
+            AttackGate added;
+            if (!warm && st.gateFrom >= 0)
+                openGate(added, u, std::max<std::ptrdiff_t>(0, st.gateFrom + static_cast<std::ptrdiff_t>(std::lround(ed.timeOffsetSeconds * p.sampleRate))), st.negative);
             const int uo = u - st.D;                    // output frame before the move
             // 2b) lengthened part, read at source time tau: a time-stretched note after its attack,
             // or a decaying note's natural continuation (holding holdFrame while it decays, then its

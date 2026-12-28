@@ -4,7 +4,7 @@
 #   notes     found in the loudest 12 s;  held  how much of the track's sound belongs to them (dB; 0 = all of it)
 #   null      the track taken apart and put back unedited, against itself (dB)
 #   per shift: cents  how far the harmonics really moved, against what was asked;  old  the old pitch left behind (dB under the new)
-#             level, peak  against the recording (dB);  hits  the first 10 ms of its attacks above 700 Hz against the same attack played by a sampler, median and worst tenth (dB);  clicks a second
+#             level, peak  against the recording (dB);  hits  the first 10 ms of its attacks above 700 Hz against the same attack played by a sampler, median and worst tenth (dB);  smear  sound that comes before them and did not (dB);  clicks a second
 import argparse,glob,json,os,subprocess,sys,tempfile,time
 from concurrent.futures import ThreadPoolExecutor
 import numpy as np
@@ -38,6 +38,8 @@ def moved(S,O,st):
     return e*1200/BINS, 20*np.log10(max(b,1e-3)/max(a,1e-3))
 def hits(x):
     x=sosfilt(AT,x); h=441; e=np.array([pw(x[a:a+h]) for a in range(0,len(x)-h,h//2)])+1e-12; top=e.max(); return [i for i in range(6,len(e)-2) if e[i]>top*1e-3 and e[i]>16*e[i-6:i-2].max() and e[i]>=e[i-1]*2],e
+def ahead(x,H):                                                 # the 25 ms before each attack, dB under it
+    z=sosfilt(AT,x); return np.array([db((pw(z[h*220-1100:h*220-110])+1e-12)/(pw(z[h*220:h*220+441])+1e-12)) for h in H if 1200<h*220<len(z)-500])
 def ideal(x,h,st):                                              # the same attack, played at the new pitch as a sampler would (dB)
     q=2**(st/12); a=h*220; t=a-1323+np.arange(3528); u=a+(t-a)*q; u=np.clip(u,0,len(x)-2); i=u.astype(int); y=x[i]+(u-i)*(x[i+1]-x[i])
     f=lambda z:max(pw(sosfilt(AT,z)[1323+k:1323+k+441]) for k in(0,220)); return float(db(f(y)/(f(x[np.clip(t,0,len(x)-1)])+1e-12)))
@@ -61,7 +63,7 @@ def one(p):
         for st in [float(v) for v in A.shifts.split(',')] if act else []:
             run(*sum([['--edit',f'{k}:{st}'] for k in act],[]),'--take-background','--out',o); y=rd(o)[:len(x)]; c,old=moved(S,tonal(y),st); _,g=hits(y)
             at=[float(db(max(g[h:h+2])/max(e[h:h+2])))-ideal(x,h,st) for h in H if h+2<min(len(e),len(g))]
-            r[str(int(st))]=dict(cents=c,old=old,level=float(db(pw(y)/pw(x))),peak=20*float(np.log10(np.abs(y).max()/np.abs(x).max())),hit=float(np.median(at)) if at else None,hit10=float(np.percentile(at,10)) if at else None,clicks=clicks(x,y))
+            r[str(int(st))]=dict(cents=c,old=old,level=float(db(pw(y)/pw(x))),peak=20*float(np.log10(np.abs(y).max()/np.abs(x).max())),hit=float(np.median(at)) if at else None,hit10=float(np.percentile(at,10)) if at else None,smear=float(np.median(ahead(y,H)-ahead(x,H))) if at and len(y)==len(x) else None,clicks=clicks(x,y))
     r['secs']=time.time()-t0; return name,r
 if __name__=='__main__':
     files=[f for f in sorted(glob.glob(A.dir+'/*.wav')) if not A.only or os.path.basename(f)[:-4] in A.only.split(',')]; res={}

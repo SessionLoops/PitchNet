@@ -211,6 +211,12 @@ int main()
         const double kept = 20.0 * std::log10(click(y) / click(x));
         std::printf("attack of a note moved -3 st: %.1f dB of its click\n", kept);
         CHECK(kept > -3.0);
+        // and nothing of it sounds before it does
+        double ahead = 0.0;
+        for (int i = on - static_cast<int>(0.06 * kRate); i < on - static_cast<int>(0.004 * kRate); ++i)
+            ahead = std::max(ahead, static_cast<double>(std::abs(y[static_cast<size_t>(i)])));
+        std::printf("before that attack: %.1f dB under it\n", 20.0 * std::log10(click(x) / std::max(ahead, 1e-9)));
+        CHECK(ahead < 1e-3 * click(x));
     }
 
     // ---- 1. a single tone: one note, right pitch; unedited render is the input ----
