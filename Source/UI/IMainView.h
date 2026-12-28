@@ -93,6 +93,9 @@ public:
   virtual void setStatusMessage(const juce::String &message) = 0;
   virtual void showAnalysisProgress(double progress) = 0;
   virtual void hideAnalysisProgress() = 0;
+  // A render was already running when this window opened: shown as if it had
+  // been started here, until finishBackendRender().
+  virtual void showBackendRender() {}
   virtual void finishBackendRender(bool success) = 0;
   // Lists every clip of the document, and shows one on the canvas (false: gone).
   virtual void setClipAccess(

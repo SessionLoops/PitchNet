@@ -160,6 +160,7 @@ public:
   }
   void showAnalysisProgress(double progress) override;
   void hideAnalysisProgress() override;
+  void showBackendRender() override;
   void finishBackendRender(bool success) override;
   void setTrackPitchMacroTargets(
       std::function<std::vector<TrackPitchMacroTarget>()> callback) override {

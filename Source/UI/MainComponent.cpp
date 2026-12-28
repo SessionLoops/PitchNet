@@ -4601,6 +4601,16 @@ void MainComponent::hideAnalysisProgress()
   }
 }
 
+void MainComponent::showBackendRender()
+{
+  toolbar.showProgress(TR("progress.synthesizing"));
+  toolbar.setProgress(-1.0f);
+  // As when the render starts here: a polyphonic one leaves the tools on.
+  if (const auto *project = getProject(); project == nullptr || !project->isPolyphonic())
+    setToolGroupEnabled(false);
+  backendRenderRunning = true;
+}
+
 void MainComponent::finishBackendRender(bool success)
 {
   setToolGroupEnabled(true);

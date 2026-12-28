@@ -2771,6 +2771,10 @@ void PitchNetAudioProcessor::setMainComponent(IMainView *mc) {
     // anything. Push once here so the ruler lines up with the host timeline
     // as soon as the canvas opens, rather than only after the clip is moved.
     pushTimelineDisplayOffset();
+    // The host can replace the window during a render (Cubase does when it
+    // moves between the Lower Zone and its own window).
+    if (!canvasRenders.isIdle())
+      mc->showBackendRender();
 #endif
   } else {
     // The editor is closing, but ARA playback/bounce must keep working
