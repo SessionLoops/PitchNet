@@ -6,6 +6,7 @@
 #include "../Models/AnalysisMode.h"
 #include "../UI/IMainView.h"
 #include "../Undo/PitchUndoManager.h"
+#include "CanvasRenderQueue.h"
 #include "HostCompatibility.h"
 #include "NonAraCaptureController.h"
 #include <atomic>
@@ -550,6 +551,15 @@ private:
   // Dedicated controller for per-region canvas analysis, kept separate from the
   // composite araAnalysisController so the two never interfere.
   std::unique_ptr<EditorController> regionCanvasController;
+  // Renders the clips edited on the canvas. Not the analysis controller: an
+  // analysis replaces its controller's Project, which a render in flight is
+  // still using.
+  std::unique_ptr<EditorController> canvasRenderController;
+  CanvasRenderQueue<PitchNetAudioModification *> canvasRenders;
+  std::shared_ptr<bool> canvasRenderLifetime = std::make_shared<bool>(true);
+  // Ends the canvas render in flight and starts the next clip in line, if any.
+  bool startNextCanvasRender();
+  void renderQueuedClip(const juce::String &key, PitchNetAudioModification *modification);
   // While a region-local Project is being built, document/composite analysis
   // must not take over the canvas or hide the region's progress popup.
   std::atomic<bool> regionCanvasAnalysisPending{false};
