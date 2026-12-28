@@ -19,6 +19,7 @@
 //   reach         how far an edit's sound runs into a neighbour that was not moved (ms: median, worst), until 40 dB under it
 //   dip, bump     the level within 120 ms of a join against the original's there (dB: worst fall, worst rise); clicks: bursts at joins (all)
 //   holes         joins where it falls by more than 6 dB; same: untouched notes that are still the recording itself (within a few ms), of all untouched notes
+// With --classify: which engine the app picks for each recording by itself (voice or instrument), and why.
 // Recordings are only read. Needs Resources/models in the working folder or beside the program.
 #include "../../Source/Audio/EditorController.h"
 #include "../../Source/Utils/OnnxRuntime.h"
@@ -459,12 +460,12 @@ int phraseMode(Editor& editor, const std::vector<std::pair<juce::String, Buffer>
 int main(int argc, char** argv)
 {
     juce::ScopedJuceInitialiser_GUI gui;
-    juce::StringArray files, engines{"psola", "neural"}, shifts{"-12", "-5", "5", "12"}; double seconds = 12; bool roundTrip = false, synthetic = false, phrase = false, few = false; juce::File keep;
+    juce::StringArray files, engines{"psola", "neural"}, shifts{"-12", "-5", "5", "12"}; double seconds = 12; bool roundTrip = false, synthetic = false, phrase = false, few = false, classify = false; juce::File keep;
     for (int i = 1; i < argc; ++i)
     {
         const juce::String a(argv[i]); const auto next = [&] { return juce::String(i + 1 < argc ? argv[++i] : ""); };
         if (a == "--engines") engines = juce::StringArray::fromTokens(next(), ",", ""); else if (a == "--shifts") shifts = juce::StringArray::fromTokens(next(), ",", "");
-        else if (a == "--seconds") seconds = next().getDoubleValue(); else if (a == "--roundtrip") roundTrip = true; else if (a == "--synthetic") synthetic = true; else if (a == "--phrase") phrase = true; else if (a == "--few") phrase = few = true;
+        else if (a == "--seconds") seconds = next().getDoubleValue(); else if (a == "--roundtrip") roundTrip = true; else if (a == "--synthetic") synthetic = true; else if (a == "--phrase") phrase = true; else if (a == "--classify") classify = true; else if (a == "--few") phrase = few = true;
         else if (a == "--keep") { keep = juce::File(next()); keep.createDirectory(); } else files.add(a);
     }
     juce::String error;
@@ -474,6 +475,19 @@ int main(int argc, char** argv)
     std::vector<Take> takes;
     if (synthetic) for (auto& s : kSingers) { auto x = sing(s, 1.0, 0); Take t; t.name = s.name; t.gain = x.back(); x.pop_back(); t.x = std::move(x); t.singer = &s; takes.push_back(std::move(t)); }
     for (auto& f : files) { Take t; const juce::File file(f); t.name = file.getParentDirectory().getFileName().substring(0, 12) + "/" + file.getFileNameWithoutExtension(); t.x = readTake(file, seconds); if (t.x.empty()) std::printf("can't read %s\n", f.toRawUTF8()); else takes.push_back(std::move(t)); }
+    if (classify)
+    {
+        // which engine the app picks for a track by itself; with --keep the excerpt is written for tools/polyphonic/research/evaluate_tracks.py
+        int index = 0;
+        for (auto& t : takes)
+        {
+            const auto p = editor.analyse(t.x); const auto state = editor.controller.getProject()->getAnalysisMode();
+            std::printf("%03d|%s|%s|%s|%.3f|%.3f|%d\n", index, state.mode == AnalysisMode::Vocal ? "voice" : "instrument", state.classified ? inputtype::toString(state.reason) : "not classified", t.name.toRawUTF8(), state.voiceScore, state.poly2, p ? (int)p->getNotes().size() : 0); std::fflush(stdout);
+            if (keep != juce::File()) write(keep.getChildFile(juce::String(index).paddedLeft('0', 3) + ".wav"), t.x);
+            ++index;
+        }
+        return 0;
+    }
     if (phrase) { std::vector<std::pair<juce::String, Buffer>> list; for (auto& t : takes) list.push_back({ t.name, t.x }); return phraseMode(editor, list, engines, keep, few); }
     std::printf("%-26s %-6s %4s | %6s %5s | %5s %5s | %5s %5s %5s %6s | %5s %6s %6s %5s | %5s %5s | %6s\n", "take", "engine", "st", "loud", "level", "peak", "pk95", "cents", "gross", "oct", "rough", "env", "air", "clicks", "cons", "rt", "ideal", "ms");
     struct Total { std::vector<Score> all; }; std::map<std::pair<juce::String, int>, Total> totals;
