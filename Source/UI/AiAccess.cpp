@@ -144,10 +144,12 @@ public:
     void paintButton(juce::Graphics& g, bool, bool) override
     {
         const auto track = getLocalBounds().toFloat();
-        g.setColour(getToggleState() ? kActive : juce::Colour(0xFF4A4A4A));
+        // The colours of the side panel's switches (DarkLookAndFeel::drawTickBox).
+        const juce::Colour grey(0xFF575757);
+        g.setColour(getToggleState() ? grey : juce::Colour(0xFF30302E));
         g.fillRoundedRectangle(track, track.getHeight() * 0.5f);
         const float knob = track.getHeight() - 4.0f;
-        g.setColour(kText);
+        g.setColour(getToggleState() ? juce::Colours::white : grey);
         g.fillEllipse(getToggleState() ? track.getRight() - knob - 2.0f : 2.0f, 2.0f, knob, knob);
         drawFocus(g, *this, track.getHeight() * 0.5f);
     }
