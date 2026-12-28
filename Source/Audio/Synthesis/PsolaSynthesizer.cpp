@@ -387,7 +387,9 @@ bool matchHarmonics(std::vector<float> &output,
 void matchTreble(std::vector<float> &output,
                  const PsolaSynthesizer::Request &request, int numOutSamples,
                  bool upwardOnly) {
-  constexpr double kLimitDb = 9.0;
+  // Raised a little, lowered as far as it takes: an octave up from a nearly pure
+  // tone the loudness match raises everything by 20 dB or more.
+  constexpr double kMostBoostDb = 9.0, kMostCutDb = 36.0;
   constexpr int kReach = 10; // analysis frames (5.8 ms each) either side
   if (request.sampleRate <= 0 || numOutSamples <= 0)
     return;
@@ -453,9 +455,9 @@ void matchTreble(std::vector<float> &output,
         x += before[static_cast<size_t>(g * kBands + b)];
         y += after[static_cast<size_t>(g * kBands + b)];
       }
-      if (x > 1.0e-7 && y > 1.0e-7)
+      if (y > 1.0e-7)
         gainDb[static_cast<size_t>(f * kBands + b)] =
-            std::clamp(10.0 * std::log10(x / y), -kLimitDb, kLimitDb);
+            std::clamp(10.0 * std::log10(std::max(x, 1.0e-7) / y), -kMostCutDb, kMostBoostDb);
     }
   }
   std::vector<double> smooth = gainDb;
