@@ -86,6 +86,11 @@ target_link_libraries(PolyphonicTests PRIVATE pitchnet_core)
 target_compile_features(PolyphonicTests PRIVATE cxx_std_17)
 add_test(NAME PolyphonicTests COMMAND PolyphonicTests)
 
+add_executable(PolyStressTests PolyStressTests.cpp)
+target_link_libraries(PolyStressTests PRIVATE pitchnet_core)
+target_compile_features(PolyStressTests PRIVATE cxx_std_17)
+add_test(NAME PolyStressTests COMMAND PolyStressTests)
+
 add_executable(PolyChordTests PolyChordTests.cpp)
 target_link_libraries(PolyChordTests PRIVATE pitchnet_core)
 target_compile_features(PolyChordTests PRIVATE cxx_std_17)
