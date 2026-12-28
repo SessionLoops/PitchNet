@@ -4,7 +4,7 @@
 #   notes     found in the loudest 12 s;  held  how much of the track's sound belongs to them (dB; 0 = all of it)
 #   null      the track taken apart and put back unedited, against itself (dB)
 #   per shift: cents  how far the harmonics really moved, against what was asked;  old  the old pitch left behind (dB under the new)
-#             level, peak  against the recording (dB);  hits  the first 10 ms of its attacks above 700 Hz, median and worst tenth (dB);  clicks a second
+#             level, peak  against the recording (dB);  hits  the first 10 ms of its attacks above 700 Hz against the same attack played by a sampler, median and worst tenth (dB);  clicks a second
 import argparse,glob,json,os,subprocess,sys,tempfile,time
 from concurrent.futures import ThreadPoolExecutor
 import numpy as np
@@ -38,6 +38,9 @@ def moved(S,O,st):
     return e*1200/BINS, 20*np.log10(max(b,1e-3)/max(a,1e-3))
 def hits(x):
     x=sosfilt(AT,x); h=441; e=np.array([pw(x[a:a+h]) for a in range(0,len(x)-h,h//2)])+1e-12; top=e.max(); return [i for i in range(6,len(e)-2) if e[i]>top*1e-3 and e[i]>16*e[i-6:i-2].max() and e[i]>=e[i-1]*2],e
+def ideal(x,h,st):                                              # the same attack, played at the new pitch as a sampler would (dB)
+    q=2**(st/12); a=h*220; t=a-1323+np.arange(3528); u=a+(t-a)*q; u=np.clip(u,0,len(x)-2); i=u.astype(int); y=x[i]+(u-i)*(x[i+1]-x[i])
+    f=lambda z:max(pw(sosfilt(AT,z)[1323+k:1323+k+441]) for k in(0,220)); return float(db(f(y)/(f(x[np.clip(t,0,len(x)-1)])+1e-12)))
 def clicks(x,y):
     a,b=sosfilt(HP,x),sosfilt(HP,y); n=min(len(a),len(b))//44; a=(a[:n*44].reshape(n,44)**2).mean(1); b=(b[:n*44].reshape(n,44)**2).mean(1)
     loc=np.array([a[max(0,i-20):i+21].max() for i in range(n)])+1e-9; return float((b>16*loc).sum())/(len(x)/fs)
@@ -57,7 +60,7 @@ def one(p):
         r['midi']=[round(float(69+12*np.log2(np.median(N[k]['f0'])/440)),1) for k in act]
         for st in [float(v) for v in A.shifts.split(',')] if act else []:
             run(*sum([['--edit',f'{k}:{st}'] for k in act],[]),'--take-background','--out',o); y=rd(o)[:len(x)]; c,old=moved(S,tonal(y),st); _,g=hits(y)
-            at=[float(db(max(g[h:h+2])/max(e[h:h+2]))) for h in H if h+2<min(len(e),len(g))]
+            at=[float(db(max(g[h:h+2])/max(e[h:h+2])))-ideal(x,h,st) for h in H if h+2<min(len(e),len(g))]
             r[str(int(st))]=dict(cents=c,old=old,level=float(db(pw(y)/pw(x))),peak=20*float(np.log10(np.abs(y).max()/np.abs(x).max())),hit=float(np.median(at)) if at else None,hit10=float(np.percentile(at,10)) if at else None,clicks=clicks(x,y))
     r['secs']=time.time()-t0; return name,r
 if __name__=='__main__':

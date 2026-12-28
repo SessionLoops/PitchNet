@@ -113,6 +113,45 @@ Envelope noteEnvelope(const NoteMasks& nm, double sampleRate)
     return e;
 }
 
+/**
+ * Where a note's attack is, in frames (fractional): the sharpest rise of the recording's upper range from
+ * four frames before its first frame to three after, or the frame before it if nothing rises (a slow start).
+ */
+double attackFrame(const std::vector<std::vector<float>>& channels, int startFrame, const Params& p)
+{
+    const int H = p.hop, step = std::max(1, static_cast<int>(p.sampleRate / 1000.0));   // 1 ms
+    const int first = (startFrame - 4) * H, count = 7 * H / step, before = 8, after = 4;
+    std::vector<double> level(static_cast<size_t>(count + before + after), 1e-10);
+    for (const auto& x : channels)
+        for (size_t b = 0; b < level.size(); ++b)
+            for (int i = 0; i < step; ++i)
+            {
+                const int at = first + (static_cast<int>(b) - before) * step + i;
+                if (at < 1 || at >= static_cast<int>(x.size()))
+                    continue;
+                const double d = x[static_cast<size_t>(at)] - x[static_cast<size_t>(at - 1)];
+                level[b] += d * d;
+            }
+    double best = 4.0;   // 6 dB
+    double frame = startFrame - 1;
+    for (int b = 0; b < count; ++b)
+    {
+        if (first + (b - before) * step < 1)
+            continue;   // the start of the recording is not an attack
+        double old = 0.0, now = 0.0;
+        for (int k = 0; k < before; ++k)
+            old += level[static_cast<size_t>(b + k)] / before;
+        for (int k = 0; k < after; ++k)
+            now += level[static_cast<size_t>(b + before + k)] / after;
+        if (now > best * old)
+        {
+            best = now / old;
+            frame = (first + b * step) / static_cast<double>(H);
+        }
+    }
+    return frame;
+}
+
 /** Range of a note's partial masks at frame t. */
 std::pair<size_t, size_t> partialsAt(const NoteMasks& nm, int t)
 {
@@ -163,6 +202,16 @@ struct EditState
     double delta = 0.0;        // remaining fractional move, samples
     Envelope env;
     std::map<int, std::pair<int, double>> psi;   // harmonic -> (last source frame, phase)
+    // the phase a partial of 1 Hz has gained at each frame of the note, 0 at its attack (one value: a constant shift)
+    std::vector<double> turns;
+    double attack = 0.0;                          // the attack, in frames
+    double turnAt(int s, int startFrame) const
+    {
+        if (turns.size() == 1)
+            return (s - attack) * turns[0];
+        const int i = s - startFrame, last = static_cast<int>(turns.size()) - 1;
+        return i < 0 ? turns[0] + i * (turns[1] - turns[0]) : turns[static_cast<size_t>(std::min(i, last))];
+    }
     bool shifts = false;
     bool moves = false;
     int touchLo = 0;           // output frames this edit can change (inclusive, conservative)
@@ -1266,6 +1315,22 @@ std::vector<std::vector<float>> synthesize(const Analysis& A, const std::vector<
                     cutGain = static_cast<float>(std::pow(std::sin(0.5 * kPi * left / st.fadeFrames), 2.0));
             }
             const auto [b, e] = partialsAt(nm, s);
+            // Every partial's phase counts from the note's attack, so the attack, where all of them line up,
+            // keeps its shape: started each at its own first frame they pull it apart.
+            if (st.shifts && st.turns.empty())
+            {
+                const double perHz = 2.0 * kPi * H / p.sampleRate;
+                const auto step = [&](double curve) { return (std::pow(2.0, (ed.semitones + curve) / 12.0) - 1.0) * perHz; };
+                st.attack = attackFrame(channels, n.startFrame, p);
+                if (ed.pitchCurve.empty())
+                    st.turns.push_back(step(0.0));
+                else
+                {
+                    st.turns.push_back((n.startFrame - st.attack) * step(ed.pitchCurve[0]));
+                    for (int f = 1; f < std::max(2, st.maskHi - n.startFrame + 2); ++f)
+                        st.turns.push_back(st.turns.back() + step(ed.pitchCurve[static_cast<size_t>(std::min(f, static_cast<int>(ed.pitchCurve.size()) - 1))]));
+                }
+            }
             for (size_t q = b; q < e; ++q)
             {
                 const auto& pm = nm.partials[q];
@@ -1283,9 +1348,8 @@ std::vector<std::vector<float>> synthesize(const Analysis& A, const std::vector<
                     // apply its frequency offset across the intervening unshifted frames.
                     const double dfh = (r - 1.0) * pm.freqHz;
                     auto it = st.psi.find(pm.harmonic);
-                    const int tLast = it == st.psi.end() ? s - 1 : it->second.first;
-                    const double phLast = it == st.psi.end() ? 0.0 : it->second.second;
-                    phase = phLast + (s - tLast) * 2.0 * kPi * dfh * H / p.sampleRate;
+                    phase = it == st.psi.end() ? st.turnAt(s, n.startFrame) * pm.freqHz
+                                               : it->second.second + (s - it->second.first) * 2.0 * kPi * dfh * H / p.sampleRate;
                     st.psi[pm.harmonic] = {s, phase};
                     shift = static_cast<int>(std::nearbyint(dfh / binHz));
                     g *= fractionalShiftGain(dfh / binHz, pm.count);
@@ -1336,7 +1400,7 @@ std::vector<std::vector<float>> synthesize(const Analysis& A, const std::vector<
                     const double step = 2.0 * kPi * dfh * H / p.sampleRate;
                     // the partial's own phase at frame s (continued past its last frame)
                     const auto it = st.psi.find(pm.harmonic);
-                    const double phase = it != st.psi.end() ? it->second.second + (s - it->second.first) * step : (s - (maskLo - 1)) * step;
+                    const double phase = it != st.psi.end() ? it->second.second + (s - it->second.first) * step : st.turnAt(s, n.startFrame) * pm.freqHz;
                     const int shift = static_cast<int>(std::nearbyint(dfh / binHz));
                     const double kc = pm.freqHz / binHz;
                     const double kPrev = q > bq ? nm.partials[q - 1].freqHz / binHz : -1.0;
