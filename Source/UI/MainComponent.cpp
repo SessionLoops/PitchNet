@@ -90,7 +90,7 @@ juce::String getCurrentApplicationVersion()
 #elif defined(JucePlugin_VersionString)
   return JucePlugin_VersionString;
 #else
-  return "1.0.5";
+  return "1.1.0";
 #endif
 }
 
