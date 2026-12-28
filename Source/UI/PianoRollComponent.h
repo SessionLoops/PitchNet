@@ -473,6 +473,7 @@ private:
   void resetNoteEdits(Note &note, NoteRestoreMode mode = NoteRestoreMode::Pitch);
   std::unique_ptr<UndoableAction> createResetTimingAction(Note &note);
   void resetNoteTiming(Note &note);
+  bool hasResettableEdits(Note &note) const;
   void showResetMenu(Note &note);
   void setHoveredNote(Note *note);
   void updateScrollBars();

@@ -149,4 +149,63 @@ inline bool handleAccessibleSliderKeyPress(juce::Slider& slider, const juce::Key
     return false;
 }
 
+/**
+ * Restores screen-reader (UIA) focus to the trigger control after a PopupMenu closes,
+ * and optionally queues a spoken announcement right after focus is restored so speech
+ * is not preempted or duplicated by the focus-changed event.
+ *
+ * Uses only public JUCE AccessibilityHandler APIs (giveAwayFocus + grabFocus) to
+ * re-raise UIA focus when the trigger control already holds JUCE keyboard focus.
+ */
+inline void restoreAccessibilityFocusAfterPopup(juce::Component& target,
+                                                juce::String announcement = {})
+{
+    if (!ScreenReaderAnnouncer::isScreenReaderActive())
+        return;
+
+    juce::Component::SafePointer<juce::Component> safeTarget(&target);
+    juce::MessageManager::callAsync([safeTarget, msg = std::move(announcement)]()
+    {
+        auto* comp = safeTarget.getComponent();
+        if (comp == nullptr || !comp->isShowing() || !comp->isEnabled())
+            return;
+
+        // Do not steal focus if the user switched away to the DAW / another app
+        // or if a menu action opened a modal dialog.
+        if (!juce::Process::isForegroundProcess() ||
+            comp->isCurrentlyBlockedByAnotherModalComponent())
+            return;
+
+        auto* peer = comp->getPeer();
+        if (peer == nullptr || !peer->isFocused())
+            return;
+
+        // Do not override focus if it already moved to another control or a child editor.
+        auto* current = juce::Component::getCurrentlyFocusedComponent();
+        if (current != nullptr && current != comp)
+            return;
+
+        if (comp->hasKeyboardFocus(false))
+        {
+            if (auto* handler = comp->getAccessibilityHandler())
+            {
+                handler->giveAwayFocus();
+                handler->grabFocus();
+            }
+        }
+        else
+        {
+            comp->grabKeyboardFocus();
+            if (auto* handler = comp->getAccessibilityHandler();
+                handler != nullptr && !handler->hasFocus(false))
+            {
+                handler->grabFocus();
+            }
+        }
+
+        if (msg.isNotEmpty())
+            ScreenReaderAnnouncer::announce(*comp, msg, false);
+    });
+}
+
 } // namespace AccessibilityUI

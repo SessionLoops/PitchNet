@@ -1,6 +1,6 @@
 #include "PianoRollComponent.h"
 #include "Accessibility/PianoRollAccessibilityController.h"
-#include "Accessibility/ScreenReaderAnnouncer.h"
+#include "Accessibility/AccessibleControlHelpers.h"
 #include <map>
 #include "../Utils/PitchMacroScope.h"
 #include "../Utils/AppLogger.h"
@@ -2500,7 +2500,10 @@ void PianoRollComponent::mouseDown(const juce::MouseEvent &e)
                           .withDeletionCheck(*this),
                       [safeThis, choice](int result)
     {
-      if (safeThis == nullptr || !safeThis->project || result == 0)
+      if (safeThis == nullptr)
+        return;
+      AccessibilityUI::restoreAccessibilityFocusAfterPopup(*safeThis);
+      if (!safeThis->project || result == 0)
         return;
       if (*choice == 1)
       {
@@ -2573,7 +2576,10 @@ void PianoRollComponent::mouseDown(const juce::MouseEvent &e)
         juce::Component::SafePointer<PianoRollComponent> safeThis(this);
         menu.showMenuAsync(juce::PopupMenu::Options().withDeletionCheck(*this),
                            [safeThis](int result) {
-                             if (safeThis != nullptr && result == 1)
+                             if (safeThis == nullptr)
+                               return;
+                             AccessibilityUI::restoreAccessibilityFocusAfterPopup(*safeThis);
+                             if (result == 1)
                                safeThis->setChordSegmentation({}, TR("chord_track.detect_again"));
                            });
       }
@@ -4856,6 +4862,17 @@ void PianoRollComponent::refreshLocalisedText()
   resetButton.setTitle(TR("tooltip.restore_original"));
 }
 
+bool PianoRollComponent::hasResettableEdits(Note &note) const
+{
+  const auto targets = getResetTargetNotes(note);
+  return std::any_of(targets.begin(), targets.end(), [](const Note* n)
+  {
+    return n != nullptr &&
+           (hasPitchEdits(*n) || hasFormantEdits(*n) ||
+            hasAmplitudeEdits(*n) || hasTimingEdits(*n));
+  });
+}
+
 void PianoRollComponent::showResetMenu(Note &note)
 {
   juce::PopupMenu menu;
@@ -4894,7 +4911,10 @@ void PianoRollComponent::showResetMenu(Note &note)
   menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&resetButton),
                      [safeThis, notePtr](int result)
   {
-    if (safeThis == nullptr || !safeThis->project || result == 0)
+    if (safeThis == nullptr)
+      return;
+    AccessibilityUI::restoreAccessibilityFocusAfterPopup(*safeThis);
+    if (!safeThis->project || result == 0)
       return;
     auto& notes = safeThis->project->getNotes();
     if (std::none_of(notes.begin(), notes.end(),
@@ -5381,8 +5401,10 @@ void PianoRollComponent::showPolyphonicMenu(float worldX, float worldY)
   juce::Component::SafePointer<PianoRollComponent> safeThis(this);
   menu.showMenuAsync(juce::PopupMenu::Options().withDeletionCheck(*this),
                      [safeThis](int result) {
-                       if (safeThis == nullptr || result == 0 ||
-                           !safeThis->isPolyphonicActive())
+                       if (safeThis == nullptr)
+                         return;
+                       AccessibilityUI::restoreAccessibilityFocusAfterPopup(*safeThis);
+                       if (result == 0 || !safeThis->isPolyphonicActive())
                          return;
                        auto &l = *safeThis->polyphonicLayer;
                        switch (result)

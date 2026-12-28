@@ -1,5 +1,5 @@
 #include "NavigationShortcutsOverlay.h"
-#include "Accessibility/ScreenReaderAnnouncer.h"
+#include "Accessibility/AccessibleControlHelpers.h"
 #include "../Utils/UI/Theme.h"
 #include <utility>
 
@@ -862,10 +862,8 @@ void NavigationShortcutsPanel::showSetMenu()
                          return;
                        if (result == 0)
                        {
-                         if (AccessibilityUI::ScreenReaderAnnouncer::isScreenReaderActive())
-                           AccessibilityUI::ScreenReaderAnnouncer::announce(
-                               safeThis->setMenuButton,
-                               TR("dialog.cancel") + ", " + safeThis->setMenuButton.getTooltip());
+                         AccessibilityUI::restoreAccessibilityFocusAfterPopup(
+                             safeThis->setMenuButton, TR("dialog.cancel"));
                          return;
                        }
                        if (result == 1)
@@ -877,6 +875,9 @@ void NavigationShortcutsPanel::showSetMenu()
                          NavigationShortcuts::deleteSet(
                              NavigationShortcuts::getActiveSetName());
                          safeThis->notifyChanged();
+                         if (safeThis != nullptr)
+                           AccessibilityUI::restoreAccessibilityFocusAfterPopup(
+                               safeThis->setMenuButton);
                        }
                        else if (result == 3)
                          safeThis->importSet();

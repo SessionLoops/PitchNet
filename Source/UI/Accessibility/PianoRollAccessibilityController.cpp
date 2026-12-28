@@ -3506,6 +3506,12 @@ bool PianoRollAccessibilityController::openRestoreContextMenu()
         return true;
     }
 
+    if (!owner_.hasResettableEdits(*selected.front()))
+    {
+        announce(TR("a11y.no_edits_to_restore"));
+        return true;
+    }
+
     owner_.showResetMenu(*selected.front());
     return true;
 }
