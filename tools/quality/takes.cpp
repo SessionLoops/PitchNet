@@ -1,6 +1,6 @@
 // Scores both synthesis engines through the editor's own path (analysis, note edit, render, splice) on recordings and on synthetic voices.
 //
-//   pitchnet_takes [--engines psola,neural] [--shifts -12,-5,5,12] [--seconds 12] [--roundtrip] [--synthetic] [--keep <folder>] <recording> ...
+//   pitchnet_takes [--engines psola,neural] [--shifts -12,-5,5,12] [--seconds 12] [--roundtrip] [--phrase] [--synthetic] [--keep <folder>] <recording> ...
 //
 // Every note of a take is moved by the shift. Without a perfect version to compare with, a recording is scored by
 //   loud    loudness against the source over the sung parts (K-weighted, dB); level: the median note-frame error (dB)
@@ -12,6 +12,12 @@
 //   clicks  1 ms bursts above 6 kHz that stand 12 dB clear of the source's around them, per second of singing
 //   rt      with --roundtrip: moved, analysed again and moved back, against the original (ERB-band spectrogram, dB)
 // and a synthetic voice also by   ideal   the same voice sung at the new pitch (ERB-band spectrogram, dB).
+// With --phrase, single notes of the take are moved instead, one edit after another as by hand, by different amounts, with their
+// neighbours left alone (kPhrase below), and the table says
+//   moved, kept   each note's median pitch against what was asked, in its middle (cents: median, worst); miss: notes more than 50 cents off
+//   interval      the step from each note to the next against the original's plus what was asked (cents: median, worst)
+//   reach         how far an edit's sound runs into a neighbour that was not moved (ms: median, worst), until 40 dB under it
+//   dip, bump     the level within 60 ms of a join against the original's there (dB: worst fall, worst rise); clicks: bursts at joins (all)
 // Recordings are only read. Needs Resources/models in the working folder or beside the program.
 #include "../../Source/Audio/EditorController.h"
 #include "../../Source/Utils/OnnxRuntime.h"
@@ -289,6 +295,31 @@ struct Editor
         return ok && p != nullptr && !p->getNotes().empty() ? std::make_unique<Project>(*p) : nullptr;
     }
 
+    // One edit after another, each rendered before the next, as when notes are dragged.
+    Buffer moveNotes(const Project& analysed, const std::vector<double>& moves, SynthesisEngineType engine)
+    {
+        auto& p = *controller.getProject();
+        p = analysed;
+        controller.setSynthesisEngineType(engine);
+        size_t index = 0;
+        for (size_t i = 0; i < p.getNotes().size(); ++i)
+        {
+            auto& note = p.getNotes()[i];
+            if (note.isRest()) continue;
+            const double st = moves[index++]; if (st == 0) continue;
+            note.setMidiNote(note.getMidiNote() + (float)st); note.markDirty(); note.markSynthDirty();
+            const int first = note.getStartFrame(), last = note.getEndFrame();
+            PitchCurveProcessor::rebuildBaseFromNotes(p);
+            p.markNoteEditDirtyRange(first, last);
+            std::atomic<bool> rerun{false}; bool done = false, ok = false;
+            controller.resynthesizeIncrementalAsync(p, nullptr, [&](bool good) { ok = good; done = true; }, rerun, true);
+            waitFor([&] { return done; }, 300);
+            if (!ok || controller.getSynthesisEngineType() != engine) return {};
+        }
+        const auto& w = p.getAudioData().waveform;
+        return Buffer(w.getReadPointer(0), w.getReadPointer(0) + w.getNumSamples());
+    }
+
     Buffer move(const Project& analysed, double st, SynthesisEngineType engine, double& ms)
     {
         auto& p = *controller.getProject();
@@ -313,17 +344,104 @@ struct Editor
         return Buffer(w.getReadPointer(0), w.getReadPointer(0) + w.getNumSamples());
     }
 };
+
+// ---------- single notes of a phrase ----------
+constexpr double kPhrase[] = { 0, 4, 0, 0, -3, 0, 7, -2, 0, 0, -5, 0, 2, 0, 0, 12, 0, -7 };
+
+struct Phrase { std::vector<double> moved, kept, interval, reach; double dip = 0, bump = 0; int clicks = 0, joins = 0, miss = 0, unread = 0; };
+
+void scorePhrase(Phrase& r, const Project& analysed, const std::vector<double>& moves, const Buffer& src, const Buffer& out, const char* name, bool list)
+{
+    struct Span { int a, b; double st; };
+    std::vector<Span> notes; const int n = (int)std::min(src.size(), out.size()); size_t index = 0;
+    for (auto& note : analysed.getNotes()) { if (note.isRest()) continue; notes.push_back({ note.getStartFrame() * kHop, std::min(n, note.getEndFrame() * kHop), moves[index++] }); }
+    const auto hs = above6k(src), ho = above6k(out);
+    auto power = [](const Buffer& x, int a, int len) { double p = 0; for (int i = a; i < a + len; ++i) p += x[(size_t)i] * (double)x[(size_t)i]; return p / len; };
+    double lastError = NAN; int lastEnd = -1;
+    for (auto& note : notes)
+    {
+        std::vector<double> e; // the middle: windows wholly inside the note
+        for (int a = note.a + 1024; a + 4096 <= std::min(n, note.b - 1024); a += 256)
+        {
+            const auto x = yin(src.data() + a), y = yin(out.data() + a);
+            if (x.hz > 0 && x.aperiodic < 0.1) e.push_back(y.hz > 0 ? 1200.0 * std::log2(y.hz / x.hz) - 100.0 * note.st : 9999.0);
+        }
+        if (e.size() < 4) { lastError = NAN; ++r.unread; continue; }
+        std::sort(e.begin(), e.end()); const double error = e[e.size() / 2];
+        if (std::abs(error) > 50.0) { ++r.miss; if (list) std::printf("   %s: note at %.2f s moved %+.0f reads %+.0f cents off\n", name, note.a / (double)kRate, note.st, error); }
+        else (note.st != 0 ? r.moved : r.kept).push_back(std::abs(error));
+        if (std::isfinite(lastError) && note.a - lastEnd < kRate / 2) { const double step = std::abs(error - lastError); if (step < 100.0) r.interval.push_back(step); }
+        lastError = error; lastEnd = note.b;
+    }
+    for (size_t i = 0; i + 1 < notes.size(); ++i)
+    {
+        const auto &l = notes[i], &h = notes[i + 1];
+        if (l.st == h.st || h.a - l.b > kRate / 10) continue;
+        ++r.joins;
+        // into the untouched side: the last 5 ms that differ from the original
+        for (int side = 0; side < 2; ++side)
+        {
+            const auto& k = side ? h : l; if (k.st != 0) continue;
+            double last = 0;
+            for (int d = 0; d + 220 < k.b - k.a; d += 220)
+            {
+                const int a = side ? k.a + d : k.b - d - 220; if (a < 0 || a + 220 > n) break;
+                double diff = 0, ref = 1e-9; for (int j = a; j < a + 220; ++j) { const double v = out[(size_t)j] - (double)src[(size_t)j]; diff += v * v; ref += src[(size_t)j] * (double)src[(size_t)j]; }
+                if (diff > ref * 1e-4) last = (d + 220) * 1000.0 / kRate;
+            }
+            r.reach.push_back(last);
+        }
+        const int mid = (l.b + h.a) / 2, w = kRate * 60 / 1000, len = 882; // 20 ms levels
+        double top = 1e-9; for (int a = std::max(0, mid - 4 * w); a + len < std::min(n, mid + 4 * w); a += len) top = std::max(top, power(src, a, len));
+        for (int a = std::max(0, mid - w); a + len < std::min(n, mid + w); a += len / 4)
+        {
+            const double x = power(src, a, len), y = power(out, a, len); if (std::max(x, y) < top * 1e-3) continue;
+            const double d = db(y + top * 1e-4) - db(x + top * 1e-4); r.dip = std::min(r.dip, d); r.bump = std::max(r.bump, d);
+        }
+        for (int a = std::max(882, mid - w); a + 44 < std::min(n - 882, mid + w); a += 44)
+        {
+            double local = 1e-9; for (int b = a - 880; b <= a + 836; b += 44) local = std::max(local, power(hs, b, 44));
+            if (power(ho, a, 44) > 16.0 * local) { ++r.clicks; if (list) std::printf("   %s: burst at %.3f s\n", name, a / (double)kRate); }
+        }
+    }
+}
+
+int phraseMode(Editor& editor, const std::vector<std::pair<juce::String, Buffer>>& takes, const juce::StringArray& engines, const juce::File& keep)
+{
+    std::printf("%-26s %-6s %5s | %5s %5s | %5s %5s | %4s %6s | %5s %5s | %5s %5s | %5s %6s %6s %6s\n", "take", "engine", "notes", "moved", "worst", "kept", "worst", "miss", "unread", "intv", "worst", "reach", "worst", "joins", "dip", "bump", "clicks");
+    auto worst = [](const std::vector<double>& v) { double m = 0; for (double x : v) m = std::max(m, x); return m; };
+    auto print = [&](const juce::String& name, const juce::String& engine, const Phrase& p) {
+        std::printf("%-26s %-6s %5d | %5.1f %5.1f | %5.1f %5.1f | %4d %6d | %5.1f %5.1f | %5.0f %5.0f | %5d %+6.1f %+6.1f %6d\n", name.substring(0, 26).toRawUTF8(), engine.toRawUTF8(), (int)(p.moved.size() + p.kept.size()) + p.miss, median(p.moved), worst(p.moved), median(p.kept), worst(p.kept), p.miss, p.unread, median(p.interval), worst(p.interval), median(p.reach), worst(p.reach), p.joins, p.dip, p.bump, p.clicks); std::fflush(stdout); };
+    std::map<juce::String, Phrase> all;
+    for (auto& [name, x] : takes)
+    {
+        const auto analysed = editor.analyse(x);
+        if (!analysed) { std::printf("%-26s no notes found\n", name.toRawUTF8()); continue; }
+        std::vector<double> moves; for (auto& note : analysed->getNotes()) if (!note.isRest()) moves.push_back(kPhrase[moves.size() % std::size(kPhrase)]);
+        for (auto& engine : engines)
+        {
+            const auto out = editor.moveNotes(*analysed, moves, engine == "psola" ? SynthesisEngineType::Psola : SynthesisEngineType::Vocoder);
+            if (out.empty()) { std::printf("%-26s %-6s no render\n", name.toRawUTF8(), engine.toRawUTF8()); continue; }
+            if (keep != juce::File()) write(keep.getChildFile(name.replaceCharacter('/', '_') + "_" + engine + "_phrase.wav"), out);
+            Phrase p; scorePhrase(p, *analysed, moves, x, out, engine.toRawUTF8(), true); print(name, engine, p);
+            auto& t = all[engine]; auto add = [](auto& to, auto& from) { to.insert(to.end(), from.begin(), from.end()); };
+            add(t.moved, p.moved); add(t.kept, p.kept); add(t.interval, p.interval); add(t.reach, p.reach); t.miss += p.miss; t.unread += p.unread; t.joins += p.joins; t.clicks += p.clicks; t.dip = std::min(t.dip, p.dip); t.bump = std::max(t.bump, p.bump);
+        }
+    }
+    std::printf("\nall notes together\n"); for (auto& [engine, p] : all) print(juce::String((int)takes.size()) + " takes", engine, p);
+    return 0;
+}
 } // namespace
 
 int main(int argc, char** argv)
 {
     juce::ScopedJuceInitialiser_GUI gui;
-    juce::StringArray files, engines{"psola", "neural"}, shifts{"-12", "-5", "5", "12"}; double seconds = 12; bool roundTrip = false, synthetic = false; juce::File keep;
+    juce::StringArray files, engines{"psola", "neural"}, shifts{"-12", "-5", "5", "12"}; double seconds = 12; bool roundTrip = false, synthetic = false, phrase = false; juce::File keep;
     for (int i = 1; i < argc; ++i)
     {
         const juce::String a(argv[i]); const auto next = [&] { return juce::String(i + 1 < argc ? argv[++i] : ""); };
         if (a == "--engines") engines = juce::StringArray::fromTokens(next(), ",", ""); else if (a == "--shifts") shifts = juce::StringArray::fromTokens(next(), ",", "");
-        else if (a == "--seconds") seconds = next().getDoubleValue(); else if (a == "--roundtrip") roundTrip = true; else if (a == "--synthetic") synthetic = true;
+        else if (a == "--seconds") seconds = next().getDoubleValue(); else if (a == "--roundtrip") roundTrip = true; else if (a == "--synthetic") synthetic = true; else if (a == "--phrase") phrase = true;
         else if (a == "--keep") { keep = juce::File(next()); keep.createDirectory(); } else files.add(a);
     }
     juce::String error;
@@ -333,6 +451,7 @@ int main(int argc, char** argv)
     std::vector<Take> takes;
     if (synthetic) for (auto& s : kSingers) { auto x = sing(s, 1.0, 0); Take t; t.name = s.name; t.gain = x.back(); x.pop_back(); t.x = std::move(x); t.singer = &s; takes.push_back(std::move(t)); }
     for (auto& f : files) { Take t; const juce::File file(f); t.name = file.getParentDirectory().getFileName().substring(0, 12) + "/" + file.getFileNameWithoutExtension(); t.x = readTake(file, seconds); if (t.x.empty()) std::printf("can't read %s\n", f.toRawUTF8()); else takes.push_back(std::move(t)); }
+    if (phrase) { std::vector<std::pair<juce::String, Buffer>> list; for (auto& t : takes) list.push_back({ t.name, t.x }); return phraseMode(editor, list, engines, keep); }
     std::printf("%-26s %-6s %4s | %6s %5s | %5s %5s | %5s %5s %5s %6s | %5s %6s %6s %5s | %5s %5s | %6s\n", "take", "engine", "st", "loud", "level", "peak", "pk95", "cents", "gross", "oct", "rough", "env", "air", "clicks", "cons", "rt", "ideal", "ms");
     struct Total { std::vector<Score> all; }; std::map<std::pair<juce::String, int>, Total> totals;
     auto print = [](const juce::String& name, const juce::String& engine, double st, const Score& s) {
