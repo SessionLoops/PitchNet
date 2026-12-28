@@ -523,6 +523,96 @@ void matchTreble(std::vector<float> &output,
 
 } // namespace
 
+namespace {
+
+/// Gives hard note starts back. The vocoder works from 23 ms spectra: after a
+/// stop it starts 10 to 20 ms late and soft, and the burst of the consonant is
+/// lost. Where the recording jumps out of a quiet stretch and the render does
+/// not follow, the recording itself is played until the render has caught up.
+/// That is a few periods at the old pitch, too short to be heard as one.
+void keepHardStarts(std::vector<float> &output,
+                    const PsolaSynthesizer::Request &request, int numOutSamples) {
+  constexpr double kJumpDb = 15.0, kMissingDb = 6.0, kCaughtUpDb = 2.0, kFloorDb = -50.0;
+  const int step = std::max(1, request.sampleRate / 400);        // 2.5 ms
+  const int blocks = numOutSamples / step;
+  constexpr int kBefore = 10, kLongest = 12;                     // 25 ms, 30 ms
+  if (blocks < kBefore + kLongest)
+    return;
+  const int sourceSize = static_cast<int>(request.source.size());
+  auto sourceAt = [&](int sample) {
+    const double at = dspSynthesis::sampleSourceFrame(
+        request.sourceFrame, static_cast<double>(sample) / request.hopSize, request.numOutputFrames);
+    return static_cast<int>(std::lround(at * request.hopSize)) - request.sourceStartSample;
+  };
+  auto levelDb = [&](const std::vector<float> &x, int first) {
+    double sum = 1.0e-12;
+    for (int i = first; i < first + step; ++i)
+      if (i >= 0 && i < static_cast<int>(x.size()))
+        sum += static_cast<double>(x[static_cast<size_t>(i)]) * x[static_cast<size_t>(i)];
+    return 10.0 * std::log10(sum / step);
+  };
+  std::vector<double> want(static_cast<size_t>(blocks)), have(want.size());
+  for (int k = 0; k < blocks; ++k) {
+    want[static_cast<size_t>(k)] = levelDb(request.source, sourceAt(k * step));
+    have[static_cast<size_t>(k)] = levelDb(output, k * step);
+  }
+  for (int k = kBefore; k + kLongest < blocks; ++k) {
+    const double now = want[static_cast<size_t>(k)];
+    if (now < kFloorDb || now - have[static_cast<size_t>(k)] < kMissingDb)
+      continue;
+    // quiet before it: most of the 25 ms up to 5 ms ago
+    int quiet = 0;
+    for (int j = k - kBefore; j < k - 2; ++j)
+      quiet += want[static_cast<size_t>(j)] < now - kJumpDb;
+    if (quiet < 6)
+      continue;
+    int end = k + 1;
+    while (end < k + kLongest && want[static_cast<size_t>(end)] - have[static_cast<size_t>(end)] > kCaughtUpDb)
+      ++end;
+    // start where the recording is still quiet
+    int start = k;
+    while (start > k - 3 && want[static_cast<size_t>(start)] > now - kJumpDb)
+      --start;
+    const int first = start * step, offset = sourceAt(first) - first;
+    // hand over where the two agree best, within 3 ms, over 5 ms
+    const int fade = 2 * step;
+    int last = end * step;
+    double best = -2.0;
+    for (int at = end * step; at < (end + 1) * step + step / 2 && at + fade < numOutSamples; at += 2) {
+      double dot = 0.0, aa = 1.0e-12, bb = 1.0e-12;
+      for (int i = at; i < at + fade; ++i) {
+        const int s = i + offset;
+        const double a = s >= 0 && s < sourceSize ? request.source[static_cast<size_t>(s)] : 0.0;
+        const double b = output[static_cast<size_t>(i)];
+        dot += a * b;
+        aa += a * a;
+        bb += b * b;
+      }
+      const double agree = dot / std::sqrt(aa * bb);
+      if (agree > best) {
+        best = agree;
+        last = at;
+      }
+    }
+    const double angle = std::clamp(best, 0.0, 1.0); // alike: linear fade; unrelated: equal power
+    for (int i = first; i < last + fade; ++i) {
+      const int s = i + offset;
+      const double a = s >= 0 && s < sourceSize ? request.source[static_cast<size_t>(s)] : 0.0;
+      const double b = output[static_cast<size_t>(i)];
+      double in = 0.0; // the render's share
+      if (i < first + step)
+        in = 1.0 - static_cast<double>(i - first) / step;
+      else if (i >= last)
+        in = static_cast<double>(i - last) / fade;
+      const double norm = std::sqrt(in * in + (1.0 - in) * (1.0 - in) + 2.0 * angle * in * (1.0 - in));
+      output[static_cast<size_t>(i)] = static_cast<float>((in * b + (1.0 - in) * a) / std::max(0.5, norm));
+    }
+    k = last / step + 1;
+  }
+}
+
+} // namespace
+
 void PsolaSynthesizer::matchLevel(std::vector<float> &output,
                                   const Request &request) {
   const int frames = request.numOutputFrames;
@@ -536,6 +626,7 @@ void PsolaSynthesizer::matchLevel(std::vector<float> &output,
     applyLocalGainMatch(output, request, samples);
   // The neural vocoder keeps the balance on downward shifts by itself.
   matchTreble(output, request, samples, true);
+  keepHardStarts(output, request, samples);
 }
 
 namespace {

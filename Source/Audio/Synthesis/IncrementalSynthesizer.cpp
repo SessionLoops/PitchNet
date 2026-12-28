@@ -1,6 +1,7 @@
 #include "IncrementalSynthesizer.h"
 #include "PeakCeiling.h"
 #include "CommitPhaseAlign.h"
+#include "UntouchedRestore.h"
 #include "BreathSibilanceProtection.h"
 #include "FormantShifter.h"
 #include "../BreathSibilanceAnalysis.h"
@@ -340,7 +341,7 @@ CommitFrameRange voicedStretchAround(const Project &project, int start,
 // recording, and every splice inside a vowel needed phase alignment that
 // could only shrink the bump, not remove it (#38). Like Melodyne, render
 // the whole voiced phrase instead, so no splice ever sits inside a vowel.
-// The unedited notes it covers come out of the vocoder at their own pitch.
+// The unedited notes it covers get the recording back (UntouchedRestore.h).
 CommitFrameRange vocoderCommitExtent(const Project &project, int start,
                                      int end) {
   const int frameCount =
@@ -1660,6 +1661,36 @@ void IncrementalSynthesizer::synthesizeRegion(ProgressCallback onProgress,
           audioData.voicedMask[frame] ? uint8_t{1} : uint8_t{0};
   }
 
+  // The frames an edit reaches, for the neural engine: every other frame of
+  // the phrase it renders gets the recording back (UntouchedRestore.h).
+  std::vector<uint8_t> editedFrames, voicedFrames;
+  std::vector<float> recordedF0;
+  if (!usePsola && !hasGlobalFormant && dspRequest.pitchRatio.size() ==
+                       static_cast<size_t>(endFrame - startFrame)) {
+    editedFrames.assign(static_cast<size_t>(endFrame - startFrame), 0);
+    voicedFrames.assign(editedFrames.size(), 0);
+    recordedF0.assign(editedFrames.size(), 0.0f);
+    for (int frame = startFrame; frame < endFrame; ++frame) {
+      const auto i = static_cast<size_t>(frame - startFrame);
+      voicedFrames[i] = frame < static_cast<int>(audioData.voicedMask.size()) &&
+                        audioData.voicedMask[static_cast<size_t>(frame)];
+      if (frame < static_cast<int>(dspRequest.sourceF0.size()))
+        recordedF0[i] = dspRequest.sourceF0[static_cast<size_t>(frame)];
+      editedFrames[i] =
+          std::abs(dspRequest.pitchRatio[i] - 1.0f) > 0.001f ||
+          std::abs(formantShifts[i]) > 0.001f ||
+          (i < dspRequest.sourceFrame.size() &&
+           std::abs(dspRequest.sourceFrame[i] - frame) > 0.01);
+    }
+    for (const auto &note : project->getNotes()) {
+      if (note.isRest() || note.isNeutralForOriginalWaveform())
+        continue;
+      for (int frame = std::max(startFrame, note.getStartFrame());
+           frame < std::min(endFrame, note.getEndFrame()); ++frame)
+        editedFrames[static_cast<size_t>(frame - startFrame)] = 1;
+    }
+  }
+
   if (onProgress)
     onProgress(TR("progress.synthesizing"));
 
@@ -1703,6 +1734,9 @@ void IncrementalSynthesizer::synthesizeRegion(ProgressCallback onProgress,
        capturedNoteCount, commitFrameRanges = std::move(commitFrameRanges),
        blendMask = std::move(blendMask),
        originalSegment = std::move(originalSegment),
+       editedFrames = std::move(editedFrames),
+       voicedFrames = std::move(voicedFrames),
+       recordedF0 = std::move(recordedF0),
        audioMovePatches = std::move(audioMovePatches)](
           std::vector<float> synthesizedAudio) {
         if (!state->alive || currentJobId != state->jobId.load())
@@ -1729,7 +1763,7 @@ void IncrementalSynthesizer::synthesizeRegion(ProgressCallback onProgress,
                      currentJobId, onComplete, reportFailure, elapsedText, hasDirtyNoteAnchors,
                      f0DirtyStart, f0DirtyEnd, capturedNoteCount,
                      commitFrameRanges, blendMask, originalSegment,
-                     audioMovePatches, formantShifts, formantF0, formantSampleRate, hasGlobalFormant,
+                     editedFrames, voicedFrames, recordedF0, audioMovePatches, formantShifts, formantF0, formantSampleRate, hasGlobalFormant,
                      usePsola, originalPeak, synthesizedAudio = std::move(synthesizedAudio)]() mutable {
           if (currentJobId != state->jobId.load())
             return;
@@ -1819,6 +1853,9 @@ void IncrementalSynthesizer::synthesizeRegion(ProgressCallback onProgress,
                commitFrameRanges = std::move(commitFrameRanges),
                blendMask = std::move(blendMask),
                originalSegment = std::move(originalSegment),
+               editedFrames = std::move(editedFrames),
+               voicedFrames = std::move(voicedFrames),
+               recordedF0 = std::move(recordedF0),
                audioMovePatches = std::move(audioMovePatches),
                synthesizedAudio = std::move(synthesizedAudio)]() mutable {
             // The window may have closed, or a newer edit started, while the
@@ -1862,6 +1899,13 @@ void IncrementalSynthesizer::synthesizeRegion(ProgressCallback onProgress,
               const float orig = originalSegment[static_cast<size_t>(i)];
               targetSegment[static_cast<size_t>(i)] =
                   b * synth + (1.0f - b) * orig;
+            }
+
+            // Notes nobody edited keep the recording itself.
+            if (!editedFrames.empty()) {
+              originalSegment.resize(targetSegment.size()); // a take can end inside the last frame
+              untouched::restore(targetSegment, originalSegment, editedFrames,
+                                 voicedFrames, recordedF0, hopSize, audioData.sampleRate);
             }
 
             // Use the same gain envelope as direct gain edits (GainEditAction):
