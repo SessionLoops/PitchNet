@@ -71,6 +71,24 @@ int main()
         check(std::abs(step(fixed) - step(ideal)) < 0.55 * std::abs(step(weak) - step(ideal)), "a weak harmonic is brought back");
     }
 
+    {
+        // nearly a pure tone with a little breath: an octave up the loudness match must not lift the treble with it
+        std::vector<float> pure(static_cast<size_t>(kFrames * kHop)), up(pure.size());
+        unsigned seed = 1; double last = 0.0;
+        for (size_t i = 0; i < pure.size(); ++i)
+        {
+            seed = seed * 1664525u + 1013904223u;
+            const double white = seed / 4294967296.0 - 0.5, breath = 0.004 * (white - last); last = white;
+            const double t = static_cast<double>(i) / kRate;
+            pure[i] = static_cast<float>(0.2 * std::sin(2.0 * M_PI * 300.0 * t) + breath);
+            up[i] = static_cast<float>(0.01 * std::sin(2.0 * M_PI * 600.0 * t) + breath);
+        }
+        PsolaSynthesizer::matchLevel(up, request(pure, 300.0, 2.0f));
+        auto treble = [](const std::vector<float>& x) { double p = 1e-12; for (size_t i = x.size() / 4; i < x.size() * 3 / 4; ++i) { const double d = x[i + 1] - 2.0 * x[i] + x[i - 1]; p += d * d; } return 10.0 * std::log10(p); };
+        std::cout << "treble of a pure tone an octave up: " << treble(up) - treble(pure) << " dB against the original\n";
+        check(treble(up) - treble(pure) < 3.0, "the treble is not lifted with the loudness");
+    }
+
     auto same = source;
     PsolaSynthesizer::matchLevel(same, request(source, 220.0, 1.0f));
     double worst = 0.0;
