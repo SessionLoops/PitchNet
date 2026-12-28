@@ -420,7 +420,7 @@ void PitchNetPlaybackRenderer::willRemovePlaybackRegion(
 
 bool PitchNetPlaybackRenderer::renderProcessedRegions(
     juce::AudioBuffer<float> &buffer, juce::int64 timeInSamples,
-    int numSamples) {
+    int numSamples, bool offline) {
   // Per-region playback (VocalNet's model): a region that was CHANGED plays
   // the processed audio stored on its ARA modification; a region that was NOT
   // changed plays its raw ARA source. This is per-region and works with the
@@ -451,8 +451,10 @@ bool PitchNetPlaybackRenderer::renderProcessedRegions(
             region->getAudioModification<PitchNetAudioModification>();
         modification != nullptr &&
         !(docController != nullptr && docController->playsOriginal(modification))) {
+      // Playback never waits; a bounce does, or this block would come out as
+      // the unedited source.
       const auto lock = modification->tryLockProcessedAudio();
-      if (lock.isLocked()) {
+      if (processedAudioLockWait.acquire(lock, offline)) {
         // The modification owns one processed buffer and every region
         // referencing it is a window onto that one edit layer, so they all
         // render from it. This replaces the former per-region rule, which
@@ -532,9 +534,10 @@ bool PitchNetPlaybackRenderer::processBlock(
   // function clears, and neither processBlockForARA() nor the processor's ARA
   // branch clears afterwards, so returning early without clearing would hand
   // the host's own input buffer to the output for the length of an editing
-  // cycle.
-  const auto processingLock = docCtrl->getProcessingLock();
-  if (!processingLock.isLocked()) {
+  // cycle. An offline render waits for the cycle to end instead.
+  const bool offline = realtime == juce::AudioProcessor::Realtime::no;
+  auto processingLock = docCtrl->getProcessingLock();
+  if (!modelLockWait.acquire(processingLock, offline)) {
     buffer.clear();
     return true;
   }
@@ -603,7 +606,7 @@ bool PitchNetPlaybackRenderer::processBlock(
   // project shared across all plugin instances, so voicing it here bled the
   // wrong audio across tracks and masked publication bugs.
   buffer.clear();
-  renderProcessedRegions(buffer, timeInSamples, numSamples);
+  renderProcessedRegions(buffer, timeInSamples, numSamples, offline);
   return true;
 }
 

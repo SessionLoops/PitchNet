@@ -31,6 +31,7 @@ set(PITCHNET_TEST_SOURCES
     NoteGainCurveTests.cpp
     NonAraLifecycleTests.cpp
     NoteUndoTests.cpp
+    OfflineLockWaitTests.cpp
     OctaveErrorRepairTests.cpp
     OriginalWaveformRestoreTests.cpp
     PitchDrawingTests.cpp
