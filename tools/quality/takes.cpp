@@ -18,6 +18,7 @@
 //   interval      the step from each note to the next against the original's plus what was asked (cents: median, worst)
 //   reach         how far an edit's sound runs into a neighbour that was not moved (ms: median, worst), until 40 dB under it
 //   dip, bump     the level within 60 ms of a join against the original's there (dB: worst fall, worst rise); clicks: bursts at joins (all)
+//   holes         joins where it falls by more than 6 dB; whole: untouched neighbours changed along more than 80 % of their length
 // Recordings are only read. Needs Resources/models in the working folder or beside the program.
 #include "../../Source/Audio/EditorController.h"
 #include "../../Source/Utils/OnnxRuntime.h"
@@ -348,7 +349,7 @@ struct Editor
 // ---------- single notes of a phrase ----------
 constexpr double kPhrase[] = { 0, 4, 0, 0, -3, 0, 7, -2, 0, 0, -5, 0, 2, 0, 0, 12, 0, -7 };
 
-struct Phrase { std::vector<double> moved, kept, interval, reach; double dip = 0, bump = 0; int clicks = 0, joins = 0, miss = 0, unread = 0; };
+struct Phrase { std::vector<double> moved, kept, interval, reach; double dip = 0, bump = 0; int clicks = 0, joins = 0, miss = 0, unread = 0, whole = 0, holes = 0; };
 
 void scorePhrase(Phrase& r, const Project& analysed, const std::vector<double>& moves, const Buffer& src, const Buffer& out, const char* name, bool list)
 {
@@ -389,14 +390,25 @@ void scorePhrase(Phrase& r, const Project& analysed, const std::vector<double>& 
                 double diff = 0, ref = 1e-9; for (int j = a; j < a + 220; ++j) { const double v = out[(size_t)j] - (double)src[(size_t)j]; diff += v * v; ref += src[(size_t)j] * (double)src[(size_t)j]; }
                 if (diff > ref * 1e-4) last = (d + 220) * 1000.0 / kRate;
             }
-            r.reach.push_back(last);
+            r.reach.push_back(last); if (last > 0.8 * (k.b - k.a) * 1000.0 / kRate) ++r.whole;
         }
+        double joinDip = 0; int dipAt = 0;
         const int mid = (l.b + h.a) / 2, w = kRate * 60 / 1000, len = 882; // 20 ms levels
         double top = 1e-9; for (int a = std::max(0, mid - 4 * w); a + len < std::min(n, mid + 4 * w); a += len) top = std::max(top, power(src, a, len));
         for (int a = std::max(0, mid - w); a + len < std::min(n, mid + w); a += len / 4)
         {
             const double x = power(src, a, len), y = power(out, a, len); if (std::max(x, y) < top * 1e-3) continue;
-            const double d = db(y + top * 1e-4) - db(x + top * 1e-4); r.dip = std::min(r.dip, d); r.bump = std::max(r.bump, d);
+            const double d = db(y + top * 1e-4) - db(x + top * 1e-4); if (d < joinDip) { joinDip = d; dipAt = a; } r.dip = std::min(r.dip, d); r.bump = std::max(r.bump, d);
+        }
+        if (joinDip < -6.0)
+        {
+            ++r.holes;
+            if (list)
+            {
+                std::printf("   %s: join at %.3f s (%+.0f to %+.0f), gap %d ms, level falls %.1f dB at %.3f s; 10 ms levels, original / result:", name, mid / (double)kRate, l.st, h.st, (h.a - l.b) * 1000 / kRate, joinDip, dipAt / (double)kRate);
+                for (int a = dipAt - 2205; a <= dipAt + 2205; a += 441) if (a >= 0 && a + 441 < n) std::printf(" %.0f/%.0f", db(power(src, a, 441) + 1e-12), db(power(out, a, 441) + 1e-12));
+                std::printf("\n");
+            }
         }
         for (int a = std::max(882, mid - w); a + 44 < std::min(n - 882, mid + w); a += 44)
         {
@@ -408,10 +420,10 @@ void scorePhrase(Phrase& r, const Project& analysed, const std::vector<double>& 
 
 int phraseMode(Editor& editor, const std::vector<std::pair<juce::String, Buffer>>& takes, const juce::StringArray& engines, const juce::File& keep)
 {
-    std::printf("%-26s %-6s %5s | %5s %5s | %5s %5s | %4s %6s | %5s %5s | %5s %5s | %5s %6s %6s %6s\n", "take", "engine", "notes", "moved", "worst", "kept", "worst", "miss", "unread", "intv", "worst", "reach", "worst", "joins", "dip", "bump", "clicks");
+    std::printf("%-26s %-6s %5s | %5s %5s | %5s %5s | %4s %6s | %5s %5s | %5s %5s | %5s %6s %6s %6s %5s %5s\n", "take", "engine", "notes", "moved", "worst", "kept", "worst", "miss", "unread", "intv", "worst", "reach", "worst", "joins", "dip", "bump", "clicks", "holes", "whole");
     auto worst = [](const std::vector<double>& v) { double m = 0; for (double x : v) m = std::max(m, x); return m; };
     auto print = [&](const juce::String& name, const juce::String& engine, const Phrase& p) {
-        std::printf("%-26s %-6s %5d | %5.1f %5.1f | %5.1f %5.1f | %4d %6d | %5.1f %5.1f | %5.0f %5.0f | %5d %+6.1f %+6.1f %6d\n", name.substring(0, 26).toRawUTF8(), engine.toRawUTF8(), (int)(p.moved.size() + p.kept.size()) + p.miss, median(p.moved), worst(p.moved), median(p.kept), worst(p.kept), p.miss, p.unread, median(p.interval), worst(p.interval), median(p.reach), worst(p.reach), p.joins, p.dip, p.bump, p.clicks); std::fflush(stdout); };
+        std::printf("%-26s %-6s %5d | %5.1f %5.1f | %5.1f %5.1f | %4d %6d | %5.1f %5.1f | %5.0f %5.0f | %5d %+6.1f %+6.1f %6d %5d %5d\n", name.substring(0, 26).toRawUTF8(), engine.toRawUTF8(), (int)(p.moved.size() + p.kept.size()) + p.miss, median(p.moved), worst(p.moved), median(p.kept), worst(p.kept), p.miss, p.unread, median(p.interval), worst(p.interval), median(p.reach), worst(p.reach), p.joins, p.dip, p.bump, p.clicks, p.holes, p.whole); std::fflush(stdout); };
     std::map<juce::String, Phrase> all;
     for (auto& [name, x] : takes)
     {
@@ -425,7 +437,7 @@ int phraseMode(Editor& editor, const std::vector<std::pair<juce::String, Buffer>
             if (keep != juce::File()) write(keep.getChildFile(name.replaceCharacter('/', '_') + "_" + engine + "_phrase.wav"), out);
             Phrase p; scorePhrase(p, *analysed, moves, x, out, engine.toRawUTF8(), true); print(name, engine, p);
             auto& t = all[engine]; auto add = [](auto& to, auto& from) { to.insert(to.end(), from.begin(), from.end()); };
-            add(t.moved, p.moved); add(t.kept, p.kept); add(t.interval, p.interval); add(t.reach, p.reach); t.miss += p.miss; t.unread += p.unread; t.joins += p.joins; t.clicks += p.clicks; t.dip = std::min(t.dip, p.dip); t.bump = std::max(t.bump, p.bump);
+            add(t.moved, p.moved); add(t.kept, p.kept); add(t.interval, p.interval); add(t.reach, p.reach); t.miss += p.miss; t.unread += p.unread; t.joins += p.joins; t.clicks += p.clicks; t.holes += p.holes; t.whole += p.whole; t.dip = std::min(t.dip, p.dip); t.bump = std::max(t.bump, p.bump);
         }
     }
     std::printf("\nall notes together\n"); for (auto& [engine, p] : all) print(juce::String((int)takes.size()) + " takes", engine, p);
