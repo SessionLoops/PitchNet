@@ -2139,8 +2139,11 @@ void PitchNetAudioProcessor::requestPluginProjectRender(
         juce::Component::SafePointer<juce::Component> renderSafeMain(
             mainComponent ? mainComponent->getComponent() : nullptr);
         juce::MessageManager::callAsync(
-            [this, renderSafeMain, success, renderActiveAraRegion, moreToRender,
+            [this, lifetime = std::weak_ptr<bool>(messageLifetime), renderSafeMain,
+             success, renderActiveAraRegion, moreToRender,
              renderRegionStartSeconds]() {
+              if (lifetime.expired())
+                return; // The host deleted the plug-in meanwhile.
               if (auto *view =
                       dynamic_cast<IMainView *>(renderSafeMain.getComponent())) {
                 if (success) {
@@ -2178,7 +2181,7 @@ bool PitchNetAudioProcessor::startNextCanvasRender() {
   // Not from inside the finished render's callback: its controller is still
   // completing it.
   juce::MessageManager::callAsync(
-      [this, lifetime = std::weak_ptr<bool>(canvasRenderLifetime), next]() {
+      [this, lifetime = std::weak_ptr<bool>(messageLifetime), next]() {
         if (!lifetime.expired())
           renderQueuedClip(next.key, next.target);
       });
@@ -3765,12 +3768,14 @@ void PitchNetAudioProcessor::startAraRegionAnalysis(
 
   regionCanvasController->setHostAudioAsync(
       buffer, sampleRate,
-      [this, analysisGeneration](double progress, const juce::String &msg) {
+      [this, lifetime = std::weak_ptr<bool>(messageLifetime),
+       analysisGeneration](double progress, const juce::String &msg) {
         if (regionCanvasAnalysisGeneration.load() != analysisGeneration)
           return;
         juce::MessageManager::callAsync(
-            [this, analysisGeneration, progress, msg]() {
-              if (regionCanvasAnalysisGeneration.load() !=
+            [this, lifetime, analysisGeneration, progress, msg]() {
+              if (lifetime.expired() ||
+                  regionCanvasAnalysisGeneration.load() !=
                       analysisGeneration ||
                   !regionCanvasAnalysisPending.load() ||
                   mainComponent == nullptr)

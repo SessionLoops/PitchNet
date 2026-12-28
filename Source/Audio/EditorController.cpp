@@ -707,7 +707,7 @@ void EditorController::loadAudioFileAsync(
     juce::AudioBuffer<float> originalWaveform;
     originalWaveform.makeCopyOf(audioData.waveform);
 
-    juce::MessageManager::callAsync(
+    postIfAlive(
         [this, project = std::move(newProject),
          original = std::move(originalWaveform), onComplete]() mutable {
           setProject(std::move(project));
@@ -839,7 +839,7 @@ void EditorController::setHostAudioAsync(
     juce::AudioBuffer<float> originalWaveform;
     originalWaveform.makeCopyOf(projectCopy->getAudioData().waveform);
 
-    juce::MessageManager::callAsync(
+    postIfAlive(
         [this, project = std::move(projectCopy),
          original = std::move(originalWaveform), onComplete, jobId]() mutable {
           if (hostAnalysisJobId.load() != jobId)
@@ -910,7 +910,7 @@ void EditorController::classifyHostAudioAsync(
     }
 
     const bool done = !superseded() && states.size() == clips.size();
-    juce::MessageManager::callAsync(
+    postIfAlive(
         [this, states = std::move(states), onComplete, jobId, done]() mutable {
           if (hostAnalysisJobId.load() != jobId)
             return;
@@ -1100,7 +1100,7 @@ bool EditorController::switchToClassicIfVocoderOnCpu()
   setSynthesisEngineType(SynthesisEngineType::Psola);
   LOG("Vocoder loaded on CPU after a GPU provider failed; synthesis engine "
       "switched to PSOLA");
-  juce::MessageManager::callAsync(
+  postIfAlive(
       [this]()
       {
         if (onSynthesisEngineFallback)
@@ -1879,7 +1879,7 @@ void EditorController::analyzeAudioAsync(
     if (shuttingDown.load())
       return;
 
-    juce::MessageManager::callAsync([this, projectCopy, onProjectReady,
+    postIfAlive([this, projectCopy, onProjectReady,
                                      onProjectChanged]() {
       if (!project)
         return;
@@ -1964,7 +1964,7 @@ void EditorController::reanalyzeAsync(
     if (finished)
       audioData.originalWaveform.makeCopyOf(audioData.waveform);
 
-    juce::MessageManager::callAsync(
+    postIfAlive(
         [this, copy, finished, onComplete = std::move(onComplete)]() {
           isLoadingAudio = false;
           if (onComplete)
@@ -2227,7 +2227,7 @@ void EditorController::restorePolyphonicAsync(
       reportAnalysisException("restorePolyphonic", "unknown error");
     }
 
-    juce::MessageManager::callAsync(
+    postIfAlive(
         [this, restored, onComplete = std::move(onComplete)]() {
           isLoadingAudio = false;
           if (onComplete)
@@ -2347,7 +2347,7 @@ void EditorController::startPolyphonicRender()
     {
       LOG("Polyphonic render failed");
     }
-    juce::MessageManager::callAsync([this, take, result, rendered, edits]() {
+    postIfAlive([this, take, result, rendered, edits]() {
       finishPolyphonicRender(take, result, rendered, edits);
     }); });
 }
@@ -2435,7 +2435,7 @@ void EditorController::prerenderPolyphonicNotesAsync(
       }
       if (buffer.getNumSamples() == 0 || cancel->load())
         continue;
-      juce::MessageManager::callAsync(
+      postIfAlive(
           [this, note, buffer = std::move(buffer), startSeconds, onNote, generation]() mutable {
             if (!shuttingDown.load() && generation == prerenderGeneration && onNote)
               onNote(note, std::move(buffer), startSeconds);
@@ -2488,7 +2488,7 @@ void EditorController::startPolyphonicAudition(AuditionRequest request)
     {
       LOG("Polyphonic audition render failed");
     }
-    juce::MessageManager::callAsync(
+    postIfAlive(
         [this, mono = std::move(mono), onReady = std::move(request.onReady),
          generation]() mutable {
           auditionRunning = false;
@@ -2521,7 +2521,7 @@ void EditorController::segmentIntoNotesAsync(
     auto projectCopy = std::make_shared<Project>(*project);
     segmentIntoNotes(*projectCopy);
 
-    juce::MessageManager::callAsync([this, projectCopy, onProjectReady,
+    postIfAlive([this, projectCopy, onProjectReady,
                                      onNotesChanged]() {
       if (!project)
         return;

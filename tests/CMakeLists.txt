@@ -23,6 +23,7 @@ set(PITCHNET_TEST_SOURCES
     CanvasRenderQueueTests.cpp
     CommitPhaseAlignTests.cpp
     DrawnNoteCentreTests.cpp
+    EditorControllerLifetimeTests.cpp
     FileNameMusicInfoTests.cpp
     FormantShiftTests.cpp
     HostSyncTempoTests.cpp

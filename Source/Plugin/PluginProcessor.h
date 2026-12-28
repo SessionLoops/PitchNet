@@ -556,7 +556,8 @@ private:
   // still using.
   std::unique_ptr<EditorController> canvasRenderController;
   CanvasRenderQueue<PitchNetAudioModification *> canvasRenders;
-  std::shared_ptr<bool> canvasRenderLifetime = std::make_shared<bool>(true);
+  // Lets a queued message find out that this processor is gone.
+  std::shared_ptr<bool> messageLifetime = std::make_shared<bool>(true);
   // Ends the canvas render in flight and starts the next clip in line, if any.
   bool startNextCanvasRender();
   void renderQueuedClip(const juce::String &key, PitchNetAudioModification *modification);
