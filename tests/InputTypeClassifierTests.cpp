@@ -61,19 +61,19 @@ void testPolyphony()
     const auto m = polyphony(mono);
     CHECK(m.activeFrames == 100);
     CHECK(m.poly2 == 0.0f);
-    CHECK(m.meanNotes == 1.0f);
+    CHECK(near(m.meanNotes, 1.0, 1e-6));
 
     // A plateau of two equal neighbours counts both (as the probe does).
     auto plateau = evidence(1);
     setNote(plateau, 0, 10, 0.8f);
     setNote(plateau, 0, 11, 0.8f);
-    CHECK(polyphony(plateau).poly2 == 1.0f);
+    CHECK(near(polyphony(plateau).poly2, 1.0, 1e-6));
 
     // Keys at both ends of the range count; nothing wraps around.
     auto edges = evidence(1);
     setNote(edges, 0, 0, 0.7f);
     setNote(edges, 0, kKeys - 1, 0.9f);
-    CHECK(polyphony(edges).meanNotes == 2.0f);
+    CHECK(near(polyphony(edges).meanNotes, 2.0, 1e-6));
 
     // 30 of 100 active frames hold a chord; 50 silent frames do not count.
     auto chords = evidence(150);

@@ -93,8 +93,10 @@ int main()
     addTone(mono, 64, 0.2, 1.5, 0.2);
     addTone(mono, 67, 0.8, 1.0, 0.2);
     auto params = polyphonic::Params::forSampleRate(kRate);
-    params.detectionMode = polyphonic::DetectionMode::NeuralGuided; // saved as "guided"
-    const auto analysis = polyphonic::analyze(mono.data(), static_cast<int>(mono.size()), params);
+    auto analysis = polyphonic::analyze(mono.data(), static_cast<int>(mono.size()), params);
+    // Saved as "guided". Set on the result: analyze() falls back to harmonic
+    // without the note model's evidence, and records that.
+    analysis.params.detectionMode = polyphonic::DetectionMode::NeuralGuided;
 
     Project project;
     auto take = std::make_shared<PolyphonicTake>();
@@ -172,6 +174,7 @@ int main()
         stereoTake->source.applyGain(1, 0, static_cast<int>(mono.size()), 0.5f);
         stereo.setPolyphonicTake(stereoTake);
         stereo.setPolyphonicEdits(edits);
+        stereo.setChordBoundaries(chordBoundaries);
         auto render = std::make_shared<juce::AudioBuffer<float>>();
         render->makeCopyOf(stereoTake->source);
         render->applyGain(0.25f);
