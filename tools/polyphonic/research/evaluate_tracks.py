@@ -11,7 +11,7 @@ import numpy as np
 from scipy.io import wavfile
 from scipy.ndimage import median_filter
 from scipy.signal import butter,sosfilt
-P=argparse.ArgumentParser(); P.add_argument('dir'); P.add_argument('--cli',required=True); P.add_argument('--model',required=True); P.add_argument('--out',required=True); P.add_argument('--jobs',type=int,default=6); P.add_argument('--shifts',default='2,-3,5'); A=P.parse_args()
+P=argparse.ArgumentParser(); P.add_argument('dir'); P.add_argument('--cli',required=True); P.add_argument('--model',required=True); P.add_argument('--out',required=True); P.add_argument('--jobs',type=int,default=6); P.add_argument('--shifts',default='2,-3,5'); P.add_argument('--detector',default='harmonic'); P.add_argument('--only',default=''); A=P.parse_args()
 fs=44100; HP=butter(4,6000,'high',fs=fs,output='sos'); AT=butter(2,700,'high',fs=fs,output='sos')
 def rd(p):
     x=wavfile.read(p)[1]; x=x.astype(float)/(32768 if x.dtype==np.int16 else 2147483648 if x.dtype==np.int32 else 1); return x if x.ndim==1 else x[:,0]
@@ -51,7 +51,7 @@ def one(p):
     if pw(x)<1e-9: return name,None
     x=x*min(1.,.9/np.abs(x).max()); r={}
     with tempfile.TemporaryDirectory() as d:
-        i=d+'/i.wav'; o=d+'/o.wav'; wavfile.write(i,fs,x.astype(np.float32)); run=lambda *a:subprocess.run([A.cli,i,'--model',A.model,*a],capture_output=True)
+        i=d+'/i.wav'; o=d+'/o.wav'; wavfile.write(i,fs,x.astype(np.float32)); run=lambda *a:subprocess.run([A.cli,i,'--model',A.model,'--detector',A.detector,*a],capture_output=True)
         os.mkdir(d+'/s'); run('--json',d+'/n.json','--solo-all',d+'/s','--out',o)
         N=json.load(open(d+'/n.json'))['notes']; act=[k for k,q in enumerate(N) if q['active']]; y=rd(o)[:len(x)]
         tot=np.zeros(len(x))
@@ -64,7 +64,7 @@ def one(p):
             r[str(int(st))]=dict(cents=c,old=old,level=float(db(pw(y)/pw(x))),peak=20*float(np.log10(np.abs(y).max()/np.abs(x).max())),hit=float(np.median(at)) if at else None,hit10=float(np.percentile(at,10)) if at else None,clicks=clicks(x,y))
     r['secs']=time.time()-t0; return name,r
 if __name__=='__main__':
-    files=sorted(glob.glob(A.dir+'/*.wav')); res={}
+    files=[f for f in sorted(glob.glob(A.dir+'/*.wav')) if not A.only or os.path.basename(f)[:-4] in A.only.split(',')]; res={}
     with ThreadPoolExecutor(A.jobs) as ex:
         for name,r in ex.map(one,files): res[name]=r; print(name,'silent' if r is None else f"{r['notes']} notes",flush=True)
     json.dump(res,open(A.out,'w'))
