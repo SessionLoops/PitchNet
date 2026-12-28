@@ -190,6 +190,35 @@ int main()
 {
     const auto params = polyphonic::Params::forSampleRate(kRate);
 
+    // ---- 0. a moved note's attack: all its partials line up in one click, and still do an interval lower ----
+    {
+        std::vector<float> x(static_cast<size_t>(1.6 * kRate), 0.0f);
+        const int on = static_cast<int>(0.4 * kRate) + 137;
+        for (size_t i = static_cast<size_t>(on); i < x.size(); ++i)
+        {
+            const double t = (static_cast<double>(i) - on) / kRate;
+            for (int h = 1; h <= 40; ++h)
+                x[i] += static_cast<float>(0.02 * std::exp(-t * (2.0 + 1.5 * h)) * std::cos(2 * kPi * 110.0 * h * t));
+        }
+        const auto A = polyphonic::analyze(x.data(), static_cast<int>(x.size()), params);
+        std::map<int, polyphonic::NoteEdit> edits;
+        for (size_t i = 0; i < A.notes.size(); ++i)
+            if (A.notes[i].active)
+                edits[static_cast<int>(i)].semitones = -3.0f;
+        CHECK(!edits.empty());
+        const auto y = polyphonic::render(A, {x}, edits)[0];
+        auto click = [&](const std::vector<float>& v) { double m = 0; for (int i = on - 90; i < on + 90; ++i) m = std::max(m, static_cast<double>(std::abs(v[static_cast<size_t>(i)]))); return m; };
+        const double kept = 20.0 * std::log10(click(y) / click(x));
+        std::printf("attack of a note moved -3 st: %.1f dB of its click\n", kept);
+        CHECK(kept > -3.0);
+        // and nothing of it sounds before it does
+        double ahead = 0.0;
+        for (int i = on - static_cast<int>(0.06 * kRate); i < on - static_cast<int>(0.004 * kRate); ++i)
+            ahead = std::max(ahead, static_cast<double>(std::abs(y[static_cast<size_t>(i)])));
+        std::printf("before that attack: %.1f dB under it\n", 20.0 * std::log10(click(x) / std::max(ahead, 1e-9)));
+        CHECK(ahead < 1e-3 * click(x));
+    }
+
     // ---- 1. a single tone: one note, right pitch; unedited render is the input ----
     {
         std::vector<float> x(static_cast<size_t>(1.6 * kRate), 0.0f);

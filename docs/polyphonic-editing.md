@@ -182,6 +182,12 @@ kept note's (G4 over a kept C3), the kept note's share of those bins stays.
 `polyphonic_cli` leaves it off, so the measurements in this document stay
 reproducible; `--take-background` applies it to every edit.
 
+`research/evaluate_tracks.py` scores real tracks without an answer key (what is left
+of the old pitch, tuning, attacks, clicks), and `research/evaluate_tuning.py` moved
+chord notes in cents. A re-pitched partial's phase counts from the note's attack
+(`attackFrame` in `PolyRenderer.cpp`), so all partials line up there as in the recording. Before a hard attack (10 dB in 4 ms)
+an edit changes nothing: frames that reach over it are transformed on their own and faded
+in at the attack, so a moved, muted or soloed note no longer leaks up to 46 ms ahead of it.
 `research/evaluate_attack_move.py` measures how far a moved
 note's attack follows it, against the same mix with the note's own recording
 moved (Salamander piano, VSCO harp; one note moved 0.25 s):
