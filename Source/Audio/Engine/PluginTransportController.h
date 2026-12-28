@@ -179,12 +179,19 @@ private:
     std::atomic<double> internalCursorPosition{0.0};
     std::atomic<bool> useInternalCursor{false};
 
-    // Callbacks (stored with atomic operations for thread safety)
-    std::shared_ptr<PlayStateCallback> playStateCallback;
-    std::shared_ptr<PositionCallback> positionCallback;
+    // Shared with the messages in flight, which can outlive the controller.
+    struct UiCallbacks
+    {
+        // Stored with atomic operations for thread safety
+        std::shared_ptr<PlayStateCallback> playState;
+        std::shared_ptr<PositionCallback> position;
+        // Previous state for change detection (message thread)
+        bool previousPlayState = false;
+    };
+    const std::shared_ptr<UiCallbacks> uiCallbacks = std::make_shared<UiCallbacks>();
 
-    // Previous state for change detection
-    bool previousPlayState = false;
+    void connectPlayState();
+    void connectPosition();
 
     // Process pending requests on audio thread
     void processPendingRequests(juce::AudioPlayHead* playHead);

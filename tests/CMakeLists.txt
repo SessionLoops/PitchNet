@@ -40,6 +40,7 @@ set(PITCHNET_TEST_SOURCES
     PitchDriftTests.cpp
     PluginStateArchiveTests.cpp
     TimelineCoordinateTests.cpp
+    TransportControllerLifetimeTests.cpp
     VisualWaveformEnvelopeTests.cpp
     VocoderChunkingTests.cpp)
 

@@ -2,14 +2,22 @@
 
 PluginTransportController::PluginTransportController()
 {
-    // Set up internal callbacks from HostSyncService
-    hostSync.setTransportCallback([this](const HostSyncService::TransportState& state) {
-        // Notify play state change
-        if (state.isPlaying != previousPlayState)
-        {
-            previousPlayState = state.isPlaying;
+    connectPlayState();
+    connectPosition();
+}
 
-            auto cb = std::atomic_load(&playStateCallback);
+// These run from messages HostSyncService queued earlier. A host can delete an
+// instance with one still queued (Cubase renders through a temporary one), so
+// they hold the callbacks they need and never the controller (#51).
+void PluginTransportController::connectPlayState()
+{
+    hostSync.setTransportCallback([ui = uiCallbacks](const HostSyncService::TransportState& state) {
+        // Notify play state change
+        if (state.isPlaying != ui->previousPlayState)
+        {
+            ui->previousPlayState = state.isPlaying;
+
+            auto cb = std::atomic_load(&ui->playState);
             if (cb && *cb)
             {
                 bool playing = state.isPlaying;
@@ -20,9 +28,12 @@ PluginTransportController::PluginTransportController()
             }
         }
     });
+}
 
-    hostSync.setPositionCallback([this](double timeInSeconds) {
-        auto cb = std::atomic_load(&positionCallback);
+void PluginTransportController::connectPosition()
+{
+    hostSync.setPositionCallback([ui = uiCallbacks](double timeInSeconds) {
+        auto cb = std::atomic_load(&ui->position);
         if (cb && *cb)
         {
             juce::MessageManager::callAsync([cb, timeInSeconds]() {
@@ -116,7 +127,7 @@ void PluginTransportController::processPendingRequests(juce::AudioPlayHead* play
         useInternalCursor.store(true, std::memory_order_relaxed);
 
         // Notify UI of the seek position
-        auto cb = std::atomic_load(&positionCallback);
+        auto cb = std::atomic_load(&uiCallbacks->position);
         if (cb && *cb)
         {
             juce::MessageManager::callAsync([cb, seekPos]() {
@@ -195,38 +206,14 @@ void PluginTransportController::togglePlayPause()
 
 void PluginTransportController::setPlayStateCallback(PlayStateCallback callback)
 {
-    std::atomic_store(&playStateCallback, std::make_shared<PlayStateCallback>(std::move(callback)));
-    hostSync.setTransportCallback([this](const HostSyncService::TransportState& state) {
-        if (state.isPlaying != previousPlayState)
-        {
-            previousPlayState = state.isPlaying;
-
-            auto cb = std::atomic_load(&playStateCallback);
-            if (cb && *cb)
-            {
-                bool playing = state.isPlaying;
-                juce::MessageManager::callAsync([cb, playing]() {
-                    if (*cb)
-                        (*cb)(playing);
-                });
-            }
-        }
-    });
+    std::atomic_store(&uiCallbacks->playState, std::make_shared<PlayStateCallback>(std::move(callback)));
+    connectPlayState();
 }
 
 void PluginTransportController::setPositionCallback(PositionCallback callback)
 {
-    std::atomic_store(&positionCallback, std::make_shared<PositionCallback>(std::move(callback)));
-    hostSync.setPositionCallback([this](double timeInSeconds) {
-        auto cb = std::atomic_load(&positionCallback);
-        if (cb && *cb)
-        {
-            juce::MessageManager::callAsync([cb, timeInSeconds]() {
-                if (*cb)
-                    (*cb)(timeInSeconds);
-            });
-        }
-    });
+    std::atomic_store(&uiCallbacks->position, std::make_shared<PositionCallback>(std::move(callback)));
+    connectPosition();
 }
 
 void PluginTransportController::setTransportCallback(TransportCallback callback)
@@ -246,8 +233,8 @@ void PluginTransportController::setLoopCallback(LoopCallback callback)
 
 void PluginTransportController::clearCallbacks()
 {
-    std::atomic_store(&playStateCallback, std::shared_ptr<PlayStateCallback>());
-    std::atomic_store(&positionCallback, std::shared_ptr<PositionCallback>());
+    std::atomic_store(&uiCallbacks->playState, std::shared_ptr<PlayStateCallback>());
+    std::atomic_store(&uiCallbacks->position, std::shared_ptr<PositionCallback>());
     hostSync.clearCallbacks();
 }
 
