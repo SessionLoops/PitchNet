@@ -293,8 +293,8 @@ PitchNetAudioProcessor::PitchNetAudioProcessor()
   juce::String onnxRuntimeError;
   if (!OnnxRuntime::initialise(&onnxRuntimeError))
   {
+    // The editor reports this when it opens (MainComponent).
     DBG("PitchNet: failed to initialise ONNX Runtime: " + onnxRuntimeError);
-    jassertfalse;
   }
 
   // Cache raw parameter pointers for lock-free audio-thread access

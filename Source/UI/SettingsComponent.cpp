@@ -3,6 +3,7 @@
 #include "../Utils/Constants.h"
 #include "../Utils/UI/Theme.h"
 #include "../Utils/Localization.h"
+#include "../Utils/OnnxRuntime.h"
 
 #ifdef HAVE_ONNXRUNTIME
 #include <onnxruntime_cxx_api.h>
@@ -825,7 +826,9 @@ juce::StringArray SettingsComponent::getAvailableDevices()
   try
   {
     // Get providers that are compiled into the ONNX Runtime library
-    auto availableProviders = Ort::GetAvailableProviders();
+    std::vector<std::string> availableProviders;
+    if (OnnxRuntime::isAvailable())
+      availableProviders = Ort::GetAvailableProviders();
 
     // Check which providers are available
     bool hasCuda = false, hasDml = false, hasCoreML = false,

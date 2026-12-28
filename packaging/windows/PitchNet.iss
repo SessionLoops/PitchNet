@@ -54,9 +54,9 @@ Name: "aax"; Description: "AAX"; Types: custom
 [Files]
 Source: "build\PitchNet_artefacts\Release\PitchNet.exe"; DestDir: "{app}"; Components: main; Flags: ignoreversion signonce
 Source: "build\PitchNet_artefacts\Release\onnxruntime.dll"; DestDir: "{app}"; Components: main; Flags: ignoreversion
-Source: "build\PitchNetPlugin_artefacts\Release\VST3\PitchNet.vst3\*"; Excludes: "\Contents\x86_64-win\PitchNet.vst3"; DestDir: "{code:getPreVST64Path}"; Components: vst3; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "build\PitchNetPlugin_artefacts\Release\VST3\PitchNet.vst3\*"; Excludes: "\Contents\x86_64-win\PitchNet.vst3"; DestDir: "{code:getVST64Dir}"; Components: vst3; Flags: ignoreversion recursesubdirs createallsubdirs
 ; The plugin binary is listed separately so it can be signed (the bundle also holds non-PE files signtool cannot sign).
-Source: "build\PitchNetPlugin_artefacts\Release\VST3\PitchNet.vst3\Contents\x86_64-win\PitchNet.vst3"; DestDir: "{code:getPreVST64Path}\Contents\x86_64-win"; Components: vst3; Flags: ignoreversion signonce
+Source: "build\PitchNetPlugin_artefacts\Release\VST3\PitchNet.vst3\Contents\x86_64-win\PitchNet.vst3"; DestDir: "{code:getVST64Dir}\Contents\x86_64-win"; Components: vst3; Flags: ignoreversion signonce
 ; AAX is signed by PACE wraptool before packaging; do not re-sign it here.
 Source: "build\PitchNetPlugin_artefacts\Release\AAX\PitchNet.aaxplugin\*"; DestDir: "{code:getPreAAXPath}"; Components: aax; Flags: ignoreversion recursesubdirs createallsubdirs
 ; The models a release build loads, listed by name so nothing else in
@@ -75,6 +75,11 @@ Source: "Resources\models\GAME\dur2bd.onnx"; DestDir: "{commonappdata}\{#MyAppPu
 Source: "Resources\models\GAME\config.json"; DestDir: "{commonappdata}\{#MyAppPublisher}\{#MyAppName}\models\GAME"; Components: main; Flags: ignoreversion
 Source: "Resources\fonts\Montserrat-Medium.ttf"; DestDir: "{commonfonts}"; FontInstall: "Montserrat-Medium"; Components: main; Flags: onlyifdoesntexist uninsneveruninstall
 Source: "Resources\fonts\Montserrat-Regular.ttf"; DestDir: "{commonfonts}"; FontInstall: "Montserrat-Regular"; Components: main; Flags: onlyifdoesntexist uninsneveruninstall
+; Microsoft Visual C++ Redistributable (x64). PitchNet links its own C++ runtime
+; statically, but onnxruntime.dll still needs the shared one. Not in git: download
+; https://aka.ms/vs/17/release/vc_redist.x64.exe to packaging\windows before
+; compiling; a missing file stops the compile.
+Source: "packaging\windows\vc_redist.x64.exe"; DestDir: "{tmp}"; Components: main; Flags: ignoreversion deleteafterinstall; Check: needsVCRedist
 ; NOTE: Don't use "Flags: ignoreversion" on any shared system files.
 
 [InstallDelete]
@@ -82,6 +87,9 @@ Source: "Resources\fonts\Montserrat-Regular.ttf"; DestDir: "{commonfonts}"; Font
 Type: files; Name: "{commonappdata}\{#MyAppPublisher}\{#MyAppName}\models\fcpe.onnx"
 Type: files; Name: "{commonappdata}\{#MyAppPublisher}\{#MyAppName}\models\mel_filterbank.bin"
 Type: files; Name: "{commonappdata}\{#MyAppPublisher}\{#MyAppName}\models\cent_table.bin"
+
+[Run]
+Filename: "{tmp}\vc_redist.x64.exe"; Parameters: "/install /quiet /norestart"; StatusMsg: "Installing the Microsoft Visual C++ runtime..."; Components: main; Flags: waituntilterminated; Check: needsVCRedist
 
 [Icons]
 Name: "{group}\{cm:UninstallProgram,{#MyAppName}}"; Filename: "{uninstallexe}"
@@ -106,23 +114,53 @@ begin
   Result := 'C:\Program Files\Common Files\Avid\Audio\Plug-Ins\{#MyAppName}.aaxplugin';
 end;
 
+// The plugin bundle's folder: the one chosen on the VST3 page, which may be the
+// bundle itself (the default) or the folder that should hold it.
 function getVST64Dir(Param: String): String;
 begin
-  if IsWin64 then
-    Result := Page64.Values[0];
+  Result := getPreVST64Path('');
+  if (Page64 <> nil) and (Trim(Page64.Values[0]) <> '') then
+    Result := RemoveBackslashUnlessRoot(Trim(Page64.Values[0]));
+  if CompareText(ExtractFileExt(Result), '.vst3') <> 0 then
+    Result := AddBackslash(Result) + '{#MyAppName}.vst3';
+end;
+
+// Remembers the choice, so an update replaces the plugin where it is.
+procedure RegisterPreviousData(PreviousDataKey: Integer);
+begin
+  SetPreviousData(PreviousDataKey, 'VST3Dir', getVST64Dir(''));
+end;
+
+// True when the installed x64 runtime is missing or older than 14.40, the first
+// whose msvcp140.dll supports code built with VS 2022 17.10 or later.
+function needsVCRedist: Boolean;
+var
+  Major, Minor: Cardinal;
+begin
+  Result := True;
+  if RegQueryDWordValue(HKLM64, 'SOFTWARE\Microsoft\VisualStudio\14.0\VC\Runtimes\x64', 'Major', Major) and
+     RegQueryDWordValue(HKLM64, 'SOFTWARE\Microsoft\VisualStudio\14.0\VC\Runtimes\x64', 'Minor', Minor) then
+    Result := (Major < 14) or ((Major = 14) and (Minor < 40));
+end;
+
+// Skip the VST3 folder page when VST3 is not being installed.
+function ShouldSkipPage(PageID: Integer): Boolean;
+begin
+  Result := (Page64 <> nil) and (PageID = Page64.ID) and
+            not WizardIsComponentSelected('vst3');
 end;
 
 procedure InitializeWizard;
 begin
   if IsWin64 then
   begin
-    Page64 := CreateInputDirPage(wpSelectDir,
+    Page64 := CreateInputDirPage(wpSelectComponents,
       'Select VST3 Plugins Directory',
-      'Ignore and click next if you do not have a directory for VST3 plugins',
-      'Please choose the path of your VST3 plugins: (Ignore and click next if you do not have a directory for VST3 plugins)',
+      'Where should the VST3 plugin be installed?',
+      'Most DAWs find the default folder by themselves, so click Next unless you keep VST3 plugins somewhere else.',
       False, '');
 
     Page64.Add('');
-    Page64.Values[0] := ExpandConstant(getPreVST64Path(''));
+    Page64.Values[0] := GetPreviousData('VST3Dir', getPreVST64Path(''));
   end;
 end;

@@ -32,6 +32,7 @@
 #include <limits>
 #include <optional>
 #include <thread>
+#include <utility>
 
 namespace
 {
@@ -645,7 +646,17 @@ MainComponent::MainComponent(bool enableAudioDevice)
   if (!OnnxRuntime::initialise(&onnxRuntimeError))
   {
     DBG("PitchNet: failed to initialise ONNX Runtime: " + onnxRuntimeError);
-    jassertfalse;
+
+    // Once per process, after the window is up: every plug-in instance and
+    // every reopened editor gets here.
+    static bool reported = false;
+    if (!std::exchange(reported, true))
+      juce::MessageManager::callAsync([onnxRuntimeError] {
+        juce::AlertWindow::showMessageBoxAsync(
+            juce::AlertWindow::WarningIcon, "PitchNet cannot analyse audio",
+            "PitchNet's analysis and AI Resynthesis are unavailable because "
+            "ONNX Runtime did not load.\n\n" + onnxRuntimeError);
+      });
   }
 
   LOG("MainComponent: constructor start");

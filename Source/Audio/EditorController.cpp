@@ -288,6 +288,12 @@ void EditorController::reloadInferenceModels(bool async)
     if (!self || self->shuttingDown.load())
       return;
 
+    if (!OnnxRuntime::isAvailable())
+    {
+      LOG("EditorController: ONNX Runtime is not available, no models loaded");
+      return;
+    }
+
     // SwiftF0 is a ~135 KB CPU model that loads in milliseconds; load it
     // inline before the GPU models.
     if (models->swiftF0 && !models->swiftF0->isLoaded())

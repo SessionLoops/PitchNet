@@ -229,13 +229,21 @@ Vocoder::Vocoder()
 #endif
 
 #ifdef HAVE_ONNXRUNTIME
-  // Initialize ONNX Runtime environment
+  // Initialize ONNX Runtime environment. Without the runtime, onnxEnv stays
+  // null and loadModel() fails cleanly.
   try
   {
-    onnxEnv =
-        std::make_unique<Ort::Env>(ORT_LOGGING_LEVEL_WARNING, "PitchNet");
-    allocator = std::make_unique<Ort::AllocatorWithDefaultOptions>();
-    log("ONNX Runtime initialized successfully");
+    if (OnnxRuntime::isAvailable())
+    {
+      onnxEnv =
+          std::make_unique<Ort::Env>(ORT_LOGGING_LEVEL_WARNING, "PitchNet");
+      allocator = std::make_unique<Ort::AllocatorWithDefaultOptions>();
+      log("ONNX Runtime initialized successfully");
+    }
+    else
+    {
+      log("ONNX Runtime is not available");
+    }
   }
   catch (const Ort::Exception &e)
   {
