@@ -1,6 +1,7 @@
 #include "ExportHelper.h"
 #include "../../Utils/AudioResampler.h"
 #include "../../Utils/Localization.h"
+#include "../Accessibility/ScreenReaderAnnouncer.h"
 #include "../StyledComponents.h"
 #include <cmath>
 
@@ -194,6 +195,11 @@ public:
     configureButton(exportButton);
     cancelButton.addListener(this);
     exportButton.addListener(this);
+  }
+
+  void focusFormatForScreenReader() {
+    if (!AccessibilityUI::ScreenReaderAnnouncer::isScreenReaderActive())
+      return;
 
     auto safeThis = juce::Component::SafePointer<ExportSettingsContent>(this);
     juce::MessageManager::callAsync([safeThis]
@@ -375,6 +381,7 @@ void showExportSettingsDialogAsync(
       window->centreAroundComponent(parent, dialogWidth, dialogHeight);
     else
       window->centreWithSize(dialogWidth, dialogHeight);
+    content->focusFormatForScreenReader();
   }
 }
 

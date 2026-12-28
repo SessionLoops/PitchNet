@@ -3052,6 +3052,8 @@ void MainComponent::exportFile()
                 StyledMessageBox::show(
                     safeThis.getComponent(), TR("dialog.export_failed"), error,
                     StyledMessageBox::WarningIcon);
+              } else {
+                AccessibilityUI::ScreenReaderAnnouncer::announce(*safeThis.getComponent(), TR("progress.export_complete"));
               }
             }); })
               .detach();
@@ -3186,7 +3188,11 @@ void MainComponent::exportMidiFile()
   }
   else if (!isEditorOverlayVisible(settingsOverlay.get(), shortcutsOverlay.get(), analysisProgressPopup))
   {
-    AccessibilityUI::restoreAccessibilityFocusAfterPopup(pianoRoll);
+    AccessibilityUI::restoreAccessibilityFocusAfterPopup(pianoRoll, TR("progress.export_complete"));
+  }
+  else
+  {
+    AccessibilityUI::ScreenReaderAnnouncer::announce(*this, TR("progress.export_complete"));
   }
 #else
   fileChooser = std::make_unique<juce::FileChooser>(
@@ -3253,7 +3259,9 @@ void MainComponent::exportMidiFile()
               StyledMessageBox::WarningIcon);
         } else if (!isEditorOverlayVisible(safeThis->settingsOverlay.get(), safeThis->shortcutsOverlay.get(),
                                            safeThis->analysisProgressPopup)) {
-          AccessibilityUI::restoreAccessibilityFocusAfterPopup(safeThis->pianoRoll);
+          AccessibilityUI::restoreAccessibilityFocusAfterPopup(safeThis->pianoRoll, TR("progress.export_complete"));
+        } else {
+          AccessibilityUI::ScreenReaderAnnouncer::announce(*safeThis.getComponent(), TR("progress.export_complete"));
         }
       });
 #endif
