@@ -3,7 +3,6 @@
 #include "../Audio/BreathSibilanceAnalysis.h"
 #include "../Audio/EditorController.h"
 #include "../Undo/PitchUndoManager.h"
-#include "../Models/ProjectModificationRanges.h"
 #include "../Models/PolyphonicTake.h"
 #include "../Models/ProjectSerializer.h"
 #include "../Models/ProjectTimelineOffset.h"
@@ -1997,17 +1996,6 @@ void PitchNetAudioProcessor::requestPluginProjectRender(
       ? projectToRender.getAudioData().waveform.getNumSamples() /
           double(std::max(1, projectToRender.getAudioData().sampleRate))
       : activeRegionEndSeconds;
-  std::vector<juce::Range<int>> renderChangedSampleRanges;
-#if JucePlugin_Enable_ARA
-  if (renderActiveAraRegion) {
-    const auto &audioData = projectToRender.getAudioData();
-    const double renderRate =
-        audioData.sampleRate > 0 ? static_cast<double>(audioData.sampleRate)
-                                 : hostSampleRate;
-    renderChangedSampleRanges =
-        collectDirtyModificationSampleRanges(projectToRender, renderRate);
-  }
-#endif
   auto &pendingRerun =
       target != nullptr ? modificationRenders[targetKey].pending
       : renderActiveAraRegion ? regionCanvasRenderPendingRerun : araRenderPendingRerun;
@@ -2022,8 +2010,7 @@ void PitchNetAudioProcessor::requestPluginProjectRender(
       },
       [this, controller, renderActiveAraRegion, canvasRender, renderRegionKey, renderRegionRevision,
        renderModification, renderStartSampleInModification,
-       renderRegionStartSeconds, renderRegionEndSeconds,
-       renderChangedSampleRanges, target](bool success) {
+       renderRegionStartSeconds, renderRegionEndSeconds, target](bool success) {
         if (renderActiveAraRegion) {
           const auto current = araRegions.find(renderRegionKey);
           if (current == araRegions.end() ||
@@ -2098,28 +2085,16 @@ void PitchNetAudioProcessor::requestPluginProjectRender(
               // The project is stored in modification time and spans the
               // whole modification, so publish it whole. Each region maps its
               // own span out of it via getStartInAudioModificationSamples().
-              juce::AudioBuffer<float> processedSlice;
-              processedSlice.makeCopyOf(publishedAudio);
-              if (!renderChangedSampleRanges.empty()) {
-                juce::AudioBuffer<float> previousProcessed;
-                double previousRate = 0.0;
-                juce::int64 previousStart = 0;
-                const bool hasPrevious =
-                    renderModification->copyProcessedAudio(
-                        previousProcessed, previousRate, previousStart);
-                if (hasPrevious)
-                  preserveProcessedAudioOutsideRanges(
-                      processedSlice, processedRate,
-                      /*startSampleInModification*/ 0, previousProcessed,
-                      previousRate, previousStart, renderChangedSampleRanges);
-              }
+              //
+              // It holds every earlier edit too: the render starts from the
+              // editor's waveform and crossfades into it. Splicing it into the
+              // previously published audio again cut hard into notes (#51).
+              const auto &processedSlice = publishedAudio;
               ARA_DIAG("publish[render] mod=" + ARA_DIAG_PTR(renderModification) +
                        " key=" + renderRegionKey + " samples=" +
                        juce::String(processedSlice.getNumSamples()) +
                        " rate=" + juce::String(processedRate, 1) + " offset=0" +
-                       " fp=" + juce::String(araDiagFingerprint(processedSlice), 6) +
-                       " changedRanges=" +
-                       juce::String(static_cast<int>(renderChangedSampleRanges.size())));
+                       " fp=" + juce::String(araDiagFingerprint(processedSlice), 6));
               renderModification->setProcessedAudio(
                   processedSlice, processedRate,
                   /*startSampleInModification*/ 0);
