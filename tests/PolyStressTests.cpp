@@ -88,13 +88,15 @@ int main(int argc, char** argv)
             for (int k = 0; k < 1 + pick(4) && !A.notes.empty(); ++k)
             {
                 auto& e = edits[pick(static_cast<int>(A.notes.size()))];
-                switch (pick(7))
+                switch (pick(9))
                 {
                     case 0: e.semitones = static_cast<float>(u(-24, 24)); break;
                     case 1: e.mute = !e.mute; break;
                     case 2: e.timeOffsetSeconds = u(-1, 1); break;
                     case 3: e.stretch = static_cast<float>(u(0, 4)); break;
                     case 4: e.pitchCurve.assign(static_cast<size_t>(1 + pick(80)), 0.0f); for (auto& v : e.pitchCurve) v = static_cast<float>(u(-3, 3)); break;
+                    case 6: e.formant = static_cast<float>(u(-12, 12)); break;
+                    case 7: e.shape = { static_cast<float>(u(0, 2)), static_cast<float>(u(0, 2)), static_cast<float>(u(-1, 1)) }; if (pick(3) == 0) e.shape = {}; break;
                     case 5: e.takeBackground = !e.takeBackground; break;
                     default: e.semitones = static_cast<float>(pick(25) - 12);
                 }

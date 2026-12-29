@@ -109,12 +109,13 @@ inline std::unique_ptr<GainEditAction> noteGains(
     Project& project, std::vector<Note*> notes, std::vector<float> volumeBefore,
     std::vector<float> volumeAfter, std::vector<float> balanceBefore,
     std::vector<float> balanceAfter, std::function<void()> changed,
-    juce::String name)
+    juce::String name, std::vector<NoteShape> shapeBefore = {},
+    std::vector<NoteShape> shapeAfter = {})
 {
     const auto [first, last] = projectgain::noteGainSpan(
         project, std::vector<const Note*>(notes.begin(), notes.end()));
     auto setState = [&project, refs = NoteRefs(notes), volumeBefore, volumeAfter,
-                     balanceBefore, balanceAfter](bool after)
+                     balanceBefore, balanceAfter, shapeBefore, shapeAfter](bool after)
     {
         const auto notes = refs.get(project);
         for (size_t i = 0; i < notes.size(); ++i)
@@ -127,6 +128,9 @@ inline std::unique_ptr<GainEditAction> noteGains(
                 notes[i]->setVolumeDb(volume[i]);
             if (i < balance.size())
                 notes[i]->setSibilantBalance(balance[i]);
+            const auto& shape = after ? shapeAfter : shapeBefore;
+            if (i < shape.size())
+                notes[i]->setShape(shape[i]);
             notes[i]->setRenderedEdit(!notes[i]->isNeutralForOriginalWaveform());
         }
     };

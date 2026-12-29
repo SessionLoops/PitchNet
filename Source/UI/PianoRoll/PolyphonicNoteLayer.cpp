@@ -430,10 +430,15 @@ juce::Path PolyphonicNoteLayer::notePath(const NoteShape &shape,
   // About a point per pixel when zoomed out.
   const int stride = std::max(1, static_cast<int>(std::floor(1.0 / std::max(1e-9, frameWidth))));
 
+  // the fades and the attack, as heard
+  const double noteSeconds = ((map.cuts() ? map.end : map.outputFrame(note.endFrame)) - note.startFrame) * secondsPerFrame();
+  const auto shapeAt = [&](int f) {
+    return edit.shape.isFlat() ? 1.0f : edit.shape.gainAt((map.outputFrame(f) - note.startFrame) * secondsPerFrame(), noteSeconds);
+  };
   std::vector<std::pair<float, float>> points; // x, half height
   for (int f = note.startFrame;; f = std::min(last, f + stride))
   {
-    points.emplace_back(xAt(f), halfHeightAt(shape, f, height, gain));
+    points.emplace_back(xAt(f), halfHeightAt(shape, f, height, gain * shapeAt(f)));
     if (f == last)
       break;
   }
@@ -1251,7 +1256,7 @@ bool hasAspect(int key, const polyphonic::NoteEdit &edit,
   switch (aspect)
   {
     case Aspect::pitch: return edit.semitones != 0.0f || !edit.pitchCurve.empty();
-    case Aspect::amplitude: return edit.gainDb != 0.0f;
+    case Aspect::amplitude: return edit.gainDb != 0.0f || !edit.shape.isFlat();
     case Aspect::formant: return edit.formant != 0.0f;
     case Aspect::timing:
       return !polyphonic::isCopyKey(key) &&
@@ -1298,6 +1303,7 @@ void PolyphonicNoteLayer::restoreSelection(RestoreAspect aspect)
     else if (aspect == RestoreAspect::amplitude)
     {
       edit.gainDb = 0.0f;
+      edit.shape = {};
     }
     else if (aspect == RestoreAspect::formant)
     {
@@ -1568,6 +1574,39 @@ PolyphonicNoteLayer::Edits PolyphonicNoteLayer::leveled(const Edits &from, float
     if (std::abs(change[i]) > 0.005f)
       edits[keys[i]].gainDb = juce::jlimit(-24.0f, 12.0f, edits[keys[i]].gainDb + change[i]);
   return edits;
+}
+
+PolyphonicNoteLayer::Edits PolyphonicNoteLayer::shapedBy(const Edits &from, const ::NoteShape &shape) const
+{
+  Edits edits = from;
+  for (int key : macroNotes())
+    edits[key].shape = shape;
+  return edits;
+}
+
+::NoteShape PolyphonicNoteLayer::getSelectionShape() const
+{
+  const auto notes = macroNotes();
+  return notes.empty() ? ::NoteShape{} : editOf(notes.front()).shape;
+}
+
+void PolyphonicNoteLayer::previewShape(const ::NoteShape &shape)
+{
+  if (!beginPreview())
+    return;
+  working = shapedBy(before, shape);
+  drag = Drag::preview;
+}
+
+bool PolyphonicNoteLayer::commitShape(const ::NoteShape &shape)
+{
+  endPreview();
+  if (!beginPreview())
+    return false;
+  working = shapedBy(before, shape);
+  commit("Note Fades");
+  working.clear();
+  return true;
 }
 
 void PolyphonicNoteLayer::previewLeveling(float quietUp, float loudDown)

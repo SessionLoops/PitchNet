@@ -1,5 +1,6 @@
 #pragma once
 
+#include "../Audio/Polyphonic/NoteShape.h"
 #include "../JuceHeader.h"
 #include <vector>
 
@@ -119,6 +120,9 @@ public:
     void setFormantShift(float st) { formantShift = juce::jlimit(-12.0f, 12.0f, st); }
     float getVolumeDb() const { return volumeDb; }
     void setVolumeDb(float db) { volumeDb = db; }
+    /** Fades and attack speed. */
+    const NoteShape& getShape() const { return shape; }
+    void setShape(const NoteShape& s) { shape = s; }
 
     // Sibilant balance, -1..1 (shown as -100%..+100%; 0 = unchanged), like
     // Melodyne's: below 0 the note's hatched sibilant/breath frames get
@@ -269,6 +273,7 @@ private:
     float pitchOffset = 0.0f;
     float formantShift = 0.0f; // Semitones, independent of F0
     float sourceAmplitude = 0.0f;
+    NoteShape shape;
     float volumeDb = 0.0f; // Per-note gain in dB (0 = unity)
     float sibilantBalance = 0.0f; // -1..1, see getSibilantBalance()
 

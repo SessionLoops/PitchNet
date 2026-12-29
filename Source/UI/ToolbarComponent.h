@@ -132,6 +132,7 @@ public:
     std::function<void()> onCorrectPitchCenter;
     std::function<void()> onQuantizeTime;
     std::function<void()> onLevelNotes;
+    std::function<void()> onShapeNotes;
     std::function<void()> onTuningChanged; // the scale menu's master tuning or scale tuning
     // Note assignment mode for a polyphonic take (its button takes the pitch
     // macro's place, which only vocal takes have). true = on.
@@ -183,6 +184,7 @@ private:
     Button quantizeButton;
     Button timeMacroButton;
     Button levelMacroButton;
+    Button shapeButton;
     // Resources/images/assign.png.
     ToggleButton noteAssignButton;
     NoteAssignmentSlider candidateSlider;

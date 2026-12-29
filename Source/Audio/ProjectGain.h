@@ -92,7 +92,7 @@ inline void appendNoteRegions(const AudioData &audioData, const Note &note,
 {
   const int hop = HOP_SIZE;
   regions.push_back({note.getStartFrame() * hop, note.getEndFrame() * hop,
-                     note.getVolumeDb()});
+                     note.getVolumeDb(), note.getShape(), SAMPLE_RATE});
   if (note.getSibilantBalance() == 0.0f)
     return;
   const auto [hatchedDb, restDb] = balanceGainsDb(note.getSibilantBalance());

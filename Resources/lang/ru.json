@@ -392,5 +392,9 @@
   "scale.tuning_meantone": "Среднетоновый",
   "tooltip.leveling_macro": "Макрос выравнивания громкости",
   "leveling.quiet": "Тихие ноты громче",
-  "leveling.loud": "Громкие ноты тише"
+  "leveling.loud": "Громкие ноты тише",
+  "tooltip.note_shape": "Фейды и атака",
+  "shape.fade_in": "Нарастание",
+  "shape.fade_out": "Затухание",
+  "shape.attack": "Атака"
 }

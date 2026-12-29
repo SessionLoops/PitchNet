@@ -227,6 +227,8 @@ struct EditState
     double attack = 0.0;                          // the attack, in frames
     // The first sample of the note's hard attack, < 0 for a soft one. Before it the note has no sound to change, but a
     // frame's transform spreads what an edit does over its whole window, up to N/2 samples ahead of the hit.
+    const NoteShape* shape = nullptr;     // fades and attack speed, over [shapeFrom, + shapeSeconds) of the output
+    double shapeFrom = 0.0, shapeSeconds = 0.0;
     std::ptrdiff_t gateFrom = -1;
     double turnAt(int s, int startFrame) const
     {
@@ -1012,6 +1014,13 @@ std::vector<std::vector<float>> synthesize(const Analysis& A, const std::vector<
         s.touchLo = lo;
         s.touchHi = hi;
         s.gateFrom = hardAttack(channels, A, ni);
+        if (!ed.shape.isFlat())
+        {
+            s.shape = &ed.shape;
+            s.shapeFrom = offset + attackFrame(channels, A.notes[static_cast<size_t>(ni)].startFrame, p) * H;
+            const double last = s.cuts ? s.map.end : s.map.outputFrame(A.notes[static_cast<size_t>(ni)].endFrame);
+            s.shapeSeconds = std::max(0.0, offset + last * H - s.shapeFrom) / p.sampleRate;
+        }
         if (s.copy)
         {
             // a copy is only added, D frames later: its own frames stay as they are
@@ -1103,14 +1112,16 @@ std::vector<std::vector<float>> synthesize(const Analysis& A, const std::vector<
                 close();
         }
     };
-    auto openGate = [&](AttackGate& gate, int u, std::ptrdiff_t from, bool negative) {
+    // A note with fades or another attack (EditState::shape) is kept apart over its whole length, for its gain to follow every sample.
+    auto openGate = [&](AttackGate& gate, int u, std::ptrdiff_t from, bool negative, const EditState* shaped = nullptr) {
         const std::ptrdiff_t start = static_cast<std::ptrdiff_t>(u) * H - pad;
-        if (from < 0 || start >= from)
+        const bool hard = from >= 0 && start < from;
+        if (!hard && shaped == nullptr)
             return;
         for (auto& g : gated)
             std::fill(g.begin(), g.end(), Complex{});
         Y.swap(gated);
-        gate.close = [&, start, u, from, negative] {
+        gate.close = [&, start, u, from, negative, hard, shaped] {
             Y.swap(gated);
             for (int c = 0; c < numCh; ++c)
             {
@@ -1120,10 +1131,12 @@ std::vector<std::vector<float>> synthesize(const Analysis& A, const std::vector<
                 spec[static_cast<size_t>(K - 1)] = {spec[static_cast<size_t>(K - 1)].real(), 0.0f};
                 fft.inverse(spec.data(), frame.data());
                 auto& a = acc[static_cast<size_t>(c)];
-                for (int i = static_cast<int>(std::max<std::ptrdiff_t>(0, from - gateRise - start)); i < N; ++i)
+                for (int i = hard ? static_cast<int>(std::max<std::ptrdiff_t>(0, from - gateRise - start)) : 0; i < N; ++i)
                 {
-                    const double t = (start + i - (from - gateRise)) / static_cast<double>(gateRise);
-                    const double open = t >= 1.0 ? 1.0 : 0.5 - 0.5 * std::cos(kPi * t);
+                    const double t = hard ? (start + i - (from - gateRise)) / static_cast<double>(gateRise) : 1.0;
+                    double open = t >= 1.0 ? 1.0 : 0.5 - 0.5 * std::cos(kPi * t);
+                    if (shaped != nullptr)
+                        open *= shaped->shape->gainAt((static_cast<double>(start + i) - shaped->shapeFrom) / p.sampleRate, shaped->shapeSeconds);
                     a[static_cast<size_t>((static_cast<std::ptrdiff_t>(u) * H + i) % N)] +=
                         (negative ? -open : open) * static_cast<double>(frame[static_cast<size_t>(i)]) * window[static_cast<size_t>(i)];
                 }
@@ -1315,8 +1328,9 @@ std::vector<std::vector<float>> synthesize(const Analysis& A, const std::vector<
             if (ed.mute)
                 continue;
             AttackGate added;
-            if (!warm && st.gateFrom >= 0)
-                openGate(added, u, std::max<std::ptrdiff_t>(0, st.gateFrom + static_cast<std::ptrdiff_t>(std::lround(ed.timeOffsetSeconds * p.sampleRate))), st.negative);
+            if (!warm && (st.gateFrom >= 0 || st.shape != nullptr))
+                openGate(added, u, st.gateFrom < 0 ? -1 : std::max<std::ptrdiff_t>(0, st.gateFrom + static_cast<std::ptrdiff_t>(std::lround(ed.timeOffsetSeconds * p.sampleRate))),
+                         st.negative, st.shape != nullptr ? &st : nullptr);
             const int uo = u - st.D;                    // output frame before the move
             // 2b) lengthened part, read at source time tau: a time-stretched note after its attack,
             // or a decaying note's natural continuation (holding holdFrame while it decays, then its
@@ -1635,7 +1649,8 @@ bool addSpan(const Analysis& A, const std::vector<std::vector<float>>& channels,
             const int left = span.to - i;
             if (span.to < static_cast<int>(channels[c].size()))
                 in = std::min(in, static_cast<float>(left) / static_cast<float>(std::max(fadeIn, span.fadeOut)));
-            out[c][static_cast<size_t>(i - start)] += sign * in * (gain * (*moved)[c][static_cast<size_t>(i - span.from)] - channels[c][static_cast<size_t>(i)]);
+            const float shape = span.shapeEnd > 0 ? span.shape.gainAt((i - span.shapeFrom) / A.params.sampleRate, (span.shapeEnd - span.shapeFrom) / A.params.sampleRate) : 1.0f;
+            out[c][static_cast<size_t>(i - start)] += sign * in * (shape * gain * (*moved)[c][static_cast<size_t>(i - span.from)] - channels[c][static_cast<size_t>(i)]);
         }
     return true;
 }

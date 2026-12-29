@@ -395,5 +395,9 @@
   "scale.tuning_meantone": "中全音律",
   "tooltip.leveling_macro": "電平均衡巨集",
   "leveling.quiet": "提高輕的音符",
-  "leveling.loud": "降低響的音符"
+  "leveling.loud": "降低響的音符",
+  "tooltip.note_shape": "淡入淡出與起音",
+  "shape.fade_in": "淡入",
+  "shape.fade_out": "淡出",
+  "shape.attack": "起音"
 }

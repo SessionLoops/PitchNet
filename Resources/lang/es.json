@@ -512,5 +512,9 @@
   "scale.tuning_meantone": "Mesotónica",
   "tooltip.leveling_macro": "Macro de nivelación",
   "leveling.quiet": "Subir notas suaves",
-  "leveling.loud": "Bajar notas fuertes"
+  "leveling.loud": "Bajar notas fuertes",
+  "tooltip.note_shape": "Fundidos y ataque",
+  "shape.fade_in": "Fundido de entrada",
+  "shape.fade_out": "Fundido de salida",
+  "shape.attack": "Ataque"
 }

@@ -360,6 +360,28 @@ void polyphonicMacros()
     editor.command(CommandIDs::undo);
     CHECK(project.getPolyphonicEdits().empty());
 
+    // fades and attack: seen while the popup is open, one undo step, kept in the project file
+    layer.select(quietNote, false);
+    editor.view->showNoteShapePopup();
+    sliders = editor.popupSliders();
+    CHECK(sliders.size() == 3);
+    sliders[0]->setValue(100.0, juce::sendNotificationSync);
+    sliders[1]->setValue(400.0, juce::sendNotificationSync);
+    sliders[2]->setValue(50.0, juce::sendNotificationSync);
+    editor.settle("9 fades");
+    CHECK(project.getPolyphonicEdits().empty());
+    editor.press("dialog.ok");
+    CHECK(project.getPolyphonicEdits().size() == 1);
+    {
+        const auto shape = project.getPolyphonicEdits().at(quietNote).shape;
+        CHECK(std::abs(shape.fadeIn - 0.1f) < 0.002f && std::abs(shape.fadeOut - 0.4f) < 0.002f && shape.attack == 0.5f);
+        Project again;
+        CHECK(ProjectSerializer::fromJson(again, ProjectSerializer::toJson(project)));
+        CHECK(again.getPolyphonicEdits().empty() || again.getPolyphonicEdits().at(quietNote).shape == shape);
+    }
+    editor.command(CommandIDs::undo);
+    CHECK(project.getPolyphonicEdits().empty());
+
     // the formant: set, read back, saved, restored on its own
     layer.setSelectionFormant(-3.0f);
     CHECK(layer.getSelectionFormant() == -3.0f);
@@ -435,6 +457,37 @@ void vocalLeveling()
     CHECK(project.getNotes()[2].getVolumeDb() == 0.0f);
 }
 
+void vocalShape()
+{
+    auto made = vocalProject();
+    Editor editor(std::move(made));
+    auto& project = *editor.main.getProject();
+    const auto was = project.getAudioData().waveform;
+    auto& notes = project.getNotes();
+    const int a = notes[2].getStartFrame() * HOP_SIZE, b = notes[2].getEndFrame() * HOP_SIZE;
+    for (auto& note : notes)
+        note.setSelected(&note == &notes[2]);
+    editor.view->showNoteShapePopup();
+    auto sliders = editor.popupSliders();
+    sliders[1]->setValue(200.0, juce::sendNotificationSync);
+    editor.press("dialog.ok");
+    CHECK(std::abs(notes[2].getShape().fadeOut - 0.2f) < 0.002f && notes[1].getShape().isFlat());
+    const auto& is = project.getAudioData().waveform;
+    const auto level = [&](const juce::AudioBuffer<float>& x, int from, int to) { return x.getRMSLevel(0, from, to - from); };
+    CHECK(std::abs(level(is, a + 1000, a + 4000) / level(was, a + 1000, a + 4000) - 1.0f) < 0.01f);
+    CHECK(level(is, b - 1500, b - 300) < 0.1f * level(was, b - 1500, b - 300));
+    CHECK(std::abs(level(is, b + 1000, b + 3000) - level(was, b + 1000, b + 3000)) < 1e-6f);
+    Project again;
+    CHECK(ProjectSerializer::fromJson(again, ProjectSerializer::toJson(project)));
+    CHECK(again.getNotes()[2].getShape() == notes[2].getShape());
+    editor.command(CommandIDs::undo);
+    CHECK(project.getNotes()[2].getShape().isFlat());
+    float off = 0.0f;
+    for (int i = a; i < b; ++i)
+        off = std::max(off, std::abs(project.getAudioData().waveform.getSample(0, i) - was.getSample(0, i)));
+    CHECK(off < 1e-4f);
+}
+
 void narrowWindow()
 {
     // the narrowest window Recorder 8 gives it: nothing in the toolbar lies over anything else
@@ -467,6 +520,7 @@ int main()
     polyphonicMacros();
     vocalTiming();
     vocalLeveling();
+    vocalShape();
     narrowWindow();
     TimecodeFont::shutdown();
     AppFont::shutdown();

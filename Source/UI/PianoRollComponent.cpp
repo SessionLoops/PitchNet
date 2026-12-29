@@ -159,6 +159,7 @@ namespace
     float deltaOffset;
     std::vector<float> bakedDeltaPitch;
     std::vector<float> deltaPitch;
+    NoteShape shape;
 
     static NoteEditState capture(const Note& note)
     {
@@ -167,13 +168,13 @@ namespace
               note.getTiltLeft(), note.getTiltRight(), note.getVibrato(), note.getPitchDrift(),
               note.getSmoothLeftFrames(), note.getSmoothRightFrames(),
               note.getDeltaScale(), note.getDeltaOffset(),
-              note.getBakedDeltaPitch(), note.getDeltaPitch()};
+              note.getBakedDeltaPitch(), note.getDeltaPitch(), note.getShape()};
     }
 
     static NoteEditState defaultsFor(const Note& note)
     {
       return {note.getOriginalMidiNote(), 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f, 1.0f,
-              0, 0, 1.0f, 0.0f, {}, note.getOriginalDeltaPitch()};
+              0, 0, 1.0f, 0.0f, {}, note.getOriginalDeltaPitch(), {}};
     }
 
     void applyTo(Note& note) const
@@ -193,6 +194,7 @@ namespace
       note.setDeltaOffset(deltaOffset);
       note.setBakedDeltaPitch(bakedDeltaPitch);
       note.setDeltaPitch(deltaPitch);
+      note.setShape(shape);
       note.markDirty();
       note.markSynthDirty();
     }
@@ -233,7 +235,7 @@ namespace
   bool hasFormantEdits(const Note& note) { return note.getFormantShift() != 0.0f; }
   bool hasAmplitudeEdits(const Note& note)
   {
-    return note.getVolumeDb() != 0.0f || note.getSibilantBalance() != 0.0f;
+    return note.getVolumeDb() != 0.0f || note.getSibilantBalance() != 0.0f || !note.getShape().isFlat();
   }
   bool hasTimingEdits(const Note& note)
   {
@@ -258,6 +260,7 @@ namespace
         auto state = pitch ? NoteEditState::defaultsFor(*note) : before.back();
         state.formantShift = formant ? 0.0f : before.back().formantShift;
         state.volumeDb = amplitude ? 0.0f : before.back().volumeDb;
+        state.shape = amplitude ? NoteShape{} : before.back().shape;
         state.sibilantBalance = amplitude ? 0.0f : before.back().sibilantBalance;
         after.push_back(std::move(state));
       }
@@ -2189,6 +2192,51 @@ void PianoRollComponent::finishTimeQuantize(bool accepted, float amount, double 
     }
   }
   repaint();
+}
+
+NoteShape PianoRollComponent::getSelectedShape() const
+{
+  if (project == nullptr)
+    return {};
+  if (isPolyphonicActive())
+    return polyphonicLayer->getSelectionShape();
+  const auto notes = collectPitchMacroNotes(*project, false, {});
+  return notes.empty() ? NoteShape{} : notes.front()->getShape();
+}
+
+void PianoRollComponent::previewShape(const NoteShape &shape)
+{
+  if (project != nullptr && isPolyphonicActive())
+    polyphonicLayer->previewShape(shape);
+  repaint();
+}
+
+void PianoRollComponent::finishShape(bool accepted, const NoteShape &shape)
+{
+  if (project == nullptr)
+    return;
+  if (isPolyphonicActive())
+  {
+    polyphonicLayer->endPreview();
+    if (accepted)
+      polyphonicLayer->commitShape(shape);
+    repaint();
+    return;
+  }
+  const auto notes = collectPitchMacroNotes(*project, false, {});
+  if (!accepted || notes.empty())
+    return;
+  std::vector<float> volumes, balances;
+  std::vector<NoteShape> was, is(notes.size(), shape);
+  for (const auto *note : notes)
+  {
+    volumes.push_back(note->getVolumeDb());
+    balances.push_back(note->getSibilantBalance());
+    was.push_back(note->getShape());
+  }
+  if (was != is)
+    applyRestoreAction(gainedit::noteGains(*project, notes, volumes, volumes, balances, balances,
+                                           pitchToolController->onAmplitudeEdited, "Note Fades", was, is));
 }
 
 std::vector<float> PianoRollComponent::leveledVolumes(float quietUp, float loudDown) const
@@ -4905,15 +4953,17 @@ void PianoRollComponent::resetNoteEdits(Note &note, NoteRestoreMode mode)
   {
     // Volume and sibilant balance are both level edits.
     std::vector<float> volumes, balances, zeros(targets.size(), 0.0f);
+    std::vector<NoteShape> shapes, flat(targets.size());
     for (const auto* target : targets)
     {
       volumes.push_back(target->getVolumeDb());
       balances.push_back(target->getSibilantBalance());
+      shapes.push_back(target->getShape());
     }
-    if (volumes == zeros && balances == zeros) return;
+    if (volumes == zeros && balances == zeros && shapes == flat) return;
     applyRestoreAction(gainedit::noteGains(
         *project, targets, volumes, zeros, balances, zeros,
-        pitchToolController->onAmplitudeEdited, "Restore Amplitude"));
+        pitchToolController->onAmplitudeEdited, "Restore Amplitude", shapes, flat));
     return;
   }
 

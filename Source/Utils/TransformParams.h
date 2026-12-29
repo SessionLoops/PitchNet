@@ -12,6 +12,7 @@ struct TransformParams
     float tiltRight = 0.0f;
     float formantShift = 0.0f;
     float volumeDb = 0.0f;
+    NoteShape shape;
     float sibilantBalance = 0.0f;
     float vibrato = 1.0f;
     float pitchDrift = 1.0f;
@@ -31,6 +32,7 @@ struct TransformParams
         p.tiltRight = note.getTiltRight();
         p.formantShift = note.getFormantShift();
         p.volumeDb = note.getVolumeDb();
+        p.shape = note.getShape();
         p.sibilantBalance = note.getSibilantBalance();
         p.vibrato = note.getVibrato();
         p.pitchDrift = note.getPitchDrift();
@@ -52,6 +54,7 @@ struct TransformParams
         note.setPitchDrift(pitchDrift);
         note.setFormantShift(formantShift);
         note.setVolumeDb(volumeDb);
+        note.setShape(shape);
         note.setSibilantBalance(sibilantBalance);
         note.setSmoothLeftFrames(smoothLeftFrames);
         note.setSmoothRightFrames(smoothRightFrames);

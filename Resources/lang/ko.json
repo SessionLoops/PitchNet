@@ -390,5 +390,9 @@
   "scale.tuning_meantone": "중전음률",
   "tooltip.leveling_macro": "레벨링 매크로",
   "leveling.quiet": "작은 노트를 크게",
-  "leveling.loud": "큰 노트를 작게"
+  "leveling.loud": "큰 노트를 작게",
+  "tooltip.note_shape": "페이드와 어택",
+  "shape.fade_in": "페이드 인",
+  "shape.fade_out": "페이드 아웃",
+  "shape.attack": "어택"
 }

@@ -185,6 +185,8 @@ bool NoteSplitter::splitNoteAtFrame(Note* note, int splitFrame) {
     secondNote.setLyric(note->getLyric());
     secondNote.setPhoneme(note->getPhoneme());
     secondNote.setVolumeDb(note->getVolumeDb());
+    secondNote.setShape({0.0f, note->getShape().fadeOut, 0.0f});
+    note->setShape({note->getShape().fadeIn, 0.0f, note->getShape().attack});
     secondNote.setSibilantBalance(note->getSibilantBalance());
     secondNote.setSelected(note->isSelected());
     // A slope is a straight ramp across the whole note; each half keeps its

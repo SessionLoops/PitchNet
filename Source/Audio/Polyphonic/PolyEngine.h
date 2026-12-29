@@ -1,5 +1,6 @@
 #pragma once
 
+#include "NoteShape.h"
 #include <algorithm>
 #include <atomic>
 #include <complex>
@@ -266,6 +267,7 @@ struct NoteEdit
     std::vector<float> pitchCurve;     // optional per-frame offset (semitones), added to `semitones`
     float gainDb = 0.0f;
     bool mute = false;
+    NoteShape shape;                   // fades and attack speed
     float formant = 0.0f;              // semitones the body (Analysis::body) is moved by, up or down, whatever the pitch does
     bool preserveFormants = false;     // instrument partial patterns are not formants; see docs
     double timeOffsetSeconds = 0.0;    // move the note
@@ -288,12 +290,12 @@ struct NoteEdit
     bool isCopy() const { return copyOf >= 0; }
     bool isIdentity() const
     {
-        return copyOf < 0 && !mute && semitones == 0.0f && pitchCurve.empty() && gainDb == 0.0f && formant == 0.0f && timeOffsetSeconds == 0.0 && stretch == 1.0f;
+        return copyOf < 0 && !mute && semitones == 0.0f && pitchCurve.empty() && gainDb == 0.0f && shape.isFlat() && formant == 0.0f && timeOffsetSeconds == 0.0 && stretch == 1.0f;
     }
     bool operator==(const NoteEdit& o) const
     {
         return semitones == o.semitones && pitchCurve == o.pitchCurve && gainDb == o.gainDb && mute == o.mute
-            && formant == o.formant && preserveFormants == o.preserveFormants && timeOffsetSeconds == o.timeOffsetSeconds
+            && shape == o.shape && formant == o.formant && preserveFormants == o.preserveFormants && timeOffsetSeconds == o.timeOffsetSeconds
             && stretch == o.stretch && takeBackground == o.takeBackground && copyOf == o.copyOf;
     }
     bool operator!=(const NoteEdit& o) const { return !(*this == o); }

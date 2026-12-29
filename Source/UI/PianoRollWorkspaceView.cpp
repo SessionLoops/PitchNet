@@ -6,6 +6,7 @@
 #include "Dialogs/QuantizePitchDialog.h"
 #include "Dialogs/QuantizeTimeDialog.h"
 #include "Dialogs/LevelingDialog.h"
+#include "Dialogs/NoteShapeDialog.h"
 #include "../Utils/CorrectionMacros.h"
 #include "../Utils/PitchCurveProcessor.h"
 #include "../Utils/ScaleUtils.h"
@@ -289,6 +290,7 @@ void PianoRollWorkspaceView::dismissPitchCenterPopup()
   QuantizePitchDialog::dismissPopup();
   QuantizeTimeDialog::dismissPopup();
   LevelingDialog::dismissPopup();
+  NoteShapeDialog::dismissPopup();
 }
 
 void PianoRollWorkspaceView::showPolyphonicPitchPopup()
@@ -316,6 +318,25 @@ void PianoRollWorkspaceView::showPolyphonicPitchPopup()
         safeThis->pianoRoll.repaint();
         safeThis->refreshOverview();
       }, {});
+}
+
+void PianoRollWorkspaceView::showNoteShapePopup()
+{
+  dismissPitchCenterPopup();
+  auto *project = pianoRoll.getProject();
+  if (project == nullptr || (project->isPolyphonic() && pianoRoll.getPolyphonicLayer().isAssignmentMode()))
+    return;
+  juce::Component::SafePointer<PianoRollWorkspaceView> safeThis(this);
+  const auto anchor = juce::Rectangle<int>(pianoCard.getRight(), pianoCard.getY(), 0, 0);
+  NoteShapeDialog::showPopup(this, anchor, pianoRoll.getSelectedShape(),
+      [safeThis](const NoteShape &shape) {
+        if (safeThis) safeThis->pianoRoll.previewShape(shape);
+      },
+      [safeThis](bool accepted, const NoteShape &shape) {
+        if (!safeThis) return;
+        safeThis->pianoRoll.finishShape(accepted, shape);
+        safeThis->refreshOverview();
+      });
 }
 
 void PianoRollWorkspaceView::showLevelingPopup()

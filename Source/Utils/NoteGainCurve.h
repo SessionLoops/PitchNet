@@ -1,12 +1,14 @@
 #pragma once
 
+#include "../Audio/Polyphonic/NoteShape.h"
+
 #include <algorithm>
 #include <cmath>
 #include <vector>
 
 namespace NoteGainCurve
 {
-struct Region { int start; int end; float db; };
+struct Region { int start; int end; float db; NoteShape shape {}; int sampleRate = 44100; };
 
 // Keep the -60 dB endpoint finite so gain edits remain reversible.
 inline float linearGain(float db) { return std::pow(10.0f, db / 20.0f); }
@@ -24,7 +26,10 @@ inline std::vector<float> build(const std::vector<Region>& regions,
     {
         const float gain = linearGain(region.db);
         for (int i = std::max(first, region.start); i < std::min(end, region.end); ++i)
-            raw[static_cast<size_t>(i - first)] *= gain;
+            raw[static_cast<size_t>(i - first)] *=
+                region.shape.isFlat() ? gain
+                                      : gain * std::max(0.001f, region.shape.gainAt((i - region.start) / static_cast<double>(region.sampleRate),
+                                                                                    (region.end - region.start) / static_cast<double>(region.sampleRate)));
     }
     const auto at = [&](int i) {
         return static_cast<double>(raw[static_cast<size_t>(std::clamp(i, first, end - 1) - first)]);

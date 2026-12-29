@@ -12,6 +12,26 @@
 
 namespace
 {
+// a note's fades and attack speed, written only where set
+void shapeToJson(const NoteShape& shape, juce::DynamicObject& to)
+{
+    if (shape.fadeIn > 0.0f) to.setProperty("fadeIn", shape.fadeIn);
+    if (shape.fadeOut > 0.0f) to.setProperty("fadeOut", shape.fadeOut);
+    if (shape.attack != 0.0f) to.setProperty("attack", shape.attack);
+}
+
+NoteShape shapeFromJson(const juce::var& from)
+{
+    const auto read = [&](const char* key, float least, float most) {
+        const auto v = static_cast<float>(static_cast<double>(from.getProperty(key, 0.0)));
+        return std::isfinite(v) ? juce::jlimit(least, most, v) : 0.0f;
+    };
+    return { read("fadeIn", 0.0f, 60.0f), read("fadeOut", 0.0f, 60.0f), read("attack", -1.0f, 1.0f) };
+}
+} // namespace
+
+namespace
+{
 constexpr std::uint32_t kProjectArchiveMagic = 0x504E4152u; // PNAR
 constexpr int kProjectArchiveVersion = 10;
 constexpr int kProjectArchiveHasOriginalWaveform = 1 << 0;
@@ -1051,6 +1071,7 @@ juce::var ProjectSerializer::noteToJson(const Note& note,
     obj->setProperty("originalMidiNote", note.getOriginalMidiNote());
     obj->setProperty("pitchOffset", note.getPitchOffset());
     obj->setProperty("volumeDb", note.getVolumeDb());
+    shapeToJson(note.getShape(), *obj);
     if (note.getSibilantBalance() != 0.0f)
         obj->setProperty("sibilantBalance", note.getSibilantBalance());
     obj->setProperty("sourceAmplitude", note.getSourceAmplitude());
@@ -1135,6 +1156,7 @@ bool ProjectSerializer::noteFromJson(Note& note, const juce::var& json,
     note.setSibilantBalance(
         static_cast<float>(json.getProperty("sibilantBalance", 0.0)));
     note.setSourceAmplitude(static_cast<float>(json.getProperty("sourceAmplitude", 0.0)));
+    note.setShape(shapeFromJson(json));
     note.setFormantShift(static_cast<float>(json.getProperty("formantShift", 0.0)));
     note.setRest(json.getProperty("rest", false));
 
@@ -1261,6 +1283,7 @@ juce::var ProjectSerializer::polyphonicToJson(const Project& project) {
         if (e.isCopy()) eo->setProperty("copyOf", e.copyOf); // a pasted note (its key is below zero)
         if (e.semitones != 0.0f) eo->setProperty("semitones", e.semitones);
         if (e.gainDb != 0.0f) eo->setProperty("gainDb", e.gainDb);
+        shapeToJson(e.shape, *eo);
         if (e.mute) eo->setProperty("mute", true);
         if (e.timeOffsetSeconds != 0.0) eo->setProperty("timeOffset", e.timeOffsetSeconds);
         if (e.stretch != 1.0f) eo->setProperty("stretch", e.stretch);
@@ -1368,6 +1391,7 @@ void ProjectSerializer::polyphonicFromJson(Project& project, const juce::var& js
             e.copyOf = polyphonic::isCopyKey(index) ? copyOf : -1;
             e.semitones = static_cast<float>(static_cast<double>(ev.getProperty("semitones", 0.0)));
             e.gainDb = static_cast<float>(static_cast<double>(ev.getProperty("gainDb", 0.0)));
+            e.shape = shapeFromJson(ev);
             e.mute = static_cast<bool>(ev.getProperty("mute", false));
             e.timeOffsetSeconds = static_cast<double>(ev.getProperty("timeOffset", 0.0));
             e.stretch = static_cast<float>(static_cast<double>(ev.getProperty("stretch", 1.0)));

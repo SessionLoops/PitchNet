@@ -407,7 +407,7 @@ std::vector<WholeSpan> wholeSpans(const Analysis& A, const std::vector<std::vect
         auto fits = [&](const Stroke& k) {
             auto same = [&](int i) {
                 const auto* e = plain(i);
-                return e != nullptr && e->semitones == like->semitones && e->gainDb == like->gainDb && e->formant == like->formant;
+                return e != nullptr && e->semitones == like->semitones && e->gainDb == like->gainDb && e->formant == like->formant && e->shape == like->shape;
             };
             return std::all_of(k.begins.begin(), k.begins.end(), same) && std::all_of(k.rings.begin(), k.rings.end(), same);
         };
@@ -422,7 +422,9 @@ std::vector<WholeSpan> wholeSpans(const Analysis& A, const std::vector<std::vect
         w.semitones = like->semitones;
         w.gainDb = like->gainDb;
         w.formant = like->formant;
-        for (; e < all.size() && fits(all[e]); ++e)
+        w.shape = like->shape;
+        const bool shaped = !like->shape.isFlat();                       // each stroke then has its own fades
+        for (; e < all.size() && fits(all[e]) && !(shaped && e > s); ++e)
         {
             most = std::max(most, all[e].begins.size() + all[e].rings.size());
             w.notes.insert(w.notes.end(), all[e].begins.begin(), all[e].begins.end());
@@ -437,6 +439,16 @@ std::vector<WholeSpan> wholeSpans(const Analysis& A, const std::vector<std::vect
                 // after the last note its room rings out; then back to the recording
                 w.to = std::min(numSamples, static_cast<int>(lastEnd * static_cast<double>(p.hop) + 2.0 * p.sampleRate));
                 w.fadeOut = static_cast<int>(p.sampleRate);
+            }
+            if (shaped)
+            {
+                int last = 0;
+                for (int i : all[s].begins)
+                    last = std::max(last, note(i).endFrame);
+                w.shapeEnd = std::min(w.to, last * p.hop);
+                // the recording is out before the attack: a soft start would let a sliver of it through
+                w.shapeFrom = w.from;
+                w.from = std::max(0, w.from - static_cast<int>(0.0015 * p.sampleRate));
             }
             if (w.to > w.from)
                 spans.push_back(std::move(w));

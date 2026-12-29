@@ -160,6 +160,10 @@ public:
   double getGridQuarterNotes() const;
   void previewTimeQuantize(float amount, double quarterNotes);
   void finishTimeQuantize(bool accepted, float amount, double quarterNotes);
+  /** Fades and attack speed of the selected notes (every note when none is). */
+  NoteShape getSelectedShape() const;
+  void previewShape(const NoteShape &shape);
+  void finishShape(bool accepted, const NoteShape &shape);
   /** The leveling macro, in the same two steps. */
   void previewLeveling(float quietUp, float loudDown);
   void finishLeveling(bool accepted, float quietUp, float loudDown);

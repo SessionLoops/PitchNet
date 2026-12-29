@@ -1529,6 +1529,78 @@ int main()
         std::printf("a line of 7 notes moved as one sound, 5 of them note by note\n");
     }
 
+    // ---- 21f. fades and attack speed: on one note of a chord, and on a strum moved as one sound ----
+    {
+        const int n = static_cast<int>(3.0 * kRate);
+        std::vector<float> x(static_cast<size_t>(n), 0.0f);
+        const int chord[] = { 48, 55, 64 };
+        polyphonic::NoteEvidence ev;
+        for (int m : chord)
+        {
+            for (int h = 1; h <= 10; ++h)
+                for (int i = static_cast<int>(0.5 * kRate); i < static_cast<int>(2.5 * kRate); ++i)
+                    x[static_cast<size_t>(i)] += static_cast<float>(0.1 / h * std::min({ 1.0, (i - 0.5 * kRate) / 100.0, (2.5 * kRate - i) / 800.0 })
+                                                                    * std::sin(2.0 * 3.14159265358979 * h * midiToHz(static_cast<float>(m)) * i / kRate));
+        }
+        const auto A = polyphonic::analyze(x.data(), n, params);
+        int high = -1;
+        for (int i = 0; i < static_cast<int>(A.notes.size()); ++i)
+            if (A.notes[static_cast<size_t>(i)].active && std::fabs(A.notes[static_cast<size_t>(i)].medianMidi() - 64.0f) < 0.5f)
+                high = i;
+        CHECK(high >= 0);
+        const std::vector<std::vector<float>> in{ x };
+        auto level = [&](const std::vector<float>& y, double hz, double from, double to) {
+            double re = 0.0, im = 0.0;
+            const int a = static_cast<int>(from * kRate), b = static_cast<int>(to * kRate);
+            for (int i = a; i < b; ++i)
+            {
+                const double p = 2.0 * 3.14159265358979 * hz * i / kRate, g = 0.5 - 0.5 * std::cos(2.0 * 3.14159265358979 * (i - a) / (b - a));
+                re += g * y[static_cast<size_t>(i)] * std::cos(p);
+                im += g * y[static_cast<size_t>(i)] * std::sin(p);
+            }
+            return 20.0 * std::log10(std::sqrt(re * re + im * im) / (b - a) + 1e-9);
+        };
+        std::map<int, polyphonic::NoteEdit> one;
+        one[high].shape.fadeOut = 1.0f;
+        CHECK(!one[high].isIdentity());
+        const auto faded = polyphonic::render(A, in, one);
+        const double e4 = midiToHz(64), c3 = midiToHz(48);
+        CHECK(std::fabs(level(faded[0], e4, 0.8, 1.2) - level(x, e4, 0.8, 1.2)) < 0.5);
+        CHECK(std::fabs(level(faded[0], e4, 1.85, 2.15) - level(x, e4, 1.85, 2.15) + 6.0) < 1.5);   // half way
+        CHECK(level(faded[0], e4, 2.3, 2.5) < level(x, e4, 2.3, 2.5) - 15.0);
+        for (const double at : { 0.8, 1.8, 2.2 })
+            CHECK(std::fabs(level(faded[0], c3, at, at + 0.3) - level(x, c3, at, at + 0.3)) < 0.5);
+        one[high].shape = { 0.0f, 0.0f, 1.0f };
+        const auto sharp = polyphonic::extractNotes(A, in, { high });
+        const auto louder = polyphonic::renderNotes(A, in, { high }, one);
+        double before = 0.0, now = 0.0;
+        for (int i = static_cast<int>(0.503 * kRate); i < static_cast<int>(0.509 * kRate); ++i)
+        {
+            before = std::max(before, static_cast<double>(std::fabs(sharp[0][static_cast<size_t>(i)])));
+            now = std::max(now, static_cast<double>(std::fabs(louder.channels[0][static_cast<size_t>(i - louder.start)])));
+        }
+        CHECK(now > 2.0 * before);
+        // all of it moved and faded in: one sound (every note alike), silent at its attack, whole after the fade
+        std::map<int, polyphonic::NoteEdit> all;
+        for (int i = 0; i < static_cast<int>(A.notes.size()); ++i)
+            if (A.notes[static_cast<size_t>(i)].active)
+            {
+                all[i].semitones = 2.0f;
+                all[i].shape.fadeIn = 0.5f;
+            }
+        const auto swell = polyphonic::render(A, in, all);
+        all.begin()->second.shape = {};
+        double start = 0.0, whole = 0.0;
+        for (int i = static_cast<int>(0.4 * kRate); i < static_cast<int>(0.53 * kRate); ++i)
+        {
+            start = std::max(start, static_cast<double>(std::fabs(swell[0][static_cast<size_t>(i)])));
+            whole = std::max(whole, static_cast<double>(std::fabs(x[static_cast<size_t>(i)])));
+        }
+        std::printf("fades: a chord swelling in starts at %.3f of its level\n", start / whole);
+        CHECK(start < 0.05 * whole);
+        CHECK(std::fabs(level(swell[0], midiToHz(66), 1.2, 1.8) - level(x, e4, 1.2, 1.8)) < 2.0);
+    }
+
     // ---- 21e. the body: a formant move changes the tone and not the pitch, note by note and as one sound alike; a held body
     //           keeps its peak where it is; the level stays; nothing else changes ----
     {

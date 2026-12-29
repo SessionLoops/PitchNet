@@ -213,10 +213,12 @@ struct WholeSpan
     int from = 0, to = 0;              // samples
     int fadeOut = 0;                   // samples before `to` over which it returns to the recording
     float semitones = 0.0f, gainDb = 0.0f, formant = 0.0f;
+    NoteShape shape;                   // of one stroke, over [shapeFrom, shapeEnd)
+    int shapeFrom = 0, shapeEnd = 0;
     std::vector<int> notes;            // the notes it plays (their own edits are then left out)
     bool operator==(const WholeSpan& o) const
     {
-        return from == o.from && to == o.to && fadeOut == o.fadeOut && semitones == o.semitones && gainDb == o.gainDb && formant == o.formant && notes == o.notes;
+        return from == o.from && to == o.to && fadeOut == o.fadeOut && semitones == o.semitones && gainDb == o.gainDb && formant == o.formant && shape == o.shape && shapeFrom == o.shapeFrom && shapeEnd == o.shapeEnd && notes == o.notes;
     }
 };
 std::vector<WholeSpan> wholeSpans(const Analysis& A, const std::vector<std::vector<float>>& channels, const std::map<int, NoteEdit>& edits);

@@ -237,6 +237,10 @@ public:
   bool commitTimeQuantize(float amount, const std::function<double(double)> &toGrid);
   void previewLeveling(float quietUp, float loudDown);
   bool commitLeveling(float quietUp, float loudDown);
+  /** Fades and attack speed of the selected notes (every note when none is). */
+  ::NoteShape getSelectionShape() const;
+  void previewShape(const ::NoteShape &shape);
+  bool commitShape(const ::NoteShape &shape);
 
   /** The edits being drawn: a running gesture's working copy, else the project's. */
   const Edits &currentEdits() const;
@@ -329,6 +333,7 @@ private:
   Edits pitchCorrected(const Edits &from, const CorrectionMacros::PitchCorrection &correction) const;
   Edits timeQuantized(const Edits &from, float amount, const std::function<double(double)> &toGrid) const;
   Edits leveled(const Edits &from, float quietUp, float loudDown) const;
+  Edits shapedBy(const Edits &from, const ::NoteShape &shape) const;
   bool beginPreview();
   void selectionChanged();
   /** The selected notes, by where they start playing. */

@@ -519,5 +519,9 @@
   "scale.tuning_meantone": "Meantone",
   "tooltip.leveling_macro": "Leveling Macro",
   "leveling.quiet": "Quiet Notes Louder",
-  "leveling.loud": "Loud Notes Quieter"
+  "leveling.loud": "Loud Notes Quieter",
+  "tooltip.note_shape": "Fades and Attack",
+  "shape.fade_in": "Fade In",
+  "shape.fade_out": "Fade Out",
+  "shape.attack": "Attack"
 }
