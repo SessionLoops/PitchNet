@@ -47,7 +47,9 @@ bool BasicPitchEvidence::load(const std::filesystem::path& modelPath)
         options.SetGraphOptimizationLevel(GraphOptimizationLevel::ORT_ENABLE_ALL);
         // Half the cores (at least two, at most eight): it runs alongside the
         // analysis, which takes the other half meanwhile.
-        OnnxThreading::configure(options, OnnxThreading::defaultIntraOpThreads());
+        // NoteNet is most of an analysis's wait: every fast core but one.
+        const bool large = std::filesystem::file_size(modelPath) > 1000000;
+        OnnxThreading::configure(options, large ? OnnxThreading::fastCores(OnnxThreading::defaultIntraOpThreads()) : OnnxThreading::defaultIntraOpThreads());
         impl->session = std::make_unique<Ort::Session>(*impl->env, modelPath.c_str(), options);
         Ort::AllocatorWithDefaultOptions allocator;
         impl->noteNet = std::string(impl->session->GetInputNameAllocated(0, allocator).get()) == "audio";
@@ -115,6 +117,28 @@ std::vector<float> BasicPitchEvidence::resample(const float* x, int numSamples, 
     };
     const int outLen = static_cast<int>(std::ceil(numSamples * ratio));
     std::vector<float> y(static_cast<size_t>(outLen));
+    if (const double every = fromRate / toRate; every == std::floor(every))
+    {
+        // a whole step (44.1 to 22.05 kHz): the same taps for every sample
+        const int step = static_cast<int>(every);
+        std::vector<float> h(static_cast<size_t>(2 * taps + 2));       // k = t - taps .. t + taps + 1
+        for (int i = 0; i < static_cast<int>(h.size()); ++i)
+            h[static_cast<size_t>(i)] = kernel(taps - i);
+        const int n = static_cast<int>(h.size());
+        for (int j = 0; j < outLen; ++j)
+        {
+            const int from = j * step - taps, lo = std::max(0, -from), hi = std::min(n, numSamples - from);
+            double sum[4] = {};
+            int i = lo;
+            for (; i + 4 <= hi; i += 4)
+                for (int v = 0; v < 4; ++v)
+                    sum[v] += static_cast<double>(x[from + i + v]) * h[static_cast<size_t>(i + v)];
+            for (; i < hi; ++i)
+                sum[0] += static_cast<double>(x[from + i]) * h[static_cast<size_t>(i)];
+            y[static_cast<size_t>(j)] = static_cast<float>(sum[0] + sum[1] + sum[2] + sum[3]);
+        }
+        return y;
+    }
     for (int j = 0; j < outLen; ++j)
     {
         const double t = j / ratio;

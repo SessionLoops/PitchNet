@@ -4,6 +4,9 @@
 #include <onnxruntime_cxx_api.h>
 
 #include <algorithm>
+#ifdef __APPLE__
+#include <sys/sysctl.h>
+#endif
 #include <thread>
 
 /**
@@ -27,6 +30,18 @@ inline int defaultIntraOpThreads()
 {
   const unsigned cores = std::max(1u, std::thread::hardware_concurrency());
   return static_cast<int>(std::clamp(cores / 2, 2u, 8u));
+}
+
+/** The fast cores but one where the system tells them apart (Apple), at least `otherwise`: for one long job while nothing else runs. */
+inline int fastCores(int otherwise)
+{
+#ifdef __APPLE__
+  int count = 0;
+  size_t size = sizeof(count);
+  if (sysctlbyname("hw.perflevel0.physicalcpu", &count, &size, nullptr, 0) == 0 && count > 1)
+    return std::max(otherwise, std::min(count - 1, 12));
+#endif
+  return otherwise;
 }
 
 /**
