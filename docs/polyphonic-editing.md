@@ -479,6 +479,10 @@ stay within 2 dB of the recording's (a trial with the top end equalised to the o
 **A lone note** that starts out of near silence, with nothing else sounding, is moved as one sound like a strum (`wholeRise`): one
 bass note taken down keeps its pick.
 
+**One note among unmoved ones** can't be moved as one sound. Where its attack is soft (a finger on a bass string, `softAttack`) its
+upper harmonics and noise, above 1.5 kHz, stay where they were for the 50 ms or so a frame lasts. On two real basses the
+steepest rise above 2 kHz went from 3.6 to 8.2 dB short to 2.7 to 3.7. Hard attacks are better as they were.
+
 **Fades and attack speed** (`NoteShape.h`): seconds in and out, and the attack from -1 (soft) to +1 (hard), per note, on single lines
 as on chords. The recording is not let through where a swell starts.
 
