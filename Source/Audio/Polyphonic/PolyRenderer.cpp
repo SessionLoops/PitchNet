@@ -162,6 +162,7 @@ Envelope noteEnvelope(const NoteMasks& nm, double sampleRate)
     return e;
 }
 
+constexpr double kSoftRise = 4.0;    // attackFrame's least: nothing rises
 constexpr double kHardRise = 10.0;   // 10 dB within 4 ms: an attack sharp enough for its smear to be heard
 
 /** The first sample of a note's attack where it is a hard one, else -1. */
@@ -170,6 +171,26 @@ std::ptrdiff_t hardAttack(const std::vector<std::vector<float>>& channels, const
     double rise = 0.0;
     const double at = attackFrame(channels, A.notes[static_cast<size_t>(note)].startFrame, A.params, &rise);
     return rise >= kHardRise ? static_cast<std::ptrdiff_t>(std::lround(at * A.params.hop)) : -1;
+}
+
+/**
+ * Whether a frame of a note reaches over a soft attack (a finger on a bass string): one that rises, but not enough to be found by
+ * hardAttack. There a moved note's upper harmonics and noise stay where they were recorded for the 50 ms or so the frame
+ * lasts. Moved in slices of whole bins they lose step with each other away from the frame's middle, and the attack came out up to
+ * 8 dB less steep above 2 kHz on real basses; at the old pitch that short nobody hears it. A hard attack keeps its shape as it is.
+ */
+struct SoftAttack
+{
+    int at = -1;                       // its sample; -1: none
+    bool reaches(int frame, int hop) const { return at >= 0 && frame * hop > at - 5 * hop && frame * hop < at + hop; }
+};
+constexpr float kStaysAboveHz = 1500.0f;
+
+SoftAttack softAttack(const std::vector<std::vector<float>>& channels, const Analysis& A, int note)
+{
+    double rise = 0.0;
+    const double at = attackFrame(channels, A.notes[static_cast<size_t>(note)].startFrame, A.params, &rise);
+    return { rise > kSoftRise && rise < kHardRise ? static_cast<int>(std::lround(at * A.params.hop)) : -1 };
 }
 
 /** Range of a note's partial masks at frame t. */
@@ -238,6 +259,7 @@ struct EditState
         return i < 0 ? turns[0] + i * (turns[1] - turns[0]) : turns[static_cast<size_t>(std::min(i, last))];
     }
     bool shifts = false;
+    SoftAttack soft;           // of a note that changes pitch
     bool tone = false;         // the body stays or moves (Params::bodyHold, NoteEdit::formant)
     float toneLevel = 1.0f;
     bool moves = false;
@@ -996,6 +1018,8 @@ std::vector<std::vector<float>> synthesize(const Analysis& A, const std::vector<
         s.tone = !A.body.empty() && !ed.preserveFormants && ((s.shifts && p.bodyHold > 0.0f) || ed.formant != 0.0f);
         if (s.tone)
             s.toneLevel = detail::bodyLevel(A.body, ed.semitones, p.bodyHold, ed.formant);
+        if (s.shifts)
+            s.soft = softAttack(channels, A, ni);
         const double offset = ed.timeOffsetSeconds * p.sampleRate;
         s.D = static_cast<int>(std::lround(offset / H));
         s.delta = offset - static_cast<double>(s.D) * H;
@@ -1473,7 +1497,12 @@ std::vector<std::vector<float>> synthesize(const Analysis& A, const std::vector<
                 }
                 if (st.tone)
                     g *= st.toneLevel * detail::bodyGain(A.body, pm.freqHz, semis, p.bodyHold, ed.formant);
-                const Complex rot = std::polar(1.0f, static_cast<float>(phase)) * binShiftSign(shift);
+                Complex rot = std::polar(1.0f, static_cast<float>(phase)) * binShiftSign(shift);
+                if (pm.freqHz > kStaysAboveHz && st.soft.reaches(s, H))
+                {
+                    shift = 0;
+                    rot = 1.0f;
+                }
                 for (int c = 0; c < numCh; ++c)
                 {
                     const Complex* x = source.get(c, s);
@@ -1507,6 +1536,8 @@ std::vector<std::vector<float>> synthesize(const Analysis& A, const std::vector<
                 for (size_t q = bq; (st.shifts || st.tone) && q < eq; ++q)
                 {
                     const auto& pm = nm.partials[q];
+                    if (pm.freqHz > kStaysAboveHz && st.soft.reaches(s, H))
+                        continue;
                     double semis = ed.semitones;
                     if (!ed.pitchCurve.empty())
                         semis += ed.pitchCurve[static_cast<size_t>(std::clamp(s - n.startFrame, 0, static_cast<int>(ed.pitchCurve.size()) - 1))];
