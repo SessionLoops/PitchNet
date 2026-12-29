@@ -406,24 +406,33 @@ kind, `research/evaluate_stacks.py` on a musician's own single-line tracks added
 
 | | Harmonic | Guided |
 |---|---|---|
-| Unheard instruments (3,614 notes): found | 0.750 | 0.926 |
-| right among those reported | 0.899 | 0.916 |
-| F1 | 0.818 | 0.921 |
-| F1 with the start within tolerance | 0.682 | 0.896 |
-| extended chords, F1 | 0.648 | 0.877 |
-| a band playing together, F1 | 0.707 | 0.850 |
-| 47 stacks of a musician's own tracks: right pitches | 0.802 | 0.899 |
-| extra notes per frame | 0.365 | 0.216 |
+| Unheard instruments (3,614 notes): found | 0.750 | 0.943 |
+| right among those reported | 0.899 | 0.934 |
+| F1 | 0.818 | 0.939 |
+| F1 with the start within tolerance | 0.682 | 0.907 |
+| extended chords, F1 | 0.648 | 0.914 |
+| a band playing together, F1 | 0.707 | 0.888 |
+| 47 stacks of a musician's own tracks: right pitches | 0.802 | 0.902 |
+| extra notes per frame | 0.365 | 0.187 |
 
-Weakest: the pipe organ, 0.53 of its notes found. Separation of the notes of `make_hard_corpus.py`'s chords (mean SDR): 7.9 dB
+Weakest: the pipe organ, F1 0.71 (its stops at the octave and the twelfth look like notes of their own); without it F1 is 0.97, a
+band 0.94. On 2026-12-29 the model was trained on for two hours with made-up organ registrations among its material
+(`pipes()` in `train_notenet.py`, `--init`): the organ 0.56 -> 0.71, the rest within 0.001, and on the musician's own
+tracks a third fewer notes in the wrong octave.
+
+Separation of the notes of `make_hard_corpus.py`'s chords (mean SDR): 7.9 dB
 with the sound model alone, 9.1 dB with ShareNet.
+One note of a chord moved 1 to 3 semitones comes to 19.7 dB of the same chord really played that way (6.3 dB if nothing is
+done). With perfect shares (`polyphonic_cli --dump-shares STEMS NOTES ideal`) it would be 21.4 dB: what is left is mostly
+not the network's, but the price of dividing a bin by magnitude.
 
 Training: `research/train_notenet.py`, `research/make_shares.py` + `research/train_sharenet.py` (an Apple M5: about three
 hours and one hour).
 
 **Chord names.** The chord track now recognises 9sus4, 11, 13, maj13, m11, m13, 7b9, 7#9, 7#11, 7b13, maj7#11, add11 and
-their like, each only where every tone it claims really sounds: 71 % of random extended chords are named exactly from
-their true notes, 6 % before; common chords and inversions are unchanged (`research/chord_names.cpp`).
+their like, each only where every tone it claims really sounds: 90 % of random extended chords are named exactly from
+their true notes (6 % before), common chords 99 %, inversions 83 % (`research/chord_names.cpp`). A tone that clearly sounds and that
+the name leaves out counts against it (`kUnnamed`).
 
 ## Chords moved whole: strums up and down, since 2026-12-28
 
@@ -451,6 +460,30 @@ the same strum played at the new pitch (+-2 and +-4 st, dB, lower is better; the
 |---|---|---|---|
 | attack | -5.4 to -6.3 | -6.1 to -6.7 | -6.5 to -7.2 |
 | tone balance | 1.9 to 2.3 | 0.5 to 0.6 | 0.3 to 0.4 |
+
+## The body, fades, drums and the macros, since 2026-12-29
+
+**The body stays.** A guitar's wood and a voice's throat do not move when the note does. `Params::bodyHold` (0.5) keeps half of
+the recording's own tone (a third of an octave smooth, read over the whole take: `Analysis::body`) in place while the notes
+move. Against the same instruments played at the new pitch that is nearer on 23 of 25 tried; a lowered electric guitar
+went from 1.8 to 1.0 dB off. All of it held is worse: strings do change with the fret. `NoteEdit::formant` moves the
+tone by itself.
+
+**A lone note** that starts out of near silence, with nothing else sounding, is moved as one sound like a strum (`wholeRise`): one
+bass note taken down keeps its pick.
+
+**Fades and attack speed** (`NoteShape.h`): seconds in and out, and the attack from -1 (soft) to +1 (hard), per note, on single lines
+as on chords. The recording is not let through where a swell starts.
+
+**Drums** (`DetectionMode::Percussive`). `PolyHits.cpp` finds the hits, to under a millisecond on average; `PolySlices.cpp` cuts the recording
+there and plays each piece whole: moved, leveled, faded, re-pitched, muted or pasted. Nothing is separated, so an
+unedited take is the recording bit for bit. A piece rings on over the gap a later hit leaves, and a hit takes the 5 ms before
+its attack with it (its soft start used to stay behind as a tick). `research/evaluate_hits.py` on grooves of recorded drums: F1 0.96. On a
+musician's own multitracks, kick and snare microphones mixed: 288 of 292 of their main hits found.
+
+**The macros.** Pitch, timing and leveling work on single lines and chords (`Utils/CorrectionMacros.h`), previewed while
+the slider moves and undone in one step. Timing takes the grid of the song, or the hits of another track that has
+PitchNet on it (`Utils/TimeGrid.h`); strums keep their spread.
 
 ## Known limitations
 

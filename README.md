@@ -25,7 +25,8 @@ The user manual is at **[sessionloops.github.io/PitchNet](https://sessionloops.g
 - Neural pitch detection (SwiftF0 default; FCPE and RMVPE also supported)
 - GAME-based note segmentation
 - Per-note handles: fine pitch, pitch drift, pitch modulation (vibrato), left/right slope, amplitude, formant shift and Sibilant Balance
-- Correct Pitch macro (pitch center and drift), scales, Fourier pitch filter, and per-note Restore Original
+- Fades and attack speed per note
+- Scales, Fourier pitch filter, and per-note Restore Original
 - Two render engines: AI Resynthesis (PC-NSF-HiFiGAN, incremental) and Classic (time-domain PSOLA, CPU-only)
 - Breath and sibilance detection: consonants join the note they lead into,
   breaths stay out of notes, breaths and sibilants keep the original
@@ -42,11 +43,15 @@ The user manual is at **[sessionloops.github.io/PitchNet](https://sessionloops.g
 
 - Multiple-F0 analysis with a learned note filter and a harmonic sound model, so single notes inside a mix can be re-pitched, re-timed, re-leveled or muted while unedited audio comes back untouched ([details](docs/polyphonic-editing.md))
 - Guided detector (a neural network that hears whole chords, trained on about 70 recorded instruments) and Harmonic detector, and Note Assignment Mode for adding missed notes from the candidates
+- The body tone of an instrument is held as its notes move; formant, fades and attack speed per note
+- Drums: hits found and moved, leveled, re-pitched, muted or pasted whole
 - Automatic tempo and downbeat detection; Cut, Copy and Paste of notes
-- Automatic input-type detection (voice or polyphonic), with a manual override
+- Automatic input-type detection (voice or polyphonic; drums are chosen by hand), with a manual override
 
 ### Everywhere
 
+- Correct Pitch, Quantize Time and Level Notes macros; timing can follow the hits of another track
+- Master tuning and scale tuning
 - Chord Track: detected chords above the notes; type a chord to re-voice them
 - MIDI: export, drag notes into a DAW, and a MIDI reference melody to tune against
 - High-quality, band-limited sample-rate conversion with
