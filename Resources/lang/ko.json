@@ -387,5 +387,8 @@
   "scale.tuning_equal": "평균율",
   "scale.tuning_just": "순정률",
   "scale.tuning_pythagorean": "피타고라스",
-  "scale.tuning_meantone": "중전음률"
+  "scale.tuning_meantone": "중전음률",
+  "tooltip.leveling_macro": "레벨링 매크로",
+  "leveling.quiet": "작은 노트를 크게",
+  "leveling.loud": "큰 노트를 작게"
 }

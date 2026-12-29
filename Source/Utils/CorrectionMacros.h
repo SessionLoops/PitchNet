@@ -96,6 +96,20 @@ inline std::vector<double> quantizeStarts(const std::vector<double>& starts, con
     return move;
 }
 
+/** Levels (dB) drawn to their average: what each changes by. Notes under it only come up (`quietUp` 0..1 of the way), notes over
+ *  it only come down (`loudDown`), as in Melodyne's leveling macro. */
+inline std::vector<float> levelChanges(const std::vector<float>& levels, float quietUp, float loudDown)
+{
+    double sum = 0.0;
+    for (float v : levels)
+        sum += v;
+    const float mean = levels.empty() ? 0.0f : static_cast<float>(sum / static_cast<double>(levels.size()));
+    std::vector<float> change;
+    for (float v : levels)
+        change.push_back((mean - v) * (v < mean ? quietUp : loudDown));
+    return change;
+}
+
 /** One vocal note's place, in frames, for quantizeSpans. */
 struct Span
 {

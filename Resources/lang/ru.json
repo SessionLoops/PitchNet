@@ -389,5 +389,8 @@
   "scale.tuning_equal": "Равномерный",
   "scale.tuning_just": "Чистый",
   "scale.tuning_pythagorean": "Пифагоров",
-  "scale.tuning_meantone": "Среднетоновый"
+  "scale.tuning_meantone": "Среднетоновый",
+  "tooltip.leveling_macro": "Макрос выравнивания громкости",
+  "leveling.quiet": "Тихие ноты громче",
+  "leveling.loud": "Громкие ноты тише"
 }

@@ -2191,6 +2191,77 @@ void PianoRollComponent::finishTimeQuantize(bool accepted, float amount, double 
   repaint();
 }
 
+std::vector<float> PianoRollComponent::leveledVolumes(float quietUp, float loudDown) const
+{
+  const auto &audio = project->getAudioData().originalWaveform;
+  std::vector<float> levels;
+  for (size_t i = 0; i < levelingNotes.size(); ++i)
+  {
+    const int from = juce::jlimit(0, audio.getNumSamples(), levelingNotes[i]->getSrcStartFrame() * HOP_SIZE);
+    const int to = juce::jlimit(from, audio.getNumSamples(), levelingNotes[i]->getSrcEndFrame() * HOP_SIZE);
+    const float rms = to > from && audio.getNumChannels() > 0 ? audio.getRMSLevel(0, from, to - from) : 0.0f;
+    levels.push_back(juce::Decibels::gainToDecibels(rms, -80.0f) + levelingVolumes[i]);
+  }
+  auto volumes = CorrectionMacros::levelChanges(levels, quietUp / 100.0f, loudDown / 100.0f);
+  for (size_t i = 0; i < volumes.size(); ++i)
+    volumes[i] = juce::jlimit(-24.0f, 12.0f, levelingVolumes[i] + volumes[i]);
+  return volumes;
+}
+
+void PianoRollComponent::previewLeveling(float quietUp, float loudDown)
+{
+  if (project == nullptr)
+    return;
+  if (isPolyphonicActive())
+  {
+    polyphonicLayer->previewLeveling(quietUp, loudDown);
+    repaint();
+    return;
+  }
+  if (levelingNotes.empty())
+  {
+    levelingNotes = collectPitchMacroNotes(*project, false, {});
+    levelingVolumes.clear();
+    for (const auto *note : levelingNotes)
+      levelingVolumes.push_back(note->getVolumeDb());
+  }
+  const auto volumes = leveledVolumes(quietUp, loudDown);
+  for (size_t i = 0; i < levelingNotes.size(); ++i)
+    levelingNotes[i]->setVolumeDb(volumes[i]);
+  repaint();
+}
+
+void PianoRollComponent::finishLeveling(bool accepted, float quietUp, float loudDown)
+{
+  if (project == nullptr)
+    return;
+  if (isPolyphonicActive())
+  {
+    polyphonicLayer->endPreview();
+    if (accepted && (quietUp > 0.0f || loudDown > 0.0f))
+      polyphonicLayer->commitLeveling(quietUp, loudDown);
+    repaint();
+    return;
+  }
+  if (!levelingNotes.empty())
+  {
+    const auto after = leveledVolumes(quietUp, loudDown);
+    for (size_t i = 0; i < levelingNotes.size(); ++i)
+      levelingNotes[i]->setVolumeDb(levelingVolumes[i]);
+    if (accepted && after != levelingVolumes)
+    {
+      std::vector<float> balances;
+      for (const auto *note : levelingNotes)
+        balances.push_back(note->getSibilantBalance());
+      applyRestoreAction(gainedit::noteGains(*project, levelingNotes, levelingVolumes, after, balances, balances,
+                                             pitchToolController->onAmplitudeEdited, "Level Notes"));
+    }
+  }
+  levelingNotes.clear();
+  levelingVolumes.clear();
+  repaint();
+}
+
 bool PianoRollComponent::canSnapTimeToTimelineGrid() const
 {
   // Time mode has no grid, so nothing snaps there (Alt included).

@@ -1535,6 +1535,60 @@ PolyphonicNoteLayer::Edits PolyphonicNoteLayer::timeQuantized(const Edits &from,
   return edits;
 }
 
+PolyphonicNoteLayer::Edits PolyphonicNoteLayer::leveled(const Edits &from, float quietUp, float loudDown) const
+{
+  Edits edits = from;
+  const auto take = project->getPolyphonicTake();
+  if (!take)
+    return edits;
+  const auto perFrame = noteLevels(*take);
+  std::vector<int> keys;
+  std::vector<float> levels;
+  for (int key : macroNotes())
+  {
+    // the note's level over its louder part, so a long decay does not make it a quiet note
+    const int source = sourceOf(key);
+    if (source < 0 || source >= static_cast<int>(perFrame.size()) || perFrame[static_cast<size_t>(source)].empty())
+      continue;
+    auto level = perFrame[static_cast<size_t>(source)];
+    std::sort(level.begin(), level.end(), std::greater<float>());
+    level.resize(std::max<size_t>(1, level.size() / 4));
+    double power = 0.0;
+    for (float v : level)
+      power += static_cast<double>(v) * v;
+    if (power <= 0.0)
+      continue;
+    const auto it = from.find(key);
+    keys.push_back(key);
+    levels.push_back(static_cast<float>(10.0 * std::log10(power / static_cast<double>(level.size()))) +
+                     (it != from.end() ? it->second.gainDb : 0.0f));
+  }
+  const auto change = CorrectionMacros::levelChanges(levels, quietUp / 100.0f, loudDown / 100.0f);
+  for (size_t i = 0; i < keys.size(); ++i)
+    if (std::abs(change[i]) > 0.005f)
+      edits[keys[i]].gainDb = juce::jlimit(-24.0f, 12.0f, edits[keys[i]].gainDb + change[i]);
+  return edits;
+}
+
+void PolyphonicNoteLayer::previewLeveling(float quietUp, float loudDown)
+{
+  if (!beginPreview())
+    return;
+  working = leveled(before, quietUp, loudDown);
+  drag = Drag::preview;
+}
+
+bool PolyphonicNoteLayer::commitLeveling(float quietUp, float loudDown)
+{
+  endPreview();
+  if (!beginPreview())
+    return false;
+  working = leveled(before, quietUp, loudDown);
+  commit("Level Notes");
+  working.clear();
+  return true;
+}
+
 bool PolyphonicNoteLayer::beginPreview()
 {
   rebuildIfNeeded();

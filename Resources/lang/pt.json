@@ -389,5 +389,8 @@
   "scale.tuning_equal": "Igual",
   "scale.tuning_just": "Justa",
   "scale.tuning_pythagorean": "Pitagórica",
-  "scale.tuning_meantone": "Mesotônica"
+  "scale.tuning_meantone": "Mesotônica",
+  "tooltip.leveling_macro": "Macro de nivelamento",
+  "leveling.quiet": "Aumentar notas suaves",
+  "leveling.loud": "Reduzir notas fortes"
 }

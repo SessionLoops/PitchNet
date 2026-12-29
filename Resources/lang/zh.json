@@ -392,5 +392,8 @@
   "scale.tuning_equal": "十二平均律",
   "scale.tuning_just": "纯律",
   "scale.tuning_pythagorean": "五度相生律",
-  "scale.tuning_meantone": "中全音律"
+  "scale.tuning_meantone": "中全音律",
+  "tooltip.leveling_macro": "电平均衡宏",
+  "leveling.quiet": "提高轻的音符",
+  "leveling.loud": "降低响的音符"
 }

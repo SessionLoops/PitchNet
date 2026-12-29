@@ -24,6 +24,7 @@ public:
   void dismissPitchCenterPopup();
   void showPitchCenterPopup(); // vocal notes and polyphonic takes
   void showTimeQuantizePopup();
+  void showLevelingPopup();
   std::function<std::vector<TrackPitchMacroTarget>()> getTrackPitchMacroTargets;
   void refreshOverview();
   void repaintOverviewViewport();

@@ -235,6 +235,8 @@ public:
   bool commitPitchCorrection(const CorrectionMacros::PitchCorrection &correction);
   void previewTimeQuantize(float amount, const std::function<double(double)> &toGrid);
   bool commitTimeQuantize(float amount, const std::function<double(double)> &toGrid);
+  void previewLeveling(float quietUp, float loudDown);
+  bool commitLeveling(float quietUp, float loudDown);
 
   /** The edits being drawn: a running gesture's working copy, else the project's. */
   const Edits &currentEdits() const;
@@ -326,6 +328,7 @@ private:
   std::vector<int> macroNotes() const;
   Edits pitchCorrected(const Edits &from, const CorrectionMacros::PitchCorrection &correction) const;
   Edits timeQuantized(const Edits &from, float amount, const std::function<double(double)> &toGrid) const;
+  Edits leveled(const Edits &from, float quietUp, float loudDown) const;
   bool beginPreview();
   void selectionChanged();
   /** The selected notes, by where they start playing. */

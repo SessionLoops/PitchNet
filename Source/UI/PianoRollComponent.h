@@ -160,6 +160,9 @@ public:
   double getGridQuarterNotes() const;
   void previewTimeQuantize(float amount, double quarterNotes);
   void finishTimeQuantize(bool accepted, float amount, double quarterNotes);
+  /** The leveling macro, in the same two steps. */
+  void previewLeveling(float quietUp, float loudDown);
+  void finishLeveling(bool accepted, float quietUp, float loudDown);
   void setTimelineDisplayMode(TimelineDisplayMode mode);
 
   // Where the drawn content currently sits on the host timeline. Display only:
@@ -420,6 +423,9 @@ private:
   double getTimelineBeatSeconds() const;
   double getTimelineBarSeconds() const;
   double getTimelineGridSeconds() const;
+  std::vector<Note *> levelingNotes;       // while its popup is open: the vocal notes and their volumes before
+  std::vector<float> levelingVolumes;
+  std::vector<float> leveledVolumes(float quietUp, float loudDown) const;
   std::vector<NoteTimingState> quantizedTiming(float amount, double quarterNotes) const;
   bool canSnapTimeToTimelineGrid() const;
   void refreshBeatGridOrigin();

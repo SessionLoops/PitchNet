@@ -516,5 +516,8 @@
   "scale.tuning_equal": "Equal",
   "scale.tuning_just": "Just",
   "scale.tuning_pythagorean": "Pythagorean",
-  "scale.tuning_meantone": "Meantone"
+  "scale.tuning_meantone": "Meantone",
+  "tooltip.leveling_macro": "Leveling Macro",
+  "leveling.quiet": "Quiet Notes Louder",
+  "leveling.loud": "Loud Notes Quieter"
 }

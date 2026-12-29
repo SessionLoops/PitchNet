@@ -1095,6 +1095,10 @@ MainComponent::MainComponent(bool enableAudioDevice)
   {
     pianoRollView.showTimeQuantizePopup();
   };
+  toolbar.onLevelNotes = [this]
+  {
+    pianoRollView.showLevelingPopup();
+  };
   toolbar.onTuningChanged = [this]
   {
     // the scale menu set the project's; the canvas, the panel and the readouts follow

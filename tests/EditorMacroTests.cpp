@@ -39,6 +39,9 @@ Type* findChild(juce::Component& parent)
 
 void arithmetic()
 {
+    // levels: to the average from each side
+    const auto even = levelChanges({-30.0f, -10.0f, -20.0f}, 1.0f, 0.5f);
+    CHECK(std::abs(even[0] - 10.0f) < 1e-4f && std::abs(even[1] + 5.0f) < 1e-4f && std::abs(even[2]) < 1e-4f);
     // the grid: a strum keeps its spread, half strength goes half way
     const auto beat = [](double t) { return std::round(t / 0.5) * 0.5; };
     const auto move = quantizeStarts({1.08, 0.52, 0.53, 0.55, 2.0}, beat, 1.0);
@@ -338,6 +341,25 @@ void polyphonicMacros()
     editor.command(CommandIDs::undo);
     CHECK(project.getPolyphonicEdits().empty());
 
+    // the leveling macro: one note made quiet comes back up to the rest, loud ones stay where they are
+    const auto quietNote = project.getPolyphonicTake()->analysis->notes[0].active ? 0 : 1;
+    layer.select(quietNote, false);
+    layer.setSelectionGainDb(-12.0f);
+    editor.command(CommandIDs::selectAll);
+    editor.view->showLevelingPopup();
+    sliders = editor.popupSliders();
+    CHECK(sliders.size() == 2);
+    sliders[0]->setValue(100.0, juce::sendNotificationSync);
+    editor.settle("8 leveling macro");
+    CHECK(project.getPolyphonicEdits().at(quietNote).gainDb == -12.0f);
+    editor.press("dialog.ok");
+    CHECK(project.getPolyphonicEdits().at(quietNote).gainDb > -6.0f && project.getPolyphonicEdits().at(quietNote).gainDb < 3.0f);
+    for (const auto& [key, edit] : project.getPolyphonicEdits())
+        CHECK(key == quietNote || edit.gainDb >= 0.0f);
+    editor.command(CommandIDs::undo);
+    editor.command(CommandIDs::undo);
+    CHECK(project.getPolyphonicEdits().empty());
+
     // the formant: set, read back, saved, restored on its own
     layer.setSelectionFormant(-3.0f);
     CHECK(layer.getSelectionFormant() == -3.0f);
@@ -388,6 +410,31 @@ void vocalTiming()
         CHECK(project.getNotes()[i].getStartFrame() == before[i].first && project.getNotes()[i].getEndFrame() == before[i].second);
 }
 
+void vocalLeveling()
+{
+    auto made = vocalProject();
+    auto& wave = made->getAudioData().originalWaveform;
+    wave.applyGain(110 * HOP_SIZE, 50 * HOP_SIZE, 0.25f); // the third note 12 dB down
+    made->getAudioData().waveform.makeCopyOf(wave);
+    Editor editor(std::move(made));
+    auto& project = *editor.main.getProject();
+    editor.view->showLevelingPopup();
+    auto sliders = editor.popupSliders();
+    sliders[0]->setValue(100.0, juce::sendNotificationSync);
+    sliders[1]->setValue(100.0, juce::sendNotificationSync);
+    editor.press("dialog.cancel");
+    for (const auto& note : project.getNotes())
+        CHECK(note.getVolumeDb() == 0.0f);
+    editor.view->showLevelingPopup();
+    sliders = editor.popupSliders();
+    sliders[0]->setValue(100.0, juce::sendNotificationSync);
+    editor.press("dialog.ok");
+    CHECK(std::abs(project.getNotes()[2].getVolumeDb() - 9.0f) < 0.6f);
+    CHECK(project.getNotes()[0].getVolumeDb() == 0.0f && project.getNotes()[3].getVolumeDb() == 0.0f);
+    editor.command(CommandIDs::undo);
+    CHECK(project.getNotes()[2].getVolumeDb() == 0.0f);
+}
+
 void narrowWindow()
 {
     // the narrowest window Recorder 8 gives it: nothing in the toolbar lies over anything else
@@ -419,6 +466,7 @@ int main()
     arithmetic();
     polyphonicMacros();
     vocalTiming();
+    vocalLeveling();
     narrowWindow();
     TimecodeFont::shutdown();
     AppFont::shutdown();

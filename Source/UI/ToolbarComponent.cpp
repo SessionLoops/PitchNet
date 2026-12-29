@@ -25,6 +25,7 @@ ToolbarComponent::ToolbarComponent()
     loopButton.setImage(loadImage(BinaryData::cycle_png, BinaryData::cycle_pngSize));
     quantizeButton.setImage(loadImage(BinaryData::quantize_png, BinaryData::quantize_pngSize));
     timeMacroButton.setImage(loadImage(BinaryData::quantizetime_png, BinaryData::quantizetime_pngSize));
+    levelMacroButton.setImage(loadImage(BinaryData::levelnotes_png, BinaryData::levelnotes_pngSize));
     noteAssignButton.setImage(loadImage(BinaryData::assign_png, BinaryData::assign_pngSize));
     auditionButton.setImage(loadImage(BinaryData::audition_png, BinaryData::audition_pngSize));
     undoButton.setImage(loadImage(BinaryData::undo_png, BinaryData::undo_pngSize));
@@ -56,6 +57,7 @@ ToolbarComponent::ToolbarComponent()
     addAndMakeVisible(scaleSelectionButton);
     addAndMakeVisible(quantizeButton);
     addAndMakeVisible(timeMacroButton);
+    addAndMakeVisible(levelMacroButton);
     addChildComponent(noteAssignButton); // polyphonic takes only
     addAndMakeVisible(auditionButton);
     addAndMakeVisible(undoButton);
@@ -76,6 +78,7 @@ ToolbarComponent::ToolbarComponent()
     followButton.addListener(this);
     quantizeButton.addListener(this);
     timeMacroButton.addListener(this);
+    levelMacroButton.addListener(this);
     noteAssignButton.addListener(this);
     auditionButton.addListener(this);
     undoButton.addListener(this);
@@ -309,7 +312,11 @@ void ToolbarComponent::resized()
                              capsuleY + (capsuleH - rightButtonSize) / 2,
                              rightButtonSize, rightButtonSize);
 
-    // the two macros side by side, as in Melodyne: pitch, then time
+    // the three macros side by side, as in Melodyne: pitch, time, level
+    auto levelMacroArea = rightSection.removeFromRight(rightButtonSize + 2);
+    levelMacroButton.setBounds(levelMacroArea.getRight() - rightButtonSize - 6,
+                               capsuleY + (capsuleH - rightButtonSize) / 2,
+                               rightButtonSize, rightButtonSize);
     auto timeMacroArea = rightSection.removeFromRight(rightButtonSize + 2);
     timeMacroButton.setBounds(timeMacroArea.getRight() - rightButtonSize - 8,
                               capsuleY + (capsuleH - rightButtonSize) / 2,
@@ -499,6 +506,8 @@ void ToolbarComponent::refreshLocalisedText()
     quantizeButton.setTitle(TR("tooltip.quantize_macro"));
     timeMacroButton.setTooltip(TR("tooltip.quantize_time_macro"));
     timeMacroButton.setTitle(TR("tooltip.quantize_time_macro"));
+    levelMacroButton.setTooltip(TR("tooltip.leveling_macro"));
+    levelMacroButton.setTitle(TR("tooltip.leveling_macro"));
     noteAssignButton.setTooltip(TR("tooltip.note_assignment"));
     noteAssignButton.setTitle(TR("tooltip.note_assignment"));
     candidateSlider.setTooltips(TR("tooltip.note_threshold"), TR("tooltip.candidate_threshold"));
@@ -608,6 +617,11 @@ void ToolbarComponent::buttonClicked(juce::Button *button)
     {
         if (onQuantizeTime)
             onQuantizeTime();
+    }
+    else if (button == &levelMacroButton)
+    {
+        if (onLevelNotes)
+            onLevelNotes();
     }
     else if (button == &noteAssignButton)
     {
