@@ -1679,6 +1679,23 @@ int main()
         CHECK(w[0] != x);
         for (int i = static_cast<int>(0.5 * kRate); i < n; ++i)
             CHECK(w[0][static_cast<size_t>(i)] == x[static_cast<size_t>(i)]);
+        // the soft start of a hit goes with it: nothing of it stays behind where it was, before the moved attack
+        {
+            std::vector<float> soft(static_cast<size_t>(n), 0.0f);
+            const int s0 = static_cast<int>(1.0 * kRate), pre = static_cast<int>(0.004 * kRate);
+            for (int i = s0 - pre; i < n; ++i)
+                soft[static_cast<size_t>(i)] = static_cast<float>((i < s0 ? 0.03 : 0.5 * std::exp(-(i - s0) / (0.03 * kRate))) * std::sin(2.0 * 3.14159265358979 * 700.0 * (i - s0) / kRate));
+            for (int i = static_cast<int>(0.4 * kRate); i < static_cast<int>(0.6 * kRate); ++i)
+                soft[static_cast<size_t>(i)] += static_cast<float>(0.4 * std::exp(-(i - 0.4 * kRate) / (0.01 * kRate)) * std::sin(0.13 * i));
+            const auto S = polyphonic::analyze(soft.data(), n, pm);
+            CHECK(S.notes.size() == 2);
+            std::map<int, polyphonic::NoteEdit> later;
+            later[1].timeOffsetSeconds = 0.015;
+            const auto v = polyphonic::render(S, { soft }, later);
+            const int to = static_cast<int>(S.notes[1].energy + 0.0095 * kRate);
+            for (int i = s0 - 2 * pre; i < to; ++i)
+                CHECK(std::fabs(v[0][static_cast<size_t>(i)]) < 0.003f);
+        }
         std::printf("percussive: 8 hits found, moved, turned down, deleted and pasted; nothing else touched\n");
     }
 

@@ -95,7 +95,9 @@ std::vector<Piece> plan(const Analysis& A, int numSamples, const std::map<int, N
     return main;
 }
 
-int joint(const Params& p) { return std::max(1, static_cast<int>(0.0015 * p.sampleRate)); }
+/** A hit begins to sound a little before its attack (a stick's breath, a soft beater, the room): that goes with it, faded in
+ *  over this long, and is left out of what rings on where it was. */
+int joint(const Params& p) { return std::max(1, static_cast<int>(0.005 * p.sampleRate)); }
 } // namespace
 
 Analysis findSlices(const float* mono, int numSamples, const Params& p, const std::atomic<bool>* cancel, std::vector<Note> notes)
@@ -197,8 +199,8 @@ std::vector<std::vector<float>> renderSlices(const Analysis& A, const std::vecto
                 return {};
         }
         const double gain = std::pow(10.0, e.gainDb / 20.0), length = (x.until - x.at) / rate;
-        // past its own end it rings on: its last 60 ms back and forth, dying away
-        const int body = x.to - x.from, loop = std::min(body, static_cast<int>(0.06 * rate));
+        // past its own end (before the next hit begins to sound) it rings on: its last 60 ms back and forth, dying away
+        const int whole = x.to - x.from, body = x.until > x.at + whole && x.to < numSamples && whole > 2 * fade ? whole - fade : whole, loop = std::min(body, static_cast<int>(0.06 * rate));
         for (size_t c = 0; c < channels.size(); ++c)
         {
             const float* s = pitched ? moved[c].data() + lead : channels[c].data() + x.from;
