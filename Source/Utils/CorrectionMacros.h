@@ -109,29 +109,31 @@ struct Span
 inline std::vector<Span> quantizeSpans(const std::vector<Span>& spans, const std::vector<double>& move, int numFrames, int least = 4)
 {
     auto out = spans;
-    for (size_t i = 0; i < out.size(); ++i)
+    const size_t n = spans.size();
+    if (n == 0)
+        return out;
+    // the least a note keeps, and what lies between it and the next (nothing when they are joined)
+    const auto shortest = [&](size_t i) { return std::max(1, std::min(least, spans[i].end - spans[i].start)); };
+    const auto joined = [&](size_t i) { return i + 1 < n && spans[i + 1].start <= spans[i].end; };
+    const auto gap = [&](size_t i) {
+        return joined(i) ? 0 : std::min(spans[i + 1].start - spans[i].end, spans[i].tail + spans[i + 1].lead + 1);
+    };
+    const int lastEnd = std::max(spans[n - 1].end, numFrames - spans[n - 1].tail);
+    std::vector<int> latest(n);                              // the latest start that leaves room for all that follow
+    latest[n - 1] = std::max(spans[n - 1].start, lastEnd - shortest(n - 1));
+    for (size_t i = n - 1; i-- > 0;)
+        latest[i] = std::max(spans[i].start, latest[i + 1] - gap(i) - shortest(i));
+    for (size_t i = 0; i < n; ++i)
     {
-        const bool joined = i > 0 && spans[i].start <= spans[i - 1].end;
-        int start = spans[i].start + (spans[i].moves ? static_cast<int>(std::lround(move[i])) : 0);
-        if (i == 0)
-            start = std::max(start, std::min(spans[0].start, spans[0].lead));
-        else if (joined)
-        {
-            start = std::max(start, out[i - 1].start + std::min(least, spans[i].start - spans[i - 1].start));
-            out[i - 1].end = start;
-        }
-        else
-        {
-            const int room = out[i - 1].tail + spans[i].lead + 1;
-            const int shortest = out[i - 1].start + std::min(least, spans[i - 1].end - spans[i - 1].start);
-            start = std::max(start, shortest + std::min(room, spans[i].start - spans[i - 1].end));
-            out[i - 1].end = std::clamp(out[i - 1].end, shortest, std::max(shortest, start - std::min(room, spans[i].start - spans[i - 1].end)));
-        }
-        const bool endJoins = i + 1 < spans.size() && spans[i + 1].start <= spans[i].end;
-        out[i].start = std::min(start, numFrames - spans[i].tail - least);
-        // a note that is joined to the next gets its end from it; the rest take theirs along
-        out[i].end = endJoins ? spans[i].end : out[i].start + std::max(least, spans[i].end - spans[i].start);
-        out[i].end = std::min(out[i].end, std::max(spans[i].end, numFrames - spans[i].tail));
+        const int earliest = i == 0 ? std::min(spans[0].start, spans[0].lead)
+                                    : out[i - 1].start + std::min(shortest(i - 1) + gap(i - 1), spans[i].start - spans[i - 1].start);
+        const int wanted = spans[i].start + (spans[i].moves ? static_cast<int>(std::lround(move[i])) : 0);
+        out[i].start = std::max(earliest, std::min(wanted, latest[i]));
+    }
+    for (size_t i = 0; i < n; ++i)
+    {
+        const int kept = out[i].start + spans[i].end - spans[i].start;
+        out[i].end = i + 1 == n ? std::min(kept, lastEnd) : joined(i) ? out[i + 1].start : std::min(kept, out[i + 1].start - gap(i));
     }
     return out;
 }
