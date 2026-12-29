@@ -41,7 +41,7 @@ public:
     amount.setTextBoxStyle(juce::Slider::TextBoxRight, true, 88, 22);
     amount.setColour(juce::Slider::textBoxBackgroundColourId, juce::Colours::transparentBlack);
     amount.setValue(0.0, juce::dontSendNotification);
-    amount.onValueChange = [this] { preview(); };
+    amount.onValueChange = [this] { this->preview(); };
     addAndMakeVisible(amount);
 
     gridButton.setButtonText(kGrids[grid].name);
