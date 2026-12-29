@@ -240,7 +240,7 @@ struct Editor
         std::vector<juce::Slider*> found;
         for (auto* child : view->getChildren())
             for (auto* inner : child->getChildren())
-                if (auto* slider = dynamic_cast<juce::Slider*>(inner); slider && slider->getMaximum() == 100.0 && slider->getTextValueSuffix() == " %")
+                if (auto* slider = dynamic_cast<juce::Slider*>(inner); slider && ((slider->getMaximum() == 100.0 && slider->getTextValueSuffix() == " %") || slider->getTextValueSuffix() == " ms"))
                     found.push_back(slider);
         return found;
     }
