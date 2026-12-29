@@ -115,6 +115,15 @@ enum class ScaleMode : int
     WholeTone
 };
 
+/** How the notes of the scale are tuned against one another (the pitch macros and snapping by double-click). */
+enum class ScaleTuning : int
+{
+    Equal = 0,
+    Just,
+    Pythagorean,
+    Meantone
+};
+
 enum class DragSnapMode : int
 {
     Chromatic = 0,
@@ -157,6 +166,7 @@ struct MacroParameters
     ScaleMode projectKeyMode = ScaleMode::Major;
     bool projectKeyInitialized = false;
     int pitchReferenceHz = 440;
+    ScaleTuning scaleTuning = ScaleTuning::Equal;
     bool snapToSemitones = false;
     // Drag snap for polyphonic takes, on by default (feature review #20): a
     // plugin instance shares these parameters across its projects and a track
@@ -389,6 +399,8 @@ public:
     void setProjectKey(int root, ScaleMode mode);
 
     int getPitchReferenceHz() const { return macroParameters->pitchReferenceHz; }
+    ScaleTuning getScaleTuning() const { return macroParameters->scaleTuning; }
+    void setScaleTuning(ScaleTuning tuning);
     void setPitchReferenceHz(int hz);
     // Drag snap for this project's kind of take (vocal or polyphonic).
     bool getSnapToSemitones() const { return getSnapToSemitonesFor(isPolyphonic()); }

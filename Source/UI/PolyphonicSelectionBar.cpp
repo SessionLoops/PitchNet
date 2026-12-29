@@ -10,7 +10,7 @@ namespace
 {
 constexpr int kPad = 12;          // inside the capsule, left and right
 constexpr int kGap = 12;          // between the boxes
-// One width for all three, set by the longest value ("-24.0 dB").
+// One width for all four, set by the longest value ("-24.0 dB").
 constexpr int kBoxWidth = 66;
 constexpr int kBoxHeight = 24;
 const juce::String kDiffer = juce::String::fromUTF8("\xe2\x80\x93"); // en dash
@@ -63,7 +63,7 @@ std::optional<int> parseRelative(const juce::String &text)
 
 PolyphonicSelectionBar::PolyphonicSelectionBar()
 {
-    for (auto *box : {&noteBox, &centBox, &levelBox})
+    for (auto *box : {&noteBox, &centBox, &levelBox, &formantBox})
         setupBox(*box);
 
     noteBox.setRange(0.0, 127.0, 1.0);
@@ -109,6 +109,31 @@ PolyphonicSelectionBar::PolyphonicSelectionBar()
         if (t.isEmpty() || !t.containsOnly("+-.0123456789"))
             return levelBox.getValue();
         return static_cast<double>(t.getFloatValue());
+    };
+
+    // the instrument's body (its tone), moved without the pitch
+    formantBox.setRange(-12.0, 12.0, 0.1);
+    formantBox.setDoubleClickReturnValue(true, 0.0);
+    formantBox.textFromValueFunction = [this](double value) {
+        if (!state.formant || (std::isnan(*state.formant) && !formantTouched))
+            return kDiffer;
+        const double rounded = std::round(value * 10.0) / 10.0;
+        return "F " + juce::String(rounded > 0.0 ? "+" : "") + juce::String(rounded, 1);
+    };
+    formantBox.valueFromTextFunction = [this](const juce::String &text) {
+        const auto t = text.trim().removeCharacters("Ffst ");
+        if (t.isEmpty() || !t.containsOnly("+-.0123456789"))
+            return formantBox.getValue();
+        return static_cast<double>(t.getFloatValue());
+    };
+    formantBox.onDragStart = [this] { formantTouched = true; };
+    formantBox.onDragEnd = [this] { commitFormant(); };
+    formantBox.onValueChange = [this] {
+        if (updating)
+            return;
+        formantTouched = true;
+        if (!formantBox.isMouseButtonDown(true))
+            commitFormant();
     };
 
     noteBox.onDragStart = [this] { noteTouched = true; };
@@ -180,6 +205,7 @@ void PolyphonicSelectionBar::refreshLocalisedText()
     noteBox.setTooltip(TR("tooltip.selection_note"));
     centBox.setTooltip(TR("tooltip.selection_cent"));
     levelBox.setTooltip(TR("tooltip.selection_level"));
+    formantBox.setTooltip(TR("tooltip.selection_formant"));
     resized();
 }
 
@@ -200,7 +226,7 @@ int PolyphonicSelectionBar::centsFromNearest() const
 void PolyphonicSelectionBar::setState(const State &next)
 {
     state = next;
-    noteTouched = centTouched = levelTouched = false;
+    noteTouched = centTouched = levelTouched = formantTouched = false;
     updating = true;
     for (auto *box : {&noteBox, &centBox})
         box->setEnabled(state.hasSelection);
@@ -209,8 +235,10 @@ void PolyphonicSelectionBar::setState(const State &next)
     centBox.setValue(state.hasSelection ? centsFromNearest() : 0, juce::dontSendNotification);
     const float level = state.levelDb && std::isfinite(*state.levelDb) ? *state.levelDb : 0.0f;
     levelBox.setValue(level, juce::dontSendNotification);
+    formantBox.setEnabled(state.formant.has_value());
+    formantBox.setValue(state.formant && std::isfinite(*state.formant) ? *state.formant : 0.0f, juce::dontSendNotification);
     // The text depends on the flags as well as the value.
-    for (auto *box : {&noteBox, &centBox, &levelBox})
+    for (auto *box : {&noteBox, &centBox, &levelBox, &formantBox})
         box->updateText();
     updating = false;
 }
@@ -255,16 +283,28 @@ void PolyphonicSelectionBar::commitLevel()
         setState(state);
 }
 
+void PolyphonicSelectionBar::commitFormant()
+{
+    if (updating || !state.formant.has_value())
+        return;
+    const float value = static_cast<float>(formantBox.getValue());
+    const bool same = std::isfinite(*state.formant) && std::abs(*state.formant - value) < 0.05f;
+    if (!same && onFormantChanged)
+        onFormantChanged(value);
+    else
+        setState(state);
+}
+
 int PolyphonicSelectionBar::getPreferredWidth() const
 {
-    return kPad * 2 + kGap * 2 + kBoxWidth * 3;
+    return kPad * 2 + kGap * 3 + kBoxWidth * 4;
 }
 
 void PolyphonicSelectionBar::resized()
 {
     auto area = getLocalBounds().reduced(kPad, 0);
     const int boxY = (getHeight() - kBoxHeight) / 2;
-    for (auto *box : {&noteBox, &centBox, &levelBox})
+    for (auto *box : {&noteBox, &centBox, &levelBox, &formantBox})
     {
         box->setBounds(area.removeFromLeft(kBoxWidth).withY(boxY).withHeight(kBoxHeight));
         area.removeFromLeft(kGap);

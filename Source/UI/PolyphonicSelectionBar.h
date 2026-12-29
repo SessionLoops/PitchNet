@@ -38,12 +38,14 @@ public:
         bool notesDiffer = false;
         bool centsDiffer = false;
         std::optional<float> levelDb; // nullopt: none; NaN: the notes differ
+        std::optional<float> formant; // semitones; the same
     };
     void setState(const State& state);
 
     /** Moves every selected note by this many semitones (cents / 100 for the Cent box). */
     std::function<void(float semitones, bool fromCents)> onShiftSemitones;
     std::function<void(float gainDb)> onLevelChanged;
+    std::function<void(float semitones)> onFormantChanged;
     // While a box is dragged: the change so far, to draw the notes live (no
     // render); onPreviewEnd when the drag ends, before any commit.
     std::function<void(float semitones)> onPreviewShift;
@@ -61,6 +63,7 @@ private:
     void commitNote();
     void commitCent();
     void commitLevel();
+    void commitFormant();
     int nearestNote() const;  // of state.midi, on the reference grid
     int centsFromNearest() const;
 
@@ -69,10 +72,12 @@ private:
     bool noteTouched = false;  // dragged or typed since the last setState: shows its value, not "-"
     bool centTouched = false;
     bool levelTouched = false;
+    bool formantTouched = false;
 
     SliderBox noteBox { "Note" };
     SliderBox centBox { "Cent" };
     SliderBox levelBox { "Level" };
+    SliderBox formantBox { "Formant" };
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(PolyphonicSelectionBar)
 };

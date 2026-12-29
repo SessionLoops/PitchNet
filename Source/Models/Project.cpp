@@ -371,6 +371,14 @@ void Project::setScaleRootNote(int noteInOctave)
     modified = true;
 }
 
+void Project::setScaleTuning(ScaleTuning tuning)
+{
+    if (macroParameters->scaleTuning == tuning)
+        return;
+    macroParameters->scaleTuning = tuning;
+    modified = true;
+}
+
 void Project::setPitchReferenceHz(int hz)
 {
     const int normalized = juce::jlimit(420, 450, hz);

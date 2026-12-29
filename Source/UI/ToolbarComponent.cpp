@@ -24,6 +24,7 @@ ToolbarComponent::ToolbarComponent()
     stopButton.setImage(loadImage(BinaryData::stop_png, BinaryData::stop_pngSize));
     loopButton.setImage(loadImage(BinaryData::cycle_png, BinaryData::cycle_pngSize));
     quantizeButton.setImage(loadImage(BinaryData::quantize_png, BinaryData::quantize_pngSize));
+    timeMacroButton.setImage(loadImage(BinaryData::quantizetime_png, BinaryData::quantizetime_pngSize));
     noteAssignButton.setImage(loadImage(BinaryData::assign_png, BinaryData::assign_pngSize));
     auditionButton.setImage(loadImage(BinaryData::audition_png, BinaryData::audition_pngSize));
     undoButton.setImage(loadImage(BinaryData::undo_png, BinaryData::undo_pngSize));
@@ -54,6 +55,7 @@ ToolbarComponent::ToolbarComponent()
     addAndMakeVisible(followButton);
     addAndMakeVisible(scaleSelectionButton);
     addAndMakeVisible(quantizeButton);
+    addAndMakeVisible(timeMacroButton);
     addChildComponent(noteAssignButton); // polyphonic takes only
     addAndMakeVisible(auditionButton);
     addAndMakeVisible(undoButton);
@@ -73,6 +75,7 @@ ToolbarComponent::ToolbarComponent()
     timingModeButton.addListener(this);
     followButton.addListener(this);
     quantizeButton.addListener(this);
+    timeMacroButton.addListener(this);
     noteAssignButton.addListener(this);
     auditionButton.addListener(this);
     undoButton.addListener(this);
@@ -91,6 +94,11 @@ ToolbarComponent::ToolbarComponent()
     {
         if (onScaleModeChanged)
             onScaleModeChanged(mode);
+    };
+    scaleSelectionButton.onTuningChanged = [this]
+    {
+        if (onTuningChanged)
+            onTuningChanged();
     };
     scaleSelectionButton.onScaleRootPreviewChanged =
         [this](std::optional<int> rootNote)
@@ -301,20 +309,20 @@ void ToolbarComponent::resized()
                              capsuleY + (capsuleH - rightButtonSize) / 2,
                              rightButtonSize, rightButtonSize);
 
+    // the two macros side by side, as in Melodyne: pitch, then time
+    auto timeMacroArea = rightSection.removeFromRight(rightButtonSize + 2);
+    timeMacroButton.setBounds(timeMacroArea.getRight() - rightButtonSize - 8,
+                              capsuleY + (capsuleH - rightButtonSize) / 2,
+                              rightButtonSize, rightButtonSize);
     auto quantizeBtnArea = rightSection.removeFromRight(rightButtonSize + 2);
-    quantizeButton.setBounds(quantizeBtnArea.getRight() - rightButtonSize - 8,
+    quantizeButton.setBounds(quantizeBtnArea.getRight() - rightButtonSize - 10,
                              capsuleY + (capsuleH - rightButtonSize) / 2,
                              rightButtonSize, rightButtonSize);
 
-    // The pitch macro corrects vocal notes' pitch curves: a polyphonic take
-    // has none, so it has no button (the key moves up to the next icon).
-    quantizeButton.setVisible(editToolsVisible);
     const int scaleButtonWidth = scaleSelectionButton.getPreferredWidth();
     constexpr int scaleQuantizeGap = 11;
     // The same gap to whichever icon is next to it.
-    const int scaleRight = (editToolsVisible ? quantizeButton.getX()
-                                             : auditionButton.getX()) -
-                           scaleQuantizeGap;
+    const int scaleRight = quantizeButton.getX() - scaleQuantizeGap;
     scaleSelectionButton.setBounds(
         scaleRight - scaleButtonWidth,
         capsuleY + (capsuleH - 26) / 2,
@@ -482,6 +490,8 @@ void ToolbarComponent::refreshLocalisedText()
     followButton.setTitle(TR("tooltip.auto_scroll"));
     quantizeButton.setTooltip(TR("tooltip.quantize_macro"));
     quantizeButton.setTitle(TR("tooltip.quantize_macro"));
+    timeMacroButton.setTooltip(TR("tooltip.quantize_time_macro"));
+    timeMacroButton.setTitle(TR("tooltip.quantize_time_macro"));
     noteAssignButton.setTooltip(TR("tooltip.note_assignment"));
     noteAssignButton.setTitle(TR("tooltip.note_assignment"));
     candidateSlider.setTooltips(TR("tooltip.note_threshold"), TR("tooltip.candidate_threshold"));
@@ -515,6 +525,7 @@ void ToolbarComponent::refreshLocalisedText()
 
     zoomLabel.setText(TR("toolbar.zoom"), juce::dontSendNotification);
     selectionBar.refreshLocalisedText();
+    scaleSelectionButton.refreshLocalisedText();
 }
 
 void ToolbarComponent::buttonClicked(juce::Button *button)
@@ -585,6 +596,11 @@ void ToolbarComponent::buttonClicked(juce::Button *button)
     {
         if (onCorrectPitchCenter)
             onCorrectPitchCenter();
+    }
+    else if (button == &timeMacroButton)
+    {
+        if (onQuantizeTime)
+            onQuantizeTime();
     }
     else if (button == &noteAssignButton)
     {

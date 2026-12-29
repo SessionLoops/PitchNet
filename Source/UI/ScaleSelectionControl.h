@@ -25,6 +25,7 @@ public:
     std::function<void(std::optional<int>)> onScaleRootPreviewChanged;
     std::function<void(std::optional<ScaleMode>)> onScaleModePreviewChanged;
     std::function<void()> onPreferredWidthChanged;
+    std::function<void()> onTuningChanged; // the project's master tuning or scale tuning
 
     void previewScaleRoot(std::optional<int> rootNote);
     void previewScaleMode(std::optional<ScaleMode> mode);
@@ -34,6 +35,8 @@ public:
 
 private:
     void refreshLabel();
+    void setMasterTuning(int hz);
+    void setScaleTuning(ScaleTuning tuning);
 
     Project* project = nullptr;
     bool projectKeyScope = false;

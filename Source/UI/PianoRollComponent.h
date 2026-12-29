@@ -154,6 +154,12 @@ public:
   void setSnapToSemitoneDrag(bool enabled);
   void setDragSnapMode(DragSnapMode mode);
   void setPitchReferenceHz(int hz);
+
+  /** The timing macro: selected notes (all of them when none is selected) drawn to a grid of `quarterNotes`, on the host's
+   *  tempo. A preview only draws; finish makes it one undo step, or puts everything back. */
+  double getGridQuarterNotes() const;
+  void previewTimeQuantize(float amount, double quarterNotes);
+  void finishTimeQuantize(bool accepted, float amount, double quarterNotes);
   void setTimelineDisplayMode(TimelineDisplayMode mode);
 
   // Where the drawn content currently sits on the host timeline. Display only:
@@ -414,6 +420,7 @@ private:
   double getTimelineBeatSeconds() const;
   double getTimelineBarSeconds() const;
   double getTimelineGridSeconds() const;
+  std::vector<NoteTimingState> quantizedTiming(float amount, double quarterNotes) const;
   bool canSnapTimeToTimelineGrid() const;
   void refreshBeatGridOrigin();
   /** Drag Snap for timing drags (cycle, vocal note boundaries, polyphonic

@@ -506,5 +506,15 @@
   "a11y.cmd.reset_all_edits": "Restore All Edits",
   "a11y.cmd.toggle_breath_mode": "Toggle Breath Note Navigation",
   "a11y.cmd.toggle_chord_mode": "Toggle Chord Track Navigation",
-  "a11y.cmd.select_property": "Select Property: {property}"
+  "a11y.cmd.select_property": "Select Property: {property}",
+  "tooltip.quantize_time_macro": "Quantize Time Macro",
+  "quantize.time_amount": "Intensity",
+  "tooltip.selection_formant": "Formant\nMoves the tone (the body) of the selected notes up or down, in semitones, without their pitch. Drag, or double-click for 0.",
+  "scale.master_tuning": "Master Tuning",
+  "scale.detect_tuning": "Detect from This Recording",
+  "scale.tuning": "Scale Tuning",
+  "scale.tuning_equal": "Equal",
+  "scale.tuning_just": "Just",
+  "scale.tuning_pythagorean": "Pythagorean",
+  "scale.tuning_meantone": "Meantone"
 }

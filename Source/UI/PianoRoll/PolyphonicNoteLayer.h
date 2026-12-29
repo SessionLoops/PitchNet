@@ -1,5 +1,6 @@
 #pragma once
 
+#include "../../Utils/CorrectionMacros.h"
 #include "../../JuceHeader.h"
 #include "../../Models/Project.h"
 #include "../../Models/PolyphonicAssignment.h"
@@ -171,6 +172,7 @@ public:
     pitch,
     amplitude,
     timing,
+    formant,
     all
   };
   /** True when some selected note has that kind of edit to restore. */
@@ -222,6 +224,17 @@ public:
   /** The selected unmuted notes' common gain in dB; nullopt when none is
    *  selected, NaN when they differ. */
   std::optional<float> getSelectionGainDb() const;
+  /** The same for their formant moves, in semitones. */
+  std::optional<float> getSelectionFormant() const;
+  void setSelectionFormant(float semitones);
+
+  /** The pitch and timing macros: they work on the selected notes, or on every note when none is selected (muted ones
+   *  excepted). A preview draws the result; commit... makes it one undo step. `toGrid`: where a start (seconds in the
+   *  take) belongs on the grid. */
+  void previewPitchCorrection(const CorrectionMacros::PitchCorrection &correction);
+  bool commitPitchCorrection(const CorrectionMacros::PitchCorrection &correction);
+  void previewTimeQuantize(float amount, const std::function<double(double)> &toGrid);
+  bool commitTimeQuantize(float amount, const std::function<double(double)> &toGrid);
 
   /** The edits being drawn: a running gesture's working copy, else the project's. */
   const Edits &currentEdits() const;
@@ -310,6 +323,10 @@ private:
   bool stretchNoteBy(int note, double dt);
   /** Hands `working` to the project and reports the change (if any) as one step. */
   void commit(const juce::String &name);
+  std::vector<int> macroNotes() const;
+  Edits pitchCorrected(const Edits &from, const CorrectionMacros::PitchCorrection &correction) const;
+  Edits timeQuantized(const Edits &from, float amount, const std::function<double(double)> &toGrid) const;
+  bool beginPreview();
   void selectionChanged();
   /** The selected notes, by where they start playing. */
   std::vector<int> selectionInTimeOrder() const;

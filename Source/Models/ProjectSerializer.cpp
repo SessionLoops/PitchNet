@@ -308,6 +308,7 @@ juce::var ProjectSerializer::toJson(const Project& project,
     obj->setProperty("projectKeyMode", static_cast<int>(project.getProjectKeyMode()));
     obj->setProperty("projectKeyInitialized", project.getMacroParameters()->projectKeyInitialized);
     obj->setProperty("pitchReferenceHz", project.getPitchReferenceHz());
+    obj->setProperty("scaleTuning", static_cast<int>(project.getScaleTuning()));
     obj->setProperty("snapToSemitones", project.getSnapToSemitonesFor(false));
     obj->setProperty("snapToSemitonesPolyphonic", project.getSnapToSemitonesFor(true));
     obj->setProperty("dragSnapMode",
@@ -486,6 +487,8 @@ bool ProjectSerializer::fromJson(Project& project, const juce::var& json) {
             ? static_cast<ScaleMode>(detectedMode) : ScaleMode::Major);
     project.setUseProjectKey(static_cast<bool>(json.getProperty("useProjectKey", true)));
     project.setPitchReferenceHz(static_cast<int>(json.getProperty("pitchReferenceHz", 440)));
+    project.setScaleTuning(static_cast<ScaleTuning>(juce::jlimit(0, static_cast<int>(ScaleTuning::Meantone),
+        static_cast<int>(json.getProperty("scaleTuning", 0)))));
     project.setSnapToSemitonesFor(false, static_cast<bool>(
         json.getProperty("snapToSemitones", false)));
     project.setSnapToSemitonesFor(true, static_cast<bool>(
@@ -1262,6 +1265,7 @@ juce::var ProjectSerializer::polyphonicToJson(const Project& project) {
         if (e.timeOffsetSeconds != 0.0) eo->setProperty("timeOffset", e.timeOffsetSeconds);
         if (e.stretch != 1.0f) eo->setProperty("stretch", e.stretch);
         if (!e.takeBackground) eo->setProperty("takeBackground", false);
+        if (e.formant != 0.0f) eo->setProperty("formant", e.formant);
         if (e.preserveFormants) eo->setProperty("preserveFormants", true);
         if (!e.pitchCurve.empty()) {
             juce::Array<juce::var> curve;
@@ -1368,6 +1372,7 @@ void ProjectSerializer::polyphonicFromJson(Project& project, const juce::var& js
             e.timeOffsetSeconds = static_cast<double>(ev.getProperty("timeOffset", 0.0));
             e.stretch = static_cast<float>(static_cast<double>(ev.getProperty("stretch", 1.0)));
             e.takeBackground = static_cast<bool>(ev.getProperty("takeBackground", true));
+            e.formant = static_cast<float>(static_cast<double>(ev.getProperty("formant", 0.0)));
             e.preserveFormants = static_cast<bool>(ev.getProperty("preserveFormants", false));
             if (const auto curve = ev.getProperty("pitchCurve", {}); curve.isArray())
                 for (const auto& v : *curve.getArray())

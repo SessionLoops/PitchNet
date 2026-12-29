@@ -1091,6 +1091,19 @@ MainComponent::MainComponent(bool enableAudioDevice)
   {
     pianoRollView.showPitchCenterPopup();
   };
+  toolbar.onQuantizeTime = [this]
+  {
+    pianoRollView.showTimeQuantizePopup();
+  };
+  toolbar.onTuningChanged = [this]
+  {
+    // the scale menu set the project's; the canvas, the panel and the readouts follow
+    if (auto *project = getProject())
+      pianoRoll.setPitchReferenceHz(project->getPitchReferenceHz());
+    parameterPanel.updateGlobalSliders();
+    refreshPolyphonicSelectionBar();
+    notifyProjectDataChanged();
+  };
   toolbar.onNoteAssignmentModeChanged = [this](bool enabled)
   {
     setPolyphonicAssignmentMode(enabled);
@@ -1249,6 +1262,14 @@ MainComponent::MainComponent(bool enableAudioDevice)
       pianoRoll.repaint();
       refreshPolyphonicSelectionBar(); // also when nothing changed
     };
+    bar.onFormantChanged = [this](float semitones)
+    {
+      if (!pianoRoll.isPolyphonicActive())
+        return;
+      pianoRoll.getPolyphonicLayer().setSelectionFormant(semitones);
+      pianoRoll.repaint();
+      refreshPolyphonicSelectionBar();
+    };
     bar.onPreviewShift = [this](float semitones)
     {
       if (!pianoRoll.isPolyphonicActive())
@@ -1345,6 +1366,7 @@ MainComponent::MainComponent(bool enableAudioDevice)
   parameterPanel.onPitchReferenceChanged = [this](int hz)
   {
     pianoRoll.setPitchReferenceHz(hz);
+    toolbar.refreshLocalisedText(); // the scale button shows it
     notifyProjectDataChanged();
   };
   parameterPanel.onTimelineDisplayModeChanged =
@@ -3754,6 +3776,7 @@ void MainComponent::refreshPolyphonicSelectionBar()
       state.centsDiffer = pitch->centsDiffer;
     }
     state.levelDb = layer.getSelectionGainDb();
+    state.formant = layer.getSelectionFormant();
   }
   toolbar.getPolyphonicSelectionBar().setState(state);
 }

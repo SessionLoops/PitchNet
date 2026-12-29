@@ -1,6 +1,7 @@
 #include "ScaleSelectionControl.h"
 #include "Components/PitchPopupMenu.h"
 #include "../Utils/Localization.h"
+#include "../Utils/CorrectionMacros.h"
 #include <array>
 
 namespace
@@ -30,6 +31,13 @@ constexpr std::array<ScaleModeOption, 14> kModeOptions {{
     { ScaleMode::Phrygian, "scale.phrygian" },
     { ScaleMode::PhrygianDominant, "scale.phrygian_dominant" },
     { ScaleMode::WholeTone, "scale.whole_tone" }
+}};
+
+constexpr int kDetectTuningId = 7300;
+constexpr int kScaleTuningBaseId = 7400;
+constexpr int kTuningBaseId = 8000; // plus the Hz
+constexpr std::array<const char*, 4> kTuningKeys {{ // in the order of ScaleTuning
+    "scale.tuning_equal", "scale.tuning_just", "scale.tuning_pythagorean", "scale.tuning_meantone"
 }};
 
 juce::String rootLabel(int root)
@@ -122,6 +130,26 @@ void ScaleSelectionControl::showPopup()
     }
     menu.addSubMenu(TR("scale.root"), rootMenu);
     menu.addSubMenu(TR("scale.mode"), modeMenu);
+
+    // Master tuning (A4) and how the scale's notes are tuned against one another.
+    juce::PopupMenu tuningMenu;
+    juce::PopupMenu scaleTuningMenu;
+    tuningMenu.setLookAndFeel(lookAndFeel);
+    scaleTuningMenu.setLookAndFeel(lookAndFeel);
+    const int referenceHz = project->getPitchReferenceHz();
+    tuningMenu.addItem(kDetectTuningId, TR("scale.detect_tuning"));
+    tuningMenu.addSeparator();
+    for (int hz = 430; hz <= 446; ++hz)
+        if (hz == 432 || hz >= 436 || hz == referenceHz)
+            tuningMenu.addItem(kTuningBaseId + hz, "A4 = " + juce::String(hz) + " Hz", true, hz == referenceHz);
+    if (referenceHz < 430 || referenceHz > 446)
+        tuningMenu.addItem(kTuningBaseId + referenceHz, "A4 = " + juce::String(referenceHz) + " Hz", true, true);
+    for (size_t i = 0; i < kTuningKeys.size(); ++i)
+        scaleTuningMenu.addItem(kScaleTuningBaseId + static_cast<int>(i), TR(kTuningKeys[i]), true,
+                                static_cast<int>(project->getScaleTuning()) == static_cast<int>(i));
+    menu.addSeparator();
+    menu.addSubMenu(TR("scale.master_tuning") + " (" + juce::String(referenceHz) + " Hz)", tuningMenu);
+    menu.addSubMenu(TR("scale.tuning"), scaleTuningMenu);
     menu.showMenuAsync(
         juce::PopupMenu::Options()
             .withTargetComponent(this)
@@ -145,6 +173,22 @@ void ScaleSelectionControl::showPopup()
                     safeThis->onScaleModeChanged(safeThis->project->getPreferredScaleMode());
                 return;
             }
+            if (result == kDetectTuningId)
+            {
+                if (safeThis->project != nullptr)
+                    safeThis->setMasterTuning(CorrectionMacros::detectReferenceHz(*safeThis->project));
+                return;
+            }
+            if (result >= kScaleTuningBaseId && result < kScaleTuningBaseId + static_cast<int>(kTuningKeys.size()))
+            {
+                safeThis->setScaleTuning(static_cast<ScaleTuning>(result - kScaleTuningBaseId));
+                return;
+            }
+            if (result > kTuningBaseId && result < kTuningBaseId + 1000)
+            {
+                safeThis->setMasterTuning(result - kTuningBaseId);
+                return;
+            }
             const int rootIndex = result - rootMenuBaseId;
             if (rootIndex >= 1 &&
                 rootIndex <= static_cast<int>(kRootLabels.size()))
@@ -161,6 +205,25 @@ void ScaleSelectionControl::showPopup()
         });
 }
 
+void ScaleSelectionControl::setMasterTuning(int hz)
+{
+    if (project == nullptr)
+        return;
+    project->setPitchReferenceHz(hz);
+    refreshLabel();
+    if (onTuningChanged)
+        onTuningChanged();
+}
+
+void ScaleSelectionControl::setScaleTuning(ScaleTuning tuning)
+{
+    if (project == nullptr)
+        return;
+    project->setScaleTuning(tuning);
+    if (onTuningChanged)
+        onTuningChanged();
+}
+
 void ScaleSelectionControl::refreshLocalisedText()
 {
     refreshLabel();
@@ -173,7 +236,9 @@ void ScaleSelectionControl::refreshLabel()
         project != nullptr ? (projectKeyScope ? project->getProjectKeyMode() : project->getPreferredScaleMode()) : ScaleMode::Major;
     if (mode == ScaleMode::None || mode == ScaleMode::Chromatic)
         mode = ScaleMode::Major;
-    const auto text = rootLabel(root) + " " + modeLabel(mode);
+    auto text = rootLabel(root) + " " + modeLabel(mode);
+    if (project != nullptr && project->getPitchReferenceHz() != 440) // a master tuning of its own is worth seeing
+        text += "  " + juce::String(project->getPitchReferenceHz());
     if (getButtonText() == text)
         return;
 

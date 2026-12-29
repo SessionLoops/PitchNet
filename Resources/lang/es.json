@@ -499,5 +499,15 @@
   "a11y.cmd.reset_all_edits": "Restaurar todas las ediciones",
   "a11y.cmd.toggle_breath_mode": "Alternar navegación de respiraciones",
   "a11y.cmd.toggle_chord_mode": "Alternar navegación de pista de acordes",
-  "a11y.cmd.select_property": "Seleccionar propiedad: {property}"
+  "a11y.cmd.select_property": "Seleccionar propiedad: {property}",
+  "tooltip.quantize_time_macro": "Macro de cuantización de tiempo",
+  "quantize.time_amount": "Intensidad",
+  "tooltip.selection_formant": "Formante\nSube o baja el timbre (el cuerpo) de las notas seleccionadas, en semitonos, sin cambiar su tono. Arrastra, o doble clic para 0.",
+  "scale.master_tuning": "Afinación maestra",
+  "scale.detect_tuning": "Detectar en esta grabación",
+  "scale.tuning": "Afinación de la escala",
+  "scale.tuning_equal": "Igual",
+  "scale.tuning_just": "Justa",
+  "scale.tuning_pythagorean": "Pitagórica",
+  "scale.tuning_meantone": "Mesotónica"
 }

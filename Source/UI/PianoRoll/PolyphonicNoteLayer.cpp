@@ -655,6 +655,7 @@ void PolyphonicNoteLayer::mouseDown(float worldX, float worldY,
   rebuildIfNeeded();
   if (!builtFor || coordMapper == nullptr || project == nullptr)
     return;
+  endPreview(); // a macro's popup may be open
   if (assignmentMode)
   {
     assignmentMouseDown(worldX, worldY, mods);
@@ -1251,6 +1252,7 @@ bool hasAspect(int key, const polyphonic::NoteEdit &edit,
   {
     case Aspect::pitch: return edit.semitones != 0.0f || !edit.pitchCurve.empty();
     case Aspect::amplitude: return edit.gainDb != 0.0f;
+    case Aspect::formant: return edit.formant != 0.0f;
     case Aspect::timing:
       return !polyphonic::isCopyKey(key) &&
              (edit.timeOffsetSeconds != 0.0 || edit.stretch != 1.0f);
@@ -1297,6 +1299,10 @@ void PolyphonicNoteLayer::restoreSelection(RestoreAspect aspect)
     {
       edit.gainDb = 0.0f;
     }
+    else if (aspect == RestoreAspect::formant)
+    {
+      edit.formant = 0.0f;
+    }
     else
     {
       edit.timeOffsetSeconds = 0.0;
@@ -1306,6 +1312,7 @@ void PolyphonicNoteLayer::restoreSelection(RestoreAspect aspect)
   // An edit left with nothing goes (setPolyphonicEdits drops identity edits).
   commit(aspect == RestoreAspect::pitch       ? "Restore Pitch"
          : aspect == RestoreAspect::amplitude ? "Restore Amplitude"
+         : aspect == RestoreAspect::formant   ? "Restore Formant"
                                               : "Restore Timing");
   working.clear();
 }
@@ -1423,6 +1430,157 @@ std::optional<float> PolyphonicNoteLayer::getSelectionGainDb() const
       return std::numeric_limits<float>::quiet_NaN();
   }
   return common;
+}
+
+std::optional<float> PolyphonicNoteLayer::getSelectionFormant() const
+{
+  std::optional<float> common;
+  for (int note : selection)
+  {
+    const auto edit = editOf(note);
+    if (edit.mute)
+      continue;
+    if (!common)
+      common = edit.formant;
+    else if (*common != edit.formant)
+      return std::numeric_limits<float>::quiet_NaN();
+  }
+  return common;
+}
+
+void PolyphonicNoteLayer::setSelectionFormant(float semitones)
+{
+  if (assignmentMode || project == nullptr || selection.empty() || drag != Drag::none)
+    return;
+  before = project->getPolyphonicEdits();
+  working = before;
+  for (int note : selection)
+    if (!working[note].mute)
+      working[note].formant = juce::jlimit(-12.0f, 12.0f, semitones);
+  commit("Note Formant");
+  working.clear();
+}
+
+// ---- the pitch and timing macros
+
+std::vector<int> PolyphonicNoteLayer::macroNotes() const
+{
+  std::vector<int> keys;
+  for (const auto &[key, shape] : drawnNotes())
+  {
+    juce::ignoreUnused(shape);
+    if ((selection.empty() || selection.count(key) > 0) && !editOf(key).mute)
+      keys.push_back(key);
+  }
+  return keys;
+}
+
+PolyphonicNoteLayer::Edits PolyphonicNoteLayer::pitchCorrected(const Edits &from,
+                                                               const CorrectionMacros::PitchCorrection &c) const
+{
+  Edits edits = from;
+  for (int key : macroNotes())
+  {
+    const auto *shape = shapeFor(key);
+    const int source = sourceOf(key);
+    if (shape == nullptr || source < 0 || source >= static_cast<int>(builtFor->notes.size()))
+      continue;
+    const auto it = from.find(key);
+    polyphonic::NoteEdit edit = it != from.end() ? it->second : polyphonic::NoteEdit{};
+    if (c.centreEdited)
+    {
+      const float midi = shape->medianMidi + edit.semitones;
+      const float target = CorrectionMacros::pitchTarget(midi, c.snapToScale, *project);
+      edit.semitones = juce::jlimit(-kMaxSemitones, kMaxSemitones, edit.semitones + (target - midi) * c.centre / 100.0f);
+    }
+    if (c.driftEdited)
+    {
+      // what the pitch wanders from the note's centre, taken away in that share
+      const auto &f0 = builtFor->notes[static_cast<size_t>(source)].f0;
+      edit.pitchCurve.clear();
+      if (c.drift > 0.0f && !f0.empty())
+      {
+        edit.pitchCurve.resize(f0.size(), 0.0f);
+        for (size_t i = 0; i < f0.size(); ++i)
+          if (f0[i] > 0.0f)
+            edit.pitchCurve[i] = -c.drift / 100.0f *
+                juce::jlimit(-2.0f, 2.0f, 69.0f + 12.0f * std::log2(f0[i] / 440.0f) - shape->medianMidi);
+      }
+    }
+    edits[key] = edit;
+  }
+  return edits;
+}
+
+PolyphonicNoteLayer::Edits PolyphonicNoteLayer::timeQuantized(const Edits &from, float amount,
+                                                              const std::function<double(double)> &toGrid) const
+{
+  Edits edits = from;
+  const auto keys = macroNotes();
+  std::vector<double> starts;
+  for (int key : keys)
+  {
+    const auto it = from.find(key);
+    const int source = sourceOf(key);
+    starts.push_back(playedAt(key, it != from.end() ? it->second : polyphonic::NoteEdit{},
+                              builtFor->notes[static_cast<size_t>(source)].startFrame));
+  }
+  const auto move = CorrectionMacros::quantizeStarts(starts, toGrid, amount / 100.0);
+  for (size_t i = 0; i < keys.size(); ++i)
+    if (std::abs(move[i]) > 1.0e-6)
+    {
+      auto &edit = edits[keys[i]];
+      edit.timeOffsetSeconds = clampOffset(keys[i], edit.timeOffsetSeconds + move[i]);
+    }
+  return edits;
+}
+
+bool PolyphonicNoteLayer::beginPreview()
+{
+  rebuildIfNeeded();
+  if (assignmentMode || project == nullptr || builtFor == nullptr || (drag != Drag::none && drag != Drag::preview))
+    return false;
+  if (drag == Drag::none)
+    before = project->getPolyphonicEdits();
+  return true;
+}
+
+void PolyphonicNoteLayer::previewPitchCorrection(const CorrectionMacros::PitchCorrection &correction)
+{
+  if (!beginPreview())
+    return;
+  working = pitchCorrected(before, correction);
+  drag = Drag::preview;
+}
+
+bool PolyphonicNoteLayer::commitPitchCorrection(const CorrectionMacros::PitchCorrection &correction)
+{
+  endPreview();
+  if (!beginPreview())
+    return false;
+  working = pitchCorrected(before, correction);
+  commit("Correct Pitch");
+  working.clear();
+  return true;
+}
+
+void PolyphonicNoteLayer::previewTimeQuantize(float amount, const std::function<double(double)> &toGrid)
+{
+  if (!beginPreview())
+    return;
+  working = timeQuantized(before, amount, toGrid);
+  drag = Drag::preview;
+}
+
+bool PolyphonicNoteLayer::commitTimeQuantize(float amount, const std::function<double(double)> &toGrid)
+{
+  endPreview();
+  if (!beginPreview())
+    return false;
+  working = timeQuantized(before, amount, toGrid);
+  commit("Quantize Time");
+  working.clear();
+  return true;
 }
 
 void PolyphonicNoteLayer::commit(const juce::String &name)

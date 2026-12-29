@@ -4,6 +4,8 @@
 #include "../Utils/Localization.h"
 #include "BinaryData.h"
 #include "Dialogs/QuantizePitchDialog.h"
+#include "Dialogs/QuantizeTimeDialog.h"
+#include "../Utils/CorrectionMacros.h"
 #include "../Utils/PitchCurveProcessor.h"
 #include "../Utils/ScaleUtils.h"
 #include "../Utils/PitchMacroScope.h"
@@ -284,13 +286,65 @@ void PianoRollWorkspaceView::setProject(Project *project)
 void PianoRollWorkspaceView::dismissPitchCenterPopup()
 {
   QuantizePitchDialog::dismissPopup();
+  QuantizeTimeDialog::dismissPopup();
+}
+
+void PianoRollWorkspaceView::showPolyphonicPitchPopup()
+{
+  if (pianoRoll.getPolyphonicLayer().isAssignmentMode())
+    return; // it shows the take without its edits
+  auto correction = std::make_shared<CorrectionMacros::PitchCorrection>();
+  juce::Component::SafePointer<PianoRollWorkspaceView> safeThis(this);
+  const auto anchor = juce::Rectangle<int>(pianoCard.getRight(), pianoCard.getY(), 0, 0);
+  QuantizePitchDialog::showPopup(this, anchor, {0.0f, 0.0f}, 0.0f, {0.0f, 0.0f}, 0.0f, pitchCenterSnapToScale,
+      [safeThis, correction](float centre, bool centreEdited, bool snapToScale, float drift, bool driftEdited) {
+        if (!safeThis) return;
+        safeThis->pitchCenterSnapToScale = snapToScale;
+        *correction = {centre, centreEdited, snapToScale, drift, driftEdited};
+        safeThis->pianoRoll.getPolyphonicLayer().previewPitchCorrection(*correction);
+        safeThis->pianoRoll.repaint();
+      },
+      [safeThis, correction](bool accepted) {
+        if (!safeThis) return;
+        auto &layer = safeThis->pianoRoll.getPolyphonicLayer();
+        layer.endPreview();
+        // one undo step; the edit callback renders it
+        if (accepted && (correction->centreEdited || correction->driftEdited))
+          layer.commitPitchCorrection(*correction);
+        safeThis->pianoRoll.repaint();
+        safeThis->refreshOverview();
+      }, {});
+}
+
+void PianoRollWorkspaceView::showTimeQuantizePopup()
+{
+  dismissPitchCenterPopup();
+  auto *project = pianoRoll.getProject();
+  if (project == nullptr || (project->isPolyphonic() && pianoRoll.getPolyphonicLayer().isAssignmentMode()))
+    return;
+  juce::Component::SafePointer<PianoRollWorkspaceView> safeThis(this);
+  const auto anchor = juce::Rectangle<int>(pianoCard.getRight(), pianoCard.getY(), 0, 0);
+  QuantizeTimeDialog::showPopup(this, anchor, pianoRoll.getGridQuarterNotes(),
+      [safeThis](float amount, double quarterNotes) {
+        if (safeThis) safeThis->pianoRoll.previewTimeQuantize(amount, quarterNotes);
+      },
+      [safeThis](bool accepted, float amount, double quarterNotes) {
+        if (!safeThis) return;
+        safeThis->pianoRoll.finishTimeQuantize(accepted, amount, quarterNotes);
+        safeThis->refreshOverview();
+      });
 }
 
 void PianoRollWorkspaceView::showPitchCenterPopup()
 {
   dismissPitchCenterPopup();
   auto* activeProject = pianoRoll.getProject();
-  if (!activeProject || activeProject->isPolyphonic()) return; // no pitch curves
+  if (!activeProject) return;
+  if (activeProject->isPolyphonic())
+  {
+    showPolyphonicPitchPopup();
+    return;
+  }
 
   const bool track = pianoRoll.isTrackViewMode() && bool(getTrackPitchMacroTargets);
   auto targets = track ? getTrackPitchMacroTargets()
@@ -459,11 +513,6 @@ void PianoRollWorkspaceView::showPitchCenterPopup()
         for (auto& state : *states) {
           if (state.target.isValid && !state.target.isValid()) continue;
           const auto selectedScaleMode = state.target.project->getScaleMode();
-          const auto correctionScaleMode =
-              (selectedScaleMode == ScaleMode::None ||
-               selectedScaleMode == ScaleMode::Chromatic)
-                  ? state.target.project->getPreferredScaleMode()
-                  : selectedScaleMode;
           // Pitch Center is a correction strength: 0% allows the maximum
           // possible deviation (0.5 semitones), while 100% allows none. Notes
           // already inside the remaining allowance are untouched; larger ones
@@ -486,11 +535,7 @@ void PianoRollWorkspaceView::showPitchCenterPopup()
             // macro result. This lets a lower amount restore that edit without
             // compounding correction or discarding edits made between passes.
             const float sourceMidi = center.sourceMidiNote;
-            const float corrected = snapToScale
-                ? ScaleUtils::snapMidiToScale(sourceMidi, correctionScaleMode,
-                                               state.target.project->getScaleRootNote(),
-                                               state.target.project->getPitchReferenceHz())
-                : std::round(sourceMidi);
+            const float corrected = CorrectionMacros::pitchTarget(sourceMidi, snapToScale, *state.target.project);
             const float signedDeviation = sourceMidi - corrected;
             if (snapToScale)
             {

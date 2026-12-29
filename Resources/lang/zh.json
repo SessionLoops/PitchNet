@@ -382,5 +382,15 @@
   "update.download_now": "立即下载",
   "update.message": "PitchNet 有新版本可用，是否下载？",
   "update.skip_version": "跳过此版本",
-  "update.title": "有可用更新"
+  "update.title": "有可用更新",
+  "tooltip.quantize_time_macro": "时间量化宏",
+  "quantize.time_amount": "强度",
+  "tooltip.selection_formant": "共振峰\n在不改变音高的情况下，以半音为单位升高或降低所选音符的音色（琴体）。拖动调整，双击归零。",
+  "scale.master_tuning": "主调音",
+  "scale.detect_tuning": "从此录音检测",
+  "scale.tuning": "音阶调律",
+  "scale.tuning_equal": "十二平均律",
+  "scale.tuning_just": "纯律",
+  "scale.tuning_pythagorean": "五度相生律",
+  "scale.tuning_meantone": "中全音律"
 }

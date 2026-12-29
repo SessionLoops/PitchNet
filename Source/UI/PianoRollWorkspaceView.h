@@ -22,7 +22,8 @@ public:
 
   void setProject(Project *project);
   void dismissPitchCenterPopup();
-  void showPitchCenterPopup();
+  void showPitchCenterPopup(); // vocal notes and polyphonic takes
+  void showTimeQuantizePopup();
   std::function<std::vector<TrackPitchMacroTarget>()> getTrackPitchMacroTargets;
   void refreshOverview();
   void repaintOverviewViewport();
@@ -47,6 +48,7 @@ private:
     void paint(juce::Graphics &g) override;
   };
 
+  void showPolyphonicPitchPopup();
   void updateOverviewVisibility();
   void updateOverviewAnimation();
   PianoRollComponent &pianoRoll;

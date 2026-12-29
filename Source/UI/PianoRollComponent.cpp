@@ -3,6 +3,7 @@
 #include "Accessibility/ScreenReaderAnnouncer.h"
 #include <map>
 #include "../Utils/PitchMacroScope.h"
+#include "../Utils/CorrectionMacros.h"
 #include "../Utils/AppLogger.h"
 #include "../Undo/AmplitudeAction.h"
 #include "../Undo/GainEditAction.h"
@@ -1457,8 +1458,7 @@ float PianoRollComponent::getDoubleClickSnapTarget(float pitch, double noteStart
   switch (project->getDoubleClickSnapMode())
   {
     case DoubleClickSnapMode::Scale:
-      return ScaleUtils::snapMidiToScale(pitch, project->getPreferredScaleMode(),
-                                       project->getScaleRootNote(), pitchReferenceHz);
+      return CorrectionMacros::pitchTarget(pitch, true, *project);
     case DoubleClickSnapMode::MidiReference:
     {
       const auto placement = getMidiReferencePlacement();
@@ -1470,7 +1470,7 @@ float PianoRollComponent::getDoubleClickSnapTarget(float pitch, double noteStart
                     : pitch;
     }
     case DoubleClickSnapMode::PitchCenter:
-      return ScaleUtils::snapMidiToSemitone(pitch, pitchReferenceHz);
+      return CorrectionMacros::pitchTarget(pitch, false, *project);
   }
   return pitch;
 }
@@ -2087,6 +2087,108 @@ double PianoRollComponent::getTimelineGridSeconds() const
 {
   const double quarterNotes = gridDivisionToQuarterNotes(timelineGridDivision);
   return getTimelineQuarterNoteSeconds() * quarterNotes;
+}
+
+double PianoRollComponent::getGridQuarterNotes() const
+{
+  return gridDivisionToQuarterNotes(timelineGridDivision);
+}
+
+std::vector<NoteTimingState> PianoRollComponent::quantizedTiming(float amount, double quarterNotes) const
+{
+  std::vector<NoteTimingState> states;
+  if (project == nullptr || coordMapper == nullptr)
+    return states;
+  std::vector<Note *> notes;
+  bool selected = false;
+  for (auto &note : project->getNotes())
+    if (!note.isRest())
+    {
+      notes.push_back(&note);
+      selected = selected || note.isSelected();
+    }
+  std::stable_sort(notes.begin(), notes.end(),
+                   [](const Note *a, const Note *b) { return a->getStartFrame() < b->getStartFrame(); });
+  const double interval = getTimelineQuarterNoteSeconds() * quarterNotes;
+  std::vector<double> starts;
+  std::vector<CorrectionMacros::Span> spans;
+  for (const auto *note : notes)
+  {
+    CorrectionMacros::Span span{note->getStartFrame(), note->getEndFrame(), !selected || note->isSelected(), 0, 0};
+    const auto region = timingRegions::getSourceRegion(*project, *note);
+    if (timingRegions::isFirstNote(*project, *note))
+      span.lead = std::max(0, note->getSrcStartFrame() - region.start);
+    if (timingRegions::isLastNote(*project, *note))
+      span.tail = std::max(0, region.end - note->getSrcEndFrame());
+    spans.push_back(span);
+    starts.push_back(framesToSeconds(note->getStartFrame()));
+  }
+  auto move = CorrectionMacros::quantizeStarts(
+      starts, [&](double t) { return coordMapper->snapProjectTimeToTimelineGrid(t, interval); }, amount / 100.0, 0.0);
+  for (auto &m : move)
+    m = m * SAMPLE_RATE / HOP_SIZE;
+  const auto placed = CorrectionMacros::quantizeSpans(spans, move, project->getAudioData().getNumFrames());
+  for (size_t i = 0; i < notes.size(); ++i)
+    states.push_back({notes[i], placed[i].start, placed[i].end});
+  return states;
+}
+
+void PianoRollComponent::previewTimeQuantize(float amount, double quarterNotes)
+{
+  if (project == nullptr)
+    return;
+  if (isPolyphonicActive())
+  {
+    const double interval = getTimelineQuarterNoteSeconds() * quarterNotes;
+    polyphonicLayer->previewTimeQuantize(
+        amount, [this, interval](double t) { return coordMapper->snapProjectTimeToTimelineGrid(t, interval); });
+  }
+  else
+    for (const auto &state : quantizedTiming(amount, quarterNotes))
+    {
+      state.note->setTimingPreviewStartFrame(static_cast<float>(state.startFrame));
+      state.note->setTimingPreviewEndFrame(static_cast<float>(state.endFrame));
+    }
+  repaint();
+}
+
+void PianoRollComponent::finishTimeQuantize(bool accepted, float amount, double quarterNotes)
+{
+  if (project == nullptr)
+    return;
+  if (isPolyphonicActive())
+  {
+    polyphonicLayer->endPreview();
+    const double interval = getTimelineQuarterNoteSeconds() * quarterNotes;
+    if (accepted && amount > 0.0f)
+      polyphonicLayer->commitTimeQuantize(
+          amount, [this, interval](double t) { return coordMapper->snapProjectTimeToTimelineGrid(t, interval); });
+    repaint();
+    return;
+  }
+  for (auto &note : project->getNotes())
+    note.clearTimingPreview();
+  if (accepted && amount > 0.0f)
+  {
+    const auto after = quantizedTiming(amount, quarterNotes);
+    std::vector<NoteTimingState> before;
+    bool changed = false;
+    for (const auto &state : after)
+    {
+      before.push_back(NoteTimingState::capture(*state.note));
+      changed = changed || before.back().startFrame != state.startFrame || before.back().endFrame != state.endFrame;
+    }
+    if (changed)
+    {
+      applyNoteTimingStates(*project, after);
+      invalidateBasePitchCache();
+      if (undoManager)
+        undoManager->addAction(std::make_unique<TimingAction>(*project, before, after, "Quantize Time"));
+      if (onPitchEditFinished)
+        onPitchEditFinished();
+    }
+  }
+  repaint();
 }
 
 bool PianoRollComponent::canSnapTimeToTimelineGrid() const
@@ -3980,6 +4082,15 @@ bool PianoRollComponent::keyPressed(const juce::KeyPress &key)
       repaint();
       return true;
     }
+    // Up and down move the selected notes, as in the vocal editor: a semitone, an octave with Shift.
+    if ((keyCode == juce::KeyPress::upKey || keyCode == juce::KeyPress::downKey) &&
+        !polyphonicLayer->isAssignmentMode() && !polyphonicLayer->getSelection().empty())
+    {
+      polyphonicLayer->shiftSelectionSemitones(
+          (keyCode == juce::KeyPress::upKey ? 1.0f : -1.0f) * (mods.isShiftDown() ? 12.0f : 1.0f), "Transpose Notes");
+      repaint();
+      return true;
+    }
     return false;
   }
   if (keyCode == juce::KeyPress::upKey || keyCode == juce::KeyPress::downKey)
@@ -5202,7 +5313,8 @@ void PianoRollComponent::showPolyphonicMenu(float worldX, float worldY)
     selectAllNotes,
     restorePitch,
     restoreAmplitude,
-    restoreTiming
+    restoreTiming,
+    restoreFormant
   };
   using Aspect = PolyphonicNoteLayer::RestoreAspect;
 
@@ -5281,6 +5393,7 @@ void PianoRollComponent::showPolyphonicMenu(float worldX, float worldY)
     auto restore = std::make_unique<juce::PopupMenu>();
     restore->setLookAndFeel(&pitchPopupMenu::getLookAndFeel());
     addItem(*restore, restorePitch, TR("restore.pitch"), pitch);
+    addItem(*restore, restoreFormant, TR("restore.formant"), layer.selectionHasEdits(Aspect::formant));
     addItem(*restore, restoreAmplitude, TR("restore.amplitude"), amplitude);
     addItem(*restore, restoreTiming, TR("restore.timing"), timing);
     restore->addSeparator();
@@ -5305,6 +5418,7 @@ void PianoRollComponent::showPolyphonicMenu(float worldX, float worldY)
                          case deleteNotes:      l.toggleMuteSelection(); break;
                          case selectAllNotes:   l.selectAll(); break;
                          case restorePitch:     l.restoreSelection(Aspect::pitch); break;
+                         case restoreFormant:   l.restoreSelection(Aspect::formant); break;
                          case restoreAmplitude: l.restoreSelection(Aspect::amplitude); break;
                          case restoreTiming:    l.restoreSelection(Aspect::timing); break;
                          case restoreOriginal:  l.restoreSelection(Aspect::all); break;

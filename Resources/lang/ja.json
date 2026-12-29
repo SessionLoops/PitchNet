@@ -377,5 +377,15 @@
   "update.download_now": "今すぐダウンロード",
   "update.message": "PitchNet の新しいバージョンがあります。ダウンロードしますか？",
   "update.skip_version": "このバージョンをスキップ",
-  "update.title": "アップデートがあります"
+  "update.title": "アップデートがあります",
+  "tooltip.quantize_time_macro": "タイムクオンタイズマクロ",
+  "quantize.time_amount": "強さ",
+  "tooltip.selection_formant": "フォルマント\n選択したノートの音色（胴鳴り）を、ピッチを変えずに半音単位で上下します。ドラッグで調整、ダブルクリックで0。",
+  "scale.master_tuning": "マスターチューニング",
+  "scale.detect_tuning": "この録音から検出",
+  "scale.tuning": "スケールチューニング",
+  "scale.tuning_equal": "平均律",
+  "scale.tuning_just": "純正律",
+  "scale.tuning_pythagorean": "ピタゴラス音律",
+  "scale.tuning_meantone": "中全音律"
 }

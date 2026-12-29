@@ -377,5 +377,15 @@
   "update.download_now": "지금 다운로드",
   "update.message": "PitchNet의 새 버전이 있습니다. 다운로드할까요?",
   "update.skip_version": "이 버전 건너뛰기",
-  "update.title": "업데이트 사용 가능"
+  "update.title": "업데이트 사용 가능",
+  "tooltip.quantize_time_macro": "시간 퀀타이즈 매크로",
+  "quantize.time_amount": "강도",
+  "tooltip.selection_formant": "포먼트\n선택한 노트의 음색(울림통)을 음높이는 그대로 두고 반음 단위로 올리거나 내립니다. 드래그하거나 더블 클릭하면 0입니다.",
+  "scale.master_tuning": "마스터 튜닝",
+  "scale.detect_tuning": "이 녹음에서 감지",
+  "scale.tuning": "스케일 튜닝",
+  "scale.tuning_equal": "평균율",
+  "scale.tuning_just": "순정률",
+  "scale.tuning_pythagorean": "피타고라스",
+  "scale.tuning_meantone": "중전음률"
 }

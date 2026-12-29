@@ -141,6 +141,11 @@ target_link_libraries(NoteUndoUiTests PRIVATE pitchnet_ui)
 target_compile_features(NoteUndoUiTests PRIVATE cxx_std_17)
 add_test(NAME NoteUndoUiTests COMMAND NoteUndoUiTests)
 
+add_executable(EditorMacroTests EditorMacroTests.cpp)
+target_link_libraries(EditorMacroTests PRIVATE pitchnet_ui)
+target_compile_features(EditorMacroTests PRIVATE cxx_std_17)
+add_test(NAME EditorMacroTests COMMAND EditorMacroTests)
+
 add_executable(ProjectFileUiTests ProjectFileUiTests.cpp)
 target_link_libraries(ProjectFileUiTests PRIVATE pitchnet_ui)
 target_compile_features(ProjectFileUiTests PRIVATE cxx_std_17)

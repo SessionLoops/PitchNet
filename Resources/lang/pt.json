@@ -379,5 +379,15 @@
   "update.download_now": "Baixar agora",
   "update.message": "Uma nova versão do PitchNet está disponível. Deseja baixá-la?",
   "update.skip_version": "Pular esta versão",
-  "update.title": "Atualização disponível"
+  "update.title": "Atualização disponível",
+  "tooltip.quantize_time_macro": "Macro de quantização de tempo",
+  "quantize.time_amount": "Intensidade",
+  "tooltip.selection_formant": "Formante\nSobe ou desce o timbre (o corpo) das notas selecionadas, em semitons, sem mudar a altura. Arraste, ou clique duas vezes para 0.",
+  "scale.master_tuning": "Afinação mestra",
+  "scale.detect_tuning": "Detectar nesta gravação",
+  "scale.tuning": "Afinação da escala",
+  "scale.tuning_equal": "Igual",
+  "scale.tuning_just": "Justa",
+  "scale.tuning_pythagorean": "Pitagórica",
+  "scale.tuning_meantone": "Mesotônica"
 }
