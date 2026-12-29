@@ -137,6 +137,7 @@ void SettingsManager::applySettings()
 #endif
     if ((deviceChanged || computeModeChanged) && vocoder->isLoaded())
       vocoder->reloadModel();
+    vocoder->loadModelAhead(PlatformPaths::getVocoderModelFile());
   }
 
   if (onSettingsChanged)

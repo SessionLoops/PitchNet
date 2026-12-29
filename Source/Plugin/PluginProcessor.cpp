@@ -40,6 +40,7 @@ std::unique_ptr<EditorController> makeAnalysisController() {
     vocoder->setExecutionDevice(settings.getDevice());
     vocoder->setExecutionDeviceId(settings.getGPUDeviceId());
     vocoder->setAppleComputeMode(settings.getAppleComputeMode());
+    vocoder->loadModelAhead(PlatformPaths::getVocoderModelFile());
   }
   return controller;
 }

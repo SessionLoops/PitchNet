@@ -6,6 +6,30 @@
 #import <Foundation/Foundation.h>
 #include <algorithm>
 #include <cmath>
+#include <map>
+#include <mutex>
+#include <string>
+#include <thread>
+
+namespace
+{
+// One loaded model for every instance in the process. Loading takes seconds
+// (Core ML compiles it for the machine and writes that to disk) and happened
+// once per plug-in instance, on the message thread: a frozen screen for each
+// track. Whoever comes while it is loading waits for that one load.
+struct SharedModels
+{
+  std::mutex loading;
+  std::mutex predicting;                     // one render at a time in a model
+  std::map<std::string, MLModel *> models;   // kept until the process ends
+};
+
+SharedModels &sharedModels()
+{
+  static auto *shared = new SharedModels();
+  return *shared;
+}
+} // namespace
 
 struct CoreMLVocoderBackend::Impl
 {
@@ -76,9 +100,20 @@ bool CoreMLVocoderBackend::load(const juce::File &modelPath,
     }
 
     NSError *nsError = nil;
-    MLModel *loadedModel = [MLModel modelWithContentsOfURL:url
-                                             configuration:config
-                                                     error:&nsError];
+    auto &shared = sharedModels();
+    const std::lock_guard<std::mutex> lock(shared.loading);
+    auto &loadedModel =
+        shared.models[modelPath.getFullPathName().toStdString() + "|" +
+                      toString(units)];
+    if (!loadedModel)
+    {
+      loadedModel = [MLModel modelWithContentsOfURL:url
+                                      configuration:config
+                                              error:&nsError];
+#if !__has_feature(objc_arc)
+      [loadedModel retain];
+#endif
+    }
     if (!loadedModel)
     {
       NSString *message = nsError.localizedDescription ?: @"unknown error";
@@ -162,8 +197,11 @@ CoreMLVocoderBackend::infer(const std::vector<float> &mel,
       return {};
     }
 
-    id<MLFeatureProvider> output = [impl->model predictionFromFeatures:provider
-                                                                  error:&nsError];
+    id<MLFeatureProvider> output = nil;
+    {
+      const std::lock_guard<std::mutex> lock(sharedModels().predicting);
+      output = [impl->model predictionFromFeatures:provider error:&nsError];
+    }
     if (!output)
     {
       NSString *message = nsError.localizedDescription ?: @"unknown error";
