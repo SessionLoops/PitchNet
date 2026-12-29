@@ -1303,9 +1303,10 @@ bool EditorController::analyzePolyphonicTake(
   // has finished (its future waits) before `mono` goes.
   onProgress(0.20, TR("progress.detecting_notes"));
   const bool guided = targetProject.getAnalysisMode().detector == PolyphonicDetector::Guided;
-  auto evidenceTask = std::async(std::launch::async, [this, classifier, guided, &mono, numSamples]() {
+  const bool percussive = targetProject.getAnalysisMode().detector == PolyphonicDetector::Percussive;
+  auto evidenceTask = std::async(std::launch::async, [this, classifier, guided, percussive, &mono, numSamples]() {
     polyphonic::NoteEvidence result;
-    if (!classifier)
+    if (!classifier || percussive)   // hits need no evidence of pitch
       return result;
     if (guided)
     {
@@ -1332,7 +1333,8 @@ bool EditorController::analyzePolyphonicTake(
   // guided search with Basic Pitch's, and to Harmonic when there is none.
   auto params = polyphonic::Params::forSampleRate(static_cast<double>(SAMPLE_RATE));
   params.refiner = shareRefiner();
-  params.detectionMode = guided ? polyphonic::DetectionMode::Learned
+  params.detectionMode = percussive ? polyphonic::DetectionMode::Percussive
+                         : guided ? polyphonic::DetectionMode::Learned
                                 : polyphonic::DetectionMode::Harmonic;
   const auto reportProgress = [&onProgress](float p) {
     onProgress(0.25 + 0.70 * juce::jlimit(0.0, 1.0, static_cast<double>(p)),
@@ -1393,12 +1395,14 @@ bool EditorController::analyzePolyphonicTake(
   targetProject.clearNotes();
   // The key from the take's notes, for Scale drag snapping and double-click
   // (feature review #15).
-  ScaleUtils::detectAndApplyScale(targetProject);
+  if (!percussive)
+    ScaleUtils::detectAndApplyScale(targetProject);
 
   LOG("Polyphonic analysis: " + juce::String(activeNotes) + " notes (" +
       juce::String(static_cast<int>(take->analysis->notes.size()) - activeNotes) +
       " candidates), " + juce::String(take->source.getNumChannels()) + " ch, " +
       (take->analysis->params.detectionMode == polyphonic::DetectionMode::Learned ? "learned"
+       : take->analysis->params.detectionMode == polyphonic::DetectionMode::Percussive ? "percussive"
        : take->analysis->params.detectionMode == polyphonic::DetectionMode::NeuralGuided
            ? "guided"
            : "harmonic") +

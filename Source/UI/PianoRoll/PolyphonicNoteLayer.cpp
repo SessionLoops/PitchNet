@@ -375,6 +375,9 @@ double PolyphonicNoteLayer::takeSeconds() const
 double PolyphonicNoteLayer::playedAt(int note, const polyphonic::NoteEdit &edit,
                                      double frame) const
 {
+  const auto &played = builtFor->notes[static_cast<size_t>(sourceOf(note))];
+  if (frame == played.startFrame)   // (a hit's to the sample)
+    return builtFor->startSeconds(played) + edit.timeOffsetSeconds;
   return builtFor->frameToSeconds(
              polyphonic::stretchMap(*builtFor, sourceOf(note), edit).outputFrame(frame)) +
          edit.timeOffsetSeconds;
@@ -1485,6 +1488,8 @@ PolyphonicNoteLayer::Edits PolyphonicNoteLayer::pitchCorrected(const Edits &from
                                                                const CorrectionMacros::PitchCorrection &c) const
 {
   Edits edits = from;
+  if (builtFor && builtFor->params.detectionMode == polyphonic::DetectionMode::Percussive)
+    return edits;   // a drum hit's row says how bright it is, not a pitch to correct
   for (int key : macroNotes())
   {
     const auto *shape = shapeFor(key);

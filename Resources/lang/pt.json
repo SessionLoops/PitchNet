@@ -396,5 +396,8 @@
   "tooltip.note_shape": "Fades e ataque",
   "shape.fade_in": "Fade in",
   "shape.fade_out": "Fade out",
-  "shape.attack": "Ataque"
+  "shape.attack": "Ataque",
+  "param.detector_percussive": "Bateria",
+  "tooltip.detector_percussive": "Bateria\nEncontra batidas em vez de notas, para bateria e percussão. Cada batida pode ser movida, quantizada, nivelada, afinada, copiada ou apagada com todo o seu som.",
+  "quantize.track_hits": "Batidas de uma faixa"
 }

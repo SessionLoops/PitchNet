@@ -3,6 +3,7 @@
 #include "../JuceHeader.h"
 #include "RegionPreview.h"
 #include "../Audio/Polyphonic/PolyChords.h"
+#include "../Utils/TimeGrid.h"
 #include <functional>
 #include <memory>
 #include <vector>
@@ -85,6 +86,9 @@ public:
   virtual void finishBackendRender(bool success) = 0;
   virtual void setTrackPitchMacroTargets(
       std::function<std::vector<TrackPitchMacroTarget>()>) {}
+  // The other tracks whose hits the timing macro can take as its grid.
+  virtual void setQuantizeReferences(
+      std::function<std::vector<QuantizeReference>()>) {}
   virtual void setOnProjectDataChanged(std::function<void()> callback) = 0;
   virtual void setOnPitchEditFinished(std::function<void()> callback) = 0;
   virtual void setOnRequestBackendRender(

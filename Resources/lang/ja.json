@@ -394,5 +394,8 @@
   "tooltip.note_shape": "フェードとアタック",
   "shape.fade_in": "フェードイン",
   "shape.fade_out": "フェードアウト",
-  "shape.attack": "アタック"
+  "shape.attack": "アタック",
+  "param.detector_percussive": "ドラム",
+  "tooltip.detector_percussive": "ドラム\n音程ではなく打撃を検出します（ドラム、パーカッション用）。各打撃は音全体ごと移動、クオンタイズ、音量調整、ピッチ変更、コピー、削除できます。",
+  "quantize.track_hits": "トラックの打点"
 }

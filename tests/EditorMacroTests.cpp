@@ -1,5 +1,6 @@
 // The toolbar's pitch and timing macros, on polyphonic takes and vocal notes, the formant of polyphonic notes, master and
 // scale tuning, and the edit keys, through the editor window. PITCHNET_SNAPSHOTS=<folder> keeps pictures of the window.
+#include "../Source/UI/Dialogs/QuantizeTimeDialog.h"
 #include "../Source/Audio/EditorController.h"
 #include "../Source/Models/ProjectSerializer.h"
 #include "../Source/UI/Commands.h"
@@ -42,6 +43,9 @@ void arithmetic()
     // levels: to the average from each side
     const auto even = levelChanges({-30.0f, -10.0f, -20.0f}, 1.0f, 0.5f);
     CHECK(std::abs(even[0] - 10.0f) < 1e-4f && std::abs(even[1] + 5.0f) < 1e-4f && std::abs(even[2]) < 1e-4f);
+    // another track's hits: the nearest, or none
+    CHECK(TimeGrid::nearestHit({1.0, 1.2}, 1.12) == 1.2 && TimeGrid::nearestHit({1.0, 1.2}, 1.06) == 1.0);
+    CHECK(TimeGrid::nearestHit({1.0}, 1.5) == 1.5 && TimeGrid::nearestHit({}, 2.0) == 2.0 && TimeGrid::nearestHit({1.0}, 0.95) == 1.0);
     // the grid: a strum keeps its spread, half strength goes half way
     const auto beat = [](double t) { return std::round(t / 0.5) * 0.5; };
     const auto move = quantizeStarts({1.08, 0.52, 0.53, 0.55, 2.0}, beat, 1.0);
@@ -457,6 +461,66 @@ void vocalLeveling()
     CHECK(project.getNotes()[2].getVolumeDb() == 0.0f);
 }
 
+/** Drums in the percussive mode: hits quantized to another track's, everything else as for chords, no pitch correction. */
+void drums()
+{
+    const int n = static_cast<int>(4.0 * kRate);
+    std::vector<float> mono(static_cast<size_t>(n), 0.0f);
+    const double at[] = {0.52, 1.03, 1.48, 2.04, 2.51, 3.01};
+    juce::Random random(4);
+    for (int k = 0; k < 6; ++k)
+        for (int i = static_cast<int>(at[k] * kRate); i < n; ++i)
+        {
+            const double t = i / kRate - at[k];
+            mono[static_cast<size_t>(i)] += static_cast<float>(k % 2 == 0 ? 0.6 * std::exp(-t * 12.0) * std::sin(2.0 * juce::MathConstants<double>::pi * (60.0 * t + 2.0 * (1.0 - std::exp(-t * 40.0))))
+                                                                          : 0.3 * std::exp(-t * 18.0) * (2.0 * random.nextDouble() - 1.0));
+        }
+    auto params = polyphonic::Params::forSampleRate(kRate);
+    params.detectionMode = polyphonic::DetectionMode::Percussive;
+    auto take = std::make_shared<PolyphonicTake>();
+    take->analysis = std::make_shared<const polyphonic::Analysis>(polyphonic::analyze(mono.data(), n, params));
+    CHECK(take->analysis->notes.size() == 6);
+    take->sourceRate = kRate;
+    take->source.setSize(1, n);
+    take->source.copyFrom(0, 0, mono.data(), n);
+    auto made = std::make_unique<Project>();
+    made->getAudioData().sampleRate = SAMPLE_RATE;
+    made->getAudioData().waveform.makeCopyOf(take->source);
+    made->getAudioData().originalWaveform.makeCopyOf(take->source);
+    made->setPolyphonicTake(take);
+    AnalysisModeState mode;
+    mode.mode = AnalysisMode::Polyphonic;
+    mode.detector = PolyphonicDetector::Percussive;
+    made->setAnalysisMode(mode);
+    Editor editor(std::move(made));
+    auto& project = *editor.main.getProject();
+    editor.settle("10 drums");
+    editor.roll->getPolyphonicLayer().commitPitchCorrection({100.0f, true, true, 0.0f, false});
+    CHECK(project.getPolyphonicEdits().empty());
+
+    // another track's hits as the grid: each of these goes to its nearest one, one with none near stays
+    static int asked = 0;
+    editor.view->getQuantizeReferences = [] {
+        return std::vector<QuantizeReference>{{"Bass", [] { return std::vector<double>{0.1}; }},
+                                              {"Click", [] { ++asked; return std::vector<double>{0.5, 1.0, 1.5, 2.0, 2.5}; }}};
+    };
+    editor.view->showTimeQuantizePopup();
+    QuantizeTimeDialog::chooseGrid(8 + 1);
+    editor.popupSliders()[0]->setValue(100.0, juce::sendNotificationSync);
+    editor.settle("11 drums to a track");
+    CHECK(asked == 1 && project.getPolyphonicEdits().empty());
+    editor.press("dialog.ok");
+    const auto& edits = project.getPolyphonicEdits();
+    CHECK(edits.size() == 5);
+    for (int k = 0; k < 5; ++k)
+        CHECK(std::abs(take->analysis->startSeconds(take->analysis->notes[static_cast<size_t>(k)]) + edits.at(k).timeOffsetSeconds - 0.5 * (k + 1)) < 1.0e-4);
+    Project again;
+    CHECK(ProjectSerializer::fromJson(again, ProjectSerializer::toJson(project)));
+    CHECK(again.getAnalysisMode().detector == PolyphonicDetector::Percussive);
+    CHECK(again.getPendingPolyphonicRestore() != nullptr && again.getPendingPolyphonicRestore()->params.detectionMode == polyphonic::DetectionMode::Percussive);
+    CHECK(again.getPendingPolyphonicRestore()->notes[3].energy == take->analysis->notes[3].energy);
+}
+
 void vocalShape()
 {
     auto made = vocalProject();
@@ -521,6 +585,7 @@ int main()
     vocalTiming();
     vocalLeveling();
     vocalShape();
+    drums();
     narrowWindow();
     TimecodeFont::shutdown();
     AppFont::shutdown();

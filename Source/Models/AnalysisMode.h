@@ -30,7 +30,8 @@ enum class AnalysisMode : std::uint8_t
 enum class PolyphonicDetector : std::uint8_t
 {
     Harmonic = 0,
-    Guided = 1
+    Guided = 1,
+    Percussive = 2     // hits: drums and percussion
 };
 
 struct AnalysisModeState
@@ -111,7 +112,7 @@ inline const char* id(AnalysisMode mode)
 
 inline const char* id(PolyphonicDetector detector)
 {
-    return detector == PolyphonicDetector::Guided ? "guided" : "harmonic";
+    return detector == PolyphonicDetector::Percussive ? "percussive" : detector == PolyphonicDetector::Guided ? "guided" : "harmonic";
 }
 
 inline const char* id(inputtype::Reason reason)
@@ -147,6 +148,7 @@ inline bool parse(const char* text, PolyphonicDetector& out)
 {
     if (text == nullptr) return false;
     if (std::strcmp(text, "harmonic") == 0) { out = PolyphonicDetector::Harmonic; return true; }
+    if (std::strcmp(text, "percussive") == 0) { out = PolyphonicDetector::Percussive; return true; }
     if (std::strcmp(text, "guided") == 0) { out = PolyphonicDetector::Guided; return true; }
     return false;
 }

@@ -2097,7 +2097,26 @@ double PianoRollComponent::getGridQuarterNotes() const
   return gridDivisionToQuarterNotes(timelineGridDivision);
 }
 
-std::vector<NoteTimingState> PianoRollComponent::quantizedTiming(float amount, double quarterNotes) const
+void PianoRollComponent::setQuantizeReferences(std::vector<QuantizeReference> references)
+{
+  quantizeReferences = std::move(references);
+  quantizeHits.assign(quantizeReferences.size(), {});
+}
+
+std::function<double(double)> PianoRollComponent::toTimeGrid(const TimeGrid &grid) const
+{
+  if (grid.track >= 0 && grid.track < static_cast<int>(quantizeReferences.size()))
+  {
+    auto &hits = quantizeHits[static_cast<size_t>(grid.track)];
+    if (!hits)
+      hits = std::make_shared<const std::vector<double>>(quantizeReferences[static_cast<size_t>(grid.track)].hits());
+    return [hits = hits](double t) { return TimeGrid::nearestHit(*hits, t); };
+  }
+  const double interval = getTimelineQuarterNoteSeconds() * grid.quarterNotes;
+  return [this, interval](double t) { return coordMapper->snapProjectTimeToTimelineGrid(t, interval); };
+}
+
+std::vector<NoteTimingState> PianoRollComponent::quantizedTiming(float amount, const TimeGrid &grid) const
 {
   std::vector<NoteTimingState> states;
   if (project == nullptr || coordMapper == nullptr)
@@ -2112,7 +2131,6 @@ std::vector<NoteTimingState> PianoRollComponent::quantizedTiming(float amount, d
     }
   std::stable_sort(notes.begin(), notes.end(),
                    [](const Note *a, const Note *b) { return a->getStartFrame() < b->getStartFrame(); });
-  const double interval = getTimelineQuarterNoteSeconds() * quarterNotes;
   std::vector<double> starts;
   std::vector<CorrectionMacros::Span> spans;
   for (const auto *note : notes)
@@ -2126,8 +2144,7 @@ std::vector<NoteTimingState> PianoRollComponent::quantizedTiming(float amount, d
     spans.push_back(span);
     starts.push_back(framesToSeconds(note->getStartFrame()));
   }
-  auto move = CorrectionMacros::quantizeStarts(
-      starts, [&](double t) { return coordMapper->snapProjectTimeToTimelineGrid(t, interval); }, amount / 100.0, 0.0);
+  auto move = CorrectionMacros::quantizeStarts(starts, toTimeGrid(grid), amount / 100.0, 0.0);
   for (auto &m : move)
     m = m * SAMPLE_RATE / HOP_SIZE;
   const auto placed = CorrectionMacros::quantizeSpans(spans, move, project->getAudioData().getNumFrames());
@@ -2136,18 +2153,14 @@ std::vector<NoteTimingState> PianoRollComponent::quantizedTiming(float amount, d
   return states;
 }
 
-void PianoRollComponent::previewTimeQuantize(float amount, double quarterNotes)
+void PianoRollComponent::previewTimeQuantize(float amount, const TimeGrid &grid)
 {
   if (project == nullptr)
     return;
   if (isPolyphonicActive())
-  {
-    const double interval = getTimelineQuarterNoteSeconds() * quarterNotes;
-    polyphonicLayer->previewTimeQuantize(
-        amount, [this, interval](double t) { return coordMapper->snapProjectTimeToTimelineGrid(t, interval); });
-  }
+    polyphonicLayer->previewTimeQuantize(amount, toTimeGrid(grid));
   else
-    for (const auto &state : quantizedTiming(amount, quarterNotes))
+    for (const auto &state : quantizedTiming(amount, grid))
     {
       state.note->setTimingPreviewStartFrame(static_cast<float>(state.startFrame));
       state.note->setTimingPreviewEndFrame(static_cast<float>(state.endFrame));
@@ -2155,17 +2168,15 @@ void PianoRollComponent::previewTimeQuantize(float amount, double quarterNotes)
   repaint();
 }
 
-void PianoRollComponent::finishTimeQuantize(bool accepted, float amount, double quarterNotes)
+void PianoRollComponent::finishTimeQuantize(bool accepted, float amount, const TimeGrid &grid)
 {
   if (project == nullptr)
     return;
   if (isPolyphonicActive())
   {
     polyphonicLayer->endPreview();
-    const double interval = getTimelineQuarterNoteSeconds() * quarterNotes;
     if (accepted && amount > 0.0f)
-      polyphonicLayer->commitTimeQuantize(
-          amount, [this, interval](double t) { return coordMapper->snapProjectTimeToTimelineGrid(t, interval); });
+      polyphonicLayer->commitTimeQuantize(amount, toTimeGrid(grid));
     repaint();
     return;
   }
@@ -2173,7 +2184,7 @@ void PianoRollComponent::finishTimeQuantize(bool accepted, float amount, double 
     note.clearTimingPreview();
   if (accepted && amount > 0.0f)
   {
-    const auto after = quantizedTiming(amount, quarterNotes);
+    const auto after = quantizedTiming(amount, grid);
     std::vector<NoteTimingState> before;
     bool changed = false;
     for (const auto &state : after)

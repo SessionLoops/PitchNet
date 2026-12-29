@@ -544,6 +544,41 @@ void PitchNetAudioProcessorEditor::setupARAMode() {
     return targets;
   });
 
+  // The timing macro's grid can be the hits of any other track PitchNet is on: its notes as edited, where it has been
+  // analysed, otherwise the attacks in its recording.
+  mainView->setQuantizeReferences([this] {
+    std::vector<QuantizeReference> references;
+    juce::ARAPlaybackRegion *active = nullptr;
+    for (auto *region : collectAraPlaybackRegions())
+      if (pitchnetRegionSelector(*region) == audioProcessor.getActiveAraRegionSelector())
+        active = region;
+    auto *editorView = getARAEditorView();
+    auto *docController = editorView != nullptr ? editorView->getDocumentController() : nullptr;
+    auto *document = docController != nullptr ? static_cast<juce::ARADocument *>(docController->getDocument()) : nullptr;
+    if (active == nullptr || document == nullptr)
+      return references;
+    // the canvas is in the active clip's own time
+    const double toCanvas = active->getStartInAudioModificationTime() - active->getStartInPlaybackTime();
+    auto sequences = document->getRegionSequences<juce::ARARegionSequence>();
+    std::stable_sort(sequences.begin(), sequences.end(), [](auto *a, auto *b) { return a->getOrderIndex() < b->getOrderIndex(); });
+    int index = 0;
+    for (auto *sequence : sequences) {
+      ++index;
+      if (sequence == nullptr || sequence == active->getRegionSequence() ||
+          sequence->getPlaybackRegions<juce::ARAPlaybackRegion>().empty())
+        continue;
+      juce::String name = sequence->getName() != nullptr ? juce::String::fromUTF8(sequence->getName()).trim() : juce::String();
+      if (name.isEmpty())
+        name = "Track " + juce::String(index);
+      const auto key = araTrackKey(sequence);
+      auto safeEditor = juce::Component::SafePointer<PitchNetAudioProcessorEditor>(this);
+      references.push_back({name.toStdString(), [safeEditor, key, toCanvas] {
+                              return safeEditor ? safeEditor->hitsOfAraTrack(key, toCanvas) : std::vector<double>{};
+                            }});
+    }
+    return references;
+  });
+
   // Clicking inside an inactive region on the canvas makes it active in place.
   mainView->setOnRegionActivationRequested(
       [this](const juce::String &regionKey) {
@@ -1113,6 +1148,65 @@ void PitchNetAudioProcessorEditor::activateAraTrackByKey(
         });
 
   activateAraRegion(target, true);
+}
+
+std::vector<double> PitchNetAudioProcessorEditor::hitsOfAraTrack(const juce::String &trackKey, double offset) {
+  std::vector<double> hits;
+  auto *editorView = getARAEditorView();
+  auto *docController = editorView != nullptr ? editorView->getDocumentController() : nullptr;
+  auto *document = docController != nullptr ? static_cast<juce::ARADocument *>(docController->getDocument()) : nullptr;
+  if (document == nullptr)
+    return hits;
+  for (auto *sequence : document->getRegionSequences<juce::ARARegionSequence>()) {
+    if (sequence == nullptr || araTrackKey(sequence) != trackKey)
+      continue;
+    for (auto *region : sequence->getPlaybackRegions<juce::ARAPlaybackRegion>()) {
+      auto *modification = region != nullptr ? region->getAudioModification<PitchNetAudioModification>() : nullptr;
+      auto *source = modification != nullptr ? modification->getAudioSource() : nullptr;
+      if (source == nullptr || source->getSampleRate() <= 0.0)
+        continue;
+      std::vector<double> starts; // in the clip's own time
+      std::uint64_t revision = 0;
+      bool fromCanvas = false;
+      if (const auto *project = audioProcessor.getAraProjectForPreview(modification, revision, fromCanvas)) {
+        const auto take = project->getPolyphonicTake();
+        if (project->isPolyphonic() && take != nullptr && take->analysis != nullptr) {
+          const auto &analysis = *take->analysis;
+          polyphonic::forEachNoteAsEdited(analysis, project->getPolyphonicEdits(), [&](int, int note, const polyphonic::NoteEdit &edit) {
+            const auto &n = analysis.notes[static_cast<size_t>(note)];
+            if (!edit.mute)
+              starts.push_back(analysis.startSeconds(n) + edit.timeOffsetSeconds);
+          });
+        } else
+          for (const auto &note : project->getNotes())
+            if (!note.isRest())
+              starts.push_back(framesToSeconds(note.getStartFrame()));
+      }
+      const double from = region->getStartInAudioModificationTime(), length = region->getDurationInAudioModificationTime();
+      if (starts.empty()) {
+        const double rate = source->getSampleRate();
+        const auto first = static_cast<juce::int64>(std::llround(from * rate));
+        const int count = static_cast<int>(std::min<double>(length * rate, 3600.0 * rate));
+        if (count <= 0)
+          continue;
+        juce::ARAAudioSourceReader reader(source);
+        juce::AudioBuffer<float> audio(juce::jmax(1, source->getChannelCount()), count);
+        audio.clear();
+        if (!reader.read(&audio, 0, count, first, true, true))
+          continue;
+        for (int ch = 1; ch < audio.getNumChannels(); ++ch)
+          audio.addFrom(0, 0, audio, ch, 0, count);
+        for (const auto &hit : polyphonic::findHits(audio.getReadPointer(0), count, rate))
+          starts.push_back(from + hit.sample / rate);
+      }
+      const double speed = length > 0.0 ? region->getDurationInPlaybackTime() / length : 1.0;
+      for (double t : starts)
+        if (t >= from - 1.0e-6 && t < from + length)
+          hits.push_back(region->getStartInPlaybackTime() + (t - from) * speed + offset);
+    }
+  }
+  std::sort(hits.begin(), hits.end());
+  return hits;
 }
 
 void PitchNetAudioProcessorEditor::publishAraTrackList(

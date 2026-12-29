@@ -399,5 +399,8 @@
   "tooltip.note_shape": "淡入淡出與起音",
   "shape.fade_in": "淡入",
   "shape.fade_out": "淡出",
-  "shape.attack": "起音"
+  "shape.attack": "起音",
+  "param.detector_percussive": "鼓",
+  "tooltip.detector_percussive": "鼓\n尋找擊打而不是音高，適用於鼓和打擊樂。每次擊打都可以連同全部聲音一起移動、量化、調整電平、變調、複製或刪除。",
+  "quantize.track_hits": "音軌的擊打"
 }

@@ -163,6 +163,10 @@ public:
     pianoRoll.getTrackEditTargets = callback;
     pianoRollView.getTrackPitchMacroTargets = std::move(callback);
   }
+  void setQuantizeReferences(
+      std::function<std::vector<QuantizeReference>()> callback) override {
+    pianoRollView.getQuantizeReferences = std::move(callback);
+  }
   void setOnProjectDataChanged(std::function<void()> callback) override {
     onProjectDataChanged = std::move(callback);
   }

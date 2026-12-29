@@ -20,9 +20,9 @@ constexpr std::array<Grid, 8> kGrids {{
 class Content final : public juce::Component
 {
 public:
-  Content(double initialQuarterNotes, std::function<void(float, double)> preview,
-          std::function<void(bool, float, double)> completed)
-      : onPreview(std::move(preview)), onComplete(std::move(completed))
+  Content(double initialQuarterNotes, juce::StringArray trackNames, std::function<void(float, TimeGrid)> preview,
+          std::function<void(bool, float, TimeGrid)> completed)
+      : tracks(std::move(trackNames)), onPreview(std::move(preview)), onComplete(std::move(completed))
   {
     for (size_t i = 0; i < kGrids.size(); ++i)
       if (std::abs(kGrids[i].quarterNotes - initialQuarterNotes) < 1.0e-6)
@@ -59,7 +59,7 @@ public:
   ~Content() override
   {
     if (!finished && onComplete)
-      onComplete(false, 0.0f, kGrids[grid].quarterNotes);
+      onComplete(false, 0.0f, value());
   }
 
   void cancel() { finish(false); }
@@ -77,7 +77,7 @@ public:
     auto area = getLocalBounds().reduced(16, 10);
     auto row = area.removeFromTop(32);
     gridLabel.setBounds(row.removeFromLeft(94));
-    gridButton.setBounds(row.removeFromLeft(84).withSizeKeepingCentre(84, 24));
+    gridButton.setBounds(row.removeFromLeft(track < 0 ? 84 : 220).withTrimmedTop(4).withHeight(24));
     area.removeFromTop(6);
     row = area.removeFromTop(32);
     amountLabel.setBounds(row.removeFromLeft(94));
@@ -105,23 +105,42 @@ private:
     juce::PopupMenu menu;
     menu.setLookAndFeel(&pitchPopupMenu::getLookAndFeel());
     for (size_t i = 0; i < kGrids.size(); ++i)
-      menu.addItem(static_cast<int>(i) + 1, kGrids[i].name, true, i == grid);
+      menu.addItem(static_cast<int>(i) + 1, kGrids[i].name, true, track < 0 && i == grid);
+    if (!tracks.isEmpty())
+    {
+      menu.addSectionHeader(TR("quantize.track_hits"));
+      for (int i = 0; i < tracks.size(); ++i)
+        menu.addItem(static_cast<int>(kGrids.size()) + 1 + i, tracks[i], true, track == i);
+    }
     juce::Component::SafePointer<Content> safeThis(this);
     menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&gridButton),
                        [safeThis](int result) {
                          auto *content = safeThis.getComponent();
                          if (content == nullptr || result <= 0)
                            return;
-                         content->grid = static_cast<size_t>(result - 1);
-                         content->gridButton.setButtonText(kGrids[content->grid].name);
-                         content->preview();
+                         content->choose(result - 1);
                        });
   }
+
+public:
+  /** An entry of the grid menu: the note values, then the tracks. */
+  void choose(int index)
+  {
+    track = index - static_cast<int>(kGrids.size());
+    if (track < 0)
+      grid = static_cast<size_t>(index);
+    gridButton.setButtonText(track < 0 ? juce::String(kGrids[grid].name) : tracks[track]);
+    resized();
+    preview();
+  }
+
+private:
+  TimeGrid value() const { return {kGrids[grid].quarterNotes, juce::jmax(-1, track)}; }
 
   void preview()
   {
     if (!finished && onPreview)
-      onPreview(static_cast<float>(amount.getValue()), kGrids[grid].quarterNotes);
+      onPreview(static_cast<float>(amount.getValue()), value());
   }
 
   void finish(bool accepted)
@@ -130,7 +149,7 @@ private:
       return;
     finished = true;
     if (onComplete)
-      onComplete(accepted, static_cast<float>(amount.getValue()), kGrids[grid].quarterNotes);
+      onComplete(accepted, static_cast<float>(amount.getValue()), value());
     juce::Component::SafePointer<Content> safeThis(this);
     juce::MessageManager::callAsync([safeThis] {
       if (auto *content = safeThis.getComponent())
@@ -142,9 +161,11 @@ private:
     });
   }
 
-  std::function<void(float, double)> onPreview;
-  std::function<void(bool, float, double)> onComplete;
+  juce::StringArray tracks;
+  std::function<void(float, TimeGrid)> onPreview;
+  std::function<void(bool, float, TimeGrid)> onComplete;
   size_t grid = 5;
+  int track = -1;
   juce::Label amountLabel, gridLabel;
   MacroSlider amount;
   CompactSelectionButton gridButton;
@@ -162,15 +183,15 @@ void dismissPopup()
 }
 
 void showPopup(juce::Component *parent, juce::Rectangle<int> anchorBounds,
-               double initialQuarterNotes,
-               std::function<void(float, double)> onPreview,
-               std::function<void(bool, float, double)> onComplete)
+               double initialQuarterNotes, const juce::StringArray &tracks,
+               std::function<void(float, TimeGrid)> onPreview,
+               std::function<void(bool, float, TimeGrid)> onComplete)
 {
   if (parent == nullptr)
     return;
   dismissPopup();
   constexpr int width = 374, height = 124;
-  auto *content = new Content(initialQuarterNotes, std::move(onPreview), std::move(onComplete));
+  auto *content = new Content(initialQuarterNotes, tracks, std::move(onPreview), std::move(onComplete));
   content->setSize(width, height);
   const auto bounds = parent->getLocalBounds();
   parent->addAndMakeVisible(content);
@@ -178,6 +199,12 @@ void showPopup(juce::Component *parent, juce::Rectangle<int> anchorBounds,
                      juce::jlimit(0, juce::jmax(0, bounds.getHeight() - height), anchorBounds.getY()), width, height);
   content->toFront(false);
   activePopup = content;
+}
+
+void chooseGrid(int index)
+{
+  if (auto *content = activePopup.getComponent())
+    content->choose(index);
 }
 
 } // namespace QuantizeTimeDialog

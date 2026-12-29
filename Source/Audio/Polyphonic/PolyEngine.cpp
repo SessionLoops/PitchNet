@@ -191,6 +191,8 @@ Analysis analyze(const float* mono, int numSamples, const Params& params, const 
     out.numSamples = numSamples;
     if (mono == nullptr || numSamples <= 0)
         return out;
+    if (params.detectionMode == DetectionMode::Percussive)
+        return findSlices(mono, numSamples, params, cancel);
     auto report = [&](float v) { if (progress) progress(v); };
     Context ctx;
     std::vector<Candidate> active;
@@ -222,6 +224,19 @@ Analysis detect(const float* mono, int numSamples, const Params& params, const E
     out.numSamples = numSamples;
     if (mono == nullptr || numSamples <= 0)
         return out;
+    if (params.detectionMode == DetectionMode::Percussive)
+    {
+        out = findSlices(mono, numSamples, params, cancel);
+        if (levels != nullptr)
+        {
+            levels->assign(out.notes.size(), {});
+            for (size_t i = 0; i < out.notes.size(); ++i)
+                for (const auto& m : out.masks[i].partials)
+                    (*levels)[i].push_back(m.amplitude);
+        }
+        out.masks.assign(out.notes.size(), {});
+        return out;
+    }
     // the notes are the whole job here: their part of the analysis is reported as all of it
     auto report = [&](float v) { if (progress) progress(std::min(1.0f, v / 0.65f)); };
     Context ctx;
@@ -255,6 +270,8 @@ Analysis restore(const float* mono, int numSamples, const Params& params, std::v
     out.masks.assign(out.notes.size(), {});
     if (mono == nullptr || numSamples <= 0)
         return out;
+    if (params.detectionMode == DetectionMode::Percussive)
+        return out.notes.empty() ? out : findSlices(mono, numSamples, params, cancel, std::move(out.notes));
     auto report = [&](float v) { if (progress) progress(v); };
     auto cancelled = [&] { return cancel != nullptr && cancel->load(); };
 

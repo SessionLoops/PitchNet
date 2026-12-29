@@ -52,7 +52,7 @@ namespace polyphonic
  * same search, steered by neural evidence. Learned: read from evidence with onsets (NoteNet, NoteEvidence::onset),
  * pitched on the recording. Each falls back to the one before it without the evidence it needs.
  */
-enum class DetectionMode { Harmonic, NeuralGuided, Learned };
+enum class DetectionMode { Harmonic, NeuralGuided, Learned, Percussive };   // Percussive: hits, not pitches (PolySlices.cpp)
 
 /**
  * What the sound model knows about one note over a few seconds, for a refiner that judges the shares better: every
@@ -191,7 +191,7 @@ struct Note
     int endFrame = 0;                  // inclusive
     std::vector<float> f0;             // Hz, one value per frame startFrame..endFrame
     float inharmonicity = 0.0f;        // B in f_h = h f0 sqrt(1 + B h^2)
-    double energy = 0.0;               // energy withdrawn during extraction
+    double energy = 0.0;               // energy withdrawn during extraction; Percussive: the hit's exact first sample
     float probability = 1.0f;          // purifier score
     bool active = true;                // false: candidate only (kept for "note assignment")
     int parent = -1;                   // for inactive overtone candidates: the note they belong to
@@ -245,6 +245,8 @@ struct Analysis
     std::vector<float> body;           // the recording's tone, dB every 1/12 octave from 30 Hz (Params::bodyHold); empty: not known
 
     double frameToSeconds(double frame) const { return frame * params.hop / params.sampleRate; }
+    /** When a note starts: its first frame, a hit to the sample. */
+    double startSeconds(const Note& n) const { return params.detectionMode == DetectionMode::Percussive ? n.energy / params.sampleRate : frameToSeconds(n.startFrame); }
 };
 
 /**
@@ -550,6 +552,14 @@ std::vector<std::vector<float>> renderRange(const Analysis& analysis,
 AudioSpan renderChange(const Analysis& analysis, const std::vector<std::vector<float>>& channels,
                        const std::map<int, NoteEdit>& previousEdits, const std::map<int, NoteEdit>& edits,
                        const std::atomic<bool>* cancel = nullptr, RenderCache* cache = nullptr);
+
+/** A sharp attack (a drum hit, a pick): its first sample, and how far it stands out of what sounded before it. */
+struct Hit
+{
+    int sample = 0;
+    float strength = 0.0f;
+};
+std::vector<Hit> findHits(const float* mono, int numSamples, double sampleRate, const std::atomic<bool>* cancel = nullptr);
 
 /** One note's separated signal (no edits), for auditioning/solo. */
 std::vector<float> extractNote(const Analysis& analysis, const std::vector<float>& channel, int noteIndex);

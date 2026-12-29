@@ -96,7 +96,8 @@ const std::vector<polyphonic::ChordSpan> &ChordLane::getDetectedChords(const Gri
 {
   const auto currentTake =
       project != nullptr && project->isPolyphonic() ? project->getPolyphonicTake() : nullptr;
-  if (currentTake == nullptr)
+  // (drum hits have a row on the keyboard, not a pitch: no chords)
+  if (currentTake == nullptr || (currentTake->analysis && currentTake->analysis->params.detectionMode == polyphonic::DetectionMode::Percussive))
   {
     detected.clear();
     detectedValid = false;

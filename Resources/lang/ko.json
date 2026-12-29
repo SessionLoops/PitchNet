@@ -394,5 +394,8 @@
   "tooltip.note_shape": "페이드와 어택",
   "shape.fade_in": "페이드 인",
   "shape.fade_out": "페이드 아웃",
-  "shape.attack": "어택"
+  "shape.attack": "어택",
+  "param.detector_percussive": "드럼",
+  "tooltip.detector_percussive": "드럼\n음정 대신 타격을 찾습니다(드럼 및 퍼커션용). 각 타격을 소리 전체와 함께 이동, 퀀타이즈, 레벨 조정, 피치 변경, 복사 또는 삭제할 수 있습니다.",
+  "quantize.track_hits": "트랙의 타격"
 }

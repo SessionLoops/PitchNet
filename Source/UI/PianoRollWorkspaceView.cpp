@@ -366,13 +366,18 @@ void PianoRollWorkspaceView::showTimeQuantizePopup()
     return;
   juce::Component::SafePointer<PianoRollWorkspaceView> safeThis(this);
   const auto anchor = juce::Rectangle<int>(pianoCard.getRight(), pianoCard.getY(), 0, 0);
-  QuantizeTimeDialog::showPopup(this, anchor, pianoRoll.getGridQuarterNotes(),
-      [safeThis](float amount, double quarterNotes) {
-        if (safeThis) safeThis->pianoRoll.previewTimeQuantize(amount, quarterNotes);
+  auto references = getQuantizeReferences ? getQuantizeReferences() : std::vector<QuantizeReference>{};
+  juce::StringArray tracks;
+  for (const auto &reference : references)
+    tracks.add(juce::String::fromUTF8(reference.name.c_str()));
+  pianoRoll.setQuantizeReferences(std::move(references));
+  QuantizeTimeDialog::showPopup(this, anchor, pianoRoll.getGridQuarterNotes(), tracks,
+      [safeThis](float amount, TimeGrid grid) {
+        if (safeThis) safeThis->pianoRoll.previewTimeQuantize(amount, grid);
       },
-      [safeThis](bool accepted, float amount, double quarterNotes) {
+      [safeThis](bool accepted, float amount, TimeGrid grid) {
         if (!safeThis) return;
-        safeThis->pianoRoll.finishTimeQuantize(accepted, amount, quarterNotes);
+        safeThis->pianoRoll.finishTimeQuantize(accepted, amount, grid);
         safeThis->refreshOverview();
       });
 }

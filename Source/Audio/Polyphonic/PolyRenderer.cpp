@@ -1660,6 +1660,8 @@ std::vector<std::vector<float>> render(const Analysis& A, const std::vector<std:
                                        const std::map<int, NoteEdit>& edits, const std::atomic<bool>* cancel,
                                        RenderCache* cache)
 {
+    if (A.params.detectionMode == DetectionMode::Percussive)
+        return detail::renderSlices(A, channels, edits, 0, -1, cancel, cache);
     const auto plan = planOf(A, channels, edits);
     auto out = synthesize(A, channels, plan.rest, {}, cancel, 0, -1, false, cache);
     if (out.empty())
@@ -1676,6 +1678,8 @@ std::vector<std::vector<float>> extractNotes(const Analysis& A, const std::vecto
 {
     if (noteIndices.empty())
         return std::vector<std::vector<float>>(channels.size(), std::vector<float>(channels.empty() ? 0 : channels[0].size(), 0.0f));
+    if (A.params.detectionMode == DetectionMode::Percussive)
+        return detail::renderSlices(A, channels, {}, 0, -1, cancel, nullptr, &noteIndices);
     return synthesize(A, channels, {}, noteIndices, cancel, 0, -1, takeBackground);
 }
 
@@ -1687,6 +1691,15 @@ AudioSpan renderNotes(const Analysis& A, const std::vector<std::vector<float>>& 
     span.channels.resize(channels.size());
     if (channels.empty() || channels[0].empty())
         return span;
+    if (A.params.detectionMode == DetectionMode::Percussive)
+    {
+        const auto range = detail::slicesRange(A, static_cast<int>(channels[0].size()), edits, noteIndices);
+        if (range.empty())
+            return span;
+        span.start = range.start;
+        span.channels = detail::renderSlices(A, channels, edits, range.start, range.end, cancel, nullptr, &noteIndices);
+        return span;
+    }
     const Params& p = A.params;
     const int H = p.hop, pad = p.fftSize / 2;
     // the frames these notes reach: their own (with their claim on what no note owns when they take
@@ -1879,6 +1892,8 @@ SampleRange changedRange(const Analysis& A, const std::vector<std::vector<float>
 {
     if (channels.empty())
         return {};
+    if (A.params.detectionMode == DetectionMode::Percussive)
+        return detail::slicesChanged(A, static_cast<int>(channels[0].size()), previousEdits, edits);
     return changedBetween(A, static_cast<int>(channels[0].size()), planOf(A, channels, previousEdits), planOf(A, channels, edits));
 }
 
@@ -1893,6 +1908,8 @@ std::vector<std::vector<float>> renderRange(const Analysis& A, const std::vector
     range.end = std::clamp(range.end, range.start, numSamples);
     if (range.empty())
         return std::vector<std::vector<float>>(channels.size());
+    if (A.params.detectionMode == DetectionMode::Percussive)
+        return detail::renderSlices(A, channels, edits, range.start, range.end, cancel, cache);
     const auto plan = planOf(A, channels, edits);
     auto out = synthesize(A, channels, plan.rest, {}, cancel, range.start, range.end, false, cache);
     if (out.empty())
@@ -1911,6 +1928,21 @@ AudioSpan renderChange(const Analysis& A, const std::vector<std::vector<float>>&
     span.channels.resize(channels.size());
     if (channels.empty() || channels[0].empty())
         return span;
+    if (A.params.detectionMode == DetectionMode::Percussive)
+    {
+        const auto range = detail::slicesChanged(A, static_cast<int>(channels[0].size()), previousEdits, edits);
+        if (range.empty())
+            return span;
+        span.start = range.start;
+        span.channels = detail::renderSlices(A, channels, edits, range.start, range.end, cancel, cache);
+        const auto was = detail::renderSlices(A, channels, previousEdits, range.start, range.end, cancel, cache);
+        if (span.channels.empty() || was.empty())
+            return {};   // cancelled
+        for (size_t c = 0; c < was.size(); ++c)
+            for (size_t i = 0; i < was[c].size(); ++i)
+                span.channels[c][i] -= was[c][i];
+        return span;
+    }
     const auto old = planOf(A, channels, previousEdits), now = planOf(A, channels, edits);
     // the changed notes only: their new edits, and their previous ones to take away
     std::map<int, NoteEdit> added, removed;
@@ -1947,7 +1979,7 @@ AudioSpan renderChange(const Analysis& A, const std::vector<std::vector<float>>&
 
 std::vector<float> extractNote(const Analysis& A, const std::vector<float>& channel, int noteIndex)
 {
-    auto out = synthesize(A, {channel}, {}, {std::max(0, noteIndex)}, nullptr);
+    auto out = extractNotes(A, {channel}, {std::max(0, noteIndex)});
     return out.empty() ? std::vector<float>{} : std::move(out[0]);
 }
 

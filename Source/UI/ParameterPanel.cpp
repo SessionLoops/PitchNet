@@ -361,7 +361,7 @@ ParameterPanel::ParameterPanel()
         radio->addListener(this);
     }
     // Shown instead of the engine radios for polyphonic takes.
-    for (auto* radio : { &harmonicDetectorToggle, &guidedDetectorToggle })
+    for (auto* radio : { &harmonicDetectorToggle, &guidedDetectorToggle, &percussiveDetectorToggle })
     {
         addChildComponent(radio);
         radio->setClickingTogglesState(true);
@@ -639,26 +639,29 @@ void ParameterPanel::resized()
     const auto engineFont = AppFont::getFont(15.0f);
     constexpr int radioInset = 30; // circle plus gap, as paintButton trims
 
-    const auto layOutRadioPair = [&](RadioButton& first, RadioButton& second)
+    const auto layOutRadios = [&](std::initializer_list<RadioButton*> radios)
     {
         auto row = engineRow;
-        const int firstTextWidth =
-            juce::GlyphArrangement::getStringWidthInt(engineFont, first.getButtonText());
-        const int secondTextWidth =
-            juce::GlyphArrangement::getStringWidthInt(engineFont, second.getButtonText());
-        const int totalTextWidth = juce::jmax(1, firstTextWidth + secondTextWidth);
-
+        const auto textWidth = [&](const RadioButton& radio)
+        { return juce::GlyphArrangement::getStringWidthInt(engineFont, radio.getButtonText()); };
+        int totalTextWidth = 0;
+        for (const auto* radio : radios)
+            totalTextWidth += textWidth(*radio);
+        const int gaps = static_cast<int>(radios.size()) - 1;
+        const int gap = gaps > 1 ? columnGap / 2 : columnGap;
         const int sharedTextWidth =
-            juce::jmax(0, row.getWidth() - columnGap - 2 * radioInset);
-        const int firstWidth =
-            radioInset + (sharedTextWidth * firstTextWidth) / totalTextWidth;
-
-        first.setBounds(row.removeFromLeft(firstWidth));
-        row.removeFromLeft(columnGap);
-        second.setBounds(row);
+            juce::jmax(0, row.getWidth() - gaps * gap - (gaps + 1) * radioInset);
+        for (auto* radio : radios)
+        {
+            const bool last = radio == *(radios.end() - 1);
+            radio->setBounds(last ? row
+                                  : row.removeFromLeft(radioInset + (sharedTextWidth * textWidth(*radio))
+                                                                        / juce::jmax(1, totalTextWidth)));
+            row.removeFromLeft(gap);
+        }
     };
-    layOutRadioPair(vocoderEngineToggle, psolaEngineToggle);
-    layOutRadioPair(harmonicDetectorToggle, guidedDetectorToggle);
+    layOutRadios({ &vocoderEngineToggle, &psolaEngineToggle });
+    layOutRadios({ &guidedDetectorToggle, &harmonicDetectorToggle, &percussiveDetectorToggle });
 
     bounds.removeFromTop(rowGap + 1);
     {
@@ -925,13 +928,14 @@ void ParameterPanel::buttonClicked(juce::Button* button)
         return;
     }
 
-    if (button == &harmonicDetectorToggle || button == &guidedDetectorToggle)
+    if (button == &harmonicDetectorToggle || button == &guidedDetectorToggle || button == &percussiveDetectorToggle)
     {
         if (project == nullptr)
             return;
         auto next = project->getAnalysisMode();
         const auto picked = button == &guidedDetectorToggle ? PolyphonicDetector::Guided
-                                                            : PolyphonicDetector::Harmonic;
+                            : button == &percussiveDetectorToggle ? PolyphonicDetector::Percussive
+                                                                  : PolyphonicDetector::Harmonic;
         // Clicking the active one would leave the group empty; put it back.
         refreshAnalysisCard();
         if (picked == next.detector)
@@ -1024,6 +1028,8 @@ void ParameterPanel::refreshLocalisedText()
     harmonicDetectorToggle.setButtonText(TR("param.detector_harmonic"));
     guidedDetectorToggle.setButtonText(TR("param.detector_guided"));
     harmonicDetectorToggle.setTooltip(TR("tooltip.detector_harmonic"));
+    percussiveDetectorToggle.setButtonText(TR("param.detector_percussive"));
+    percussiveDetectorToggle.setTooltip(TR("tooltip.detector_percussive"));
     guidedDetectorToggle.setTooltip(TR("tooltip.detector_guided"));
     uiSectionLabel.setText(TR("panel.ui"), juce::dontSendNotification);
     brightnessLabel.setText(TR("param.brightness"), juce::dontSendNotification);
@@ -1538,6 +1544,8 @@ void ParameterPanel::refreshAnalysisCard()
                                           juce::dontSendNotification);
     guidedDetectorToggle.setToggleState(detector == PolyphonicDetector::Guided,
                                         juce::dontSendNotification);
+    percussiveDetectorToggle.setToggleState(detector == PolyphonicDetector::Percussive,
+                                            juce::dontSendNotification);
     if (polyphonic == showsAnalysisCard)
         return;
 
@@ -1546,6 +1554,7 @@ void ParameterPanel::refreshAnalysisCard()
     psolaEngineToggle.setVisible(!polyphonic);
     harmonicDetectorToggle.setVisible(polyphonic);
     guidedDetectorToggle.setVisible(polyphonic);
+    percussiveDetectorToggle.setVisible(polyphonic);
     synthesisSectionLabel.setText(TR(polyphonic ? "panel.analysis" : "panel.rendering"),
                                   juce::dontSendNotification);
     // The device row belongs to AI Resynthesis, which polyphonic takes do not use.

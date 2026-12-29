@@ -1608,6 +1608,80 @@ int main()
         CHECK(std::fabs(level(swell[0], midiToHz(66), 1.2, 1.8) - level(x, e4, 1.2, 1.8)) < 2.0);
     }
 
+    // ---- 21g. the percussive mode: hits to the millisecond, an untouched take the recording itself, and hits moved, turned
+    //           down, deleted and pasted without a gap, a click or a trace elsewhere ----
+    {
+        const int n = static_cast<int>(3.0 * kRate);
+        std::vector<float> x(static_cast<size_t>(n), 0.0f);
+        const double at[] = { 0.25, 0.5, 0.76, 1.0, 1.24, 1.5, 1.75, 2.0 };
+        std::uint32_t seed = 7;
+        for (int k = 0; k < 8; ++k)
+            for (int i = static_cast<int>(at[k] * kRate); i < n; ++i)
+            {
+                const double t = (i - at[k] * kRate) / kRate;
+                seed = seed * 1664525u + 1013904223u;
+                const double noise = static_cast<double>(seed >> 8) / 8388608.0 - 1.0;
+                x[static_cast<size_t>(i)] += static_cast<float>(k % 4 == 0 ? 0.5 * std::exp(-t * 14.0) * std::sin(2.0 * 3.14159265358979 * (55.0 * t + 2.0 * (1.0 - std::exp(-t * 40.0))))
+                                                                          : (k % 4 == 2 ? 0.3 * std::exp(-t * 18.0) : 0.06 * std::exp(-t * 40.0)) * noise);
+            }
+        auto pm = params;
+        pm.detectionMode = polyphonic::DetectionMode::Percussive;
+        const auto A = polyphonic::analyze(x.data(), n, pm);
+        CHECK(A.notes.size() == 8);
+        for (int k = 0; k < 8; ++k)
+            CHECK(std::fabs(A.notes[static_cast<size_t>(k)].energy / kRate - at[k]) < 0.0025);
+        CHECK(A.notes[0].medianMidi() < 50.0f && A.notes[1].medianMidi() > 65.0f && A.notes[0].medianMidi() == A.notes[4].medianMidi());
+        const std::vector<std::vector<float>> in{ x, x };
+        CHECK(polyphonic::render(A, in, {}) == in);
+        const auto again = polyphonic::restore(x.data(), n, pm, A.notes);
+        CHECK(again.notes.size() == 8 && again.masks[3].partials.size() == A.masks[3].partials.size());
+
+        std::map<int, polyphonic::NoteEdit> edits;
+        edits[2].timeOffsetSeconds = -0.01;                    // the late one on the beat
+        edits[4].timeOffsetSeconds = 0.01;                     // the early one: the hit before it rings on into the gap
+        edits[6].gainDb = -6.0f;
+        const auto y = polyphonic::render(A, in, edits);
+        CHECK(y[0] == y[1]);
+        const int s2 = static_cast<int>(A.notes[2].energy), s4 = static_cast<int>(A.notes[4].energy), s6 = static_cast<int>(A.notes[6].energy), d = static_cast<int>(std::lround(0.01 * kRate));
+        for (int i = 0; i < 3000; ++i)
+        {
+            CHECK(y[0][static_cast<size_t>(s2 - d + i)] == x[static_cast<size_t>(s2 + i)]);
+            CHECK(y[0][static_cast<size_t>(s4 + d + i)] == x[static_cast<size_t>(s4 + i)]);
+            CHECK(std::fabs(y[0][static_cast<size_t>(s6 + i)] - 0.5011872f * x[static_cast<size_t>(s6 + i)]) < 1e-6f);
+        }
+        for (int i = 0; i < static_cast<int>(0.7 * kRate); ++i)
+            CHECK(y[0][static_cast<size_t>(i)] == x[static_cast<size_t>(i)]);
+        // a part and a change are the whole's
+        const auto range = polyphonic::changedRange(A, in, {}, edits);
+        CHECK(range.start > static_cast<int>(0.49 * kRate) && range.start < s2 && range.end <= static_cast<int>(2.0 * kRate) + 5);
+        const auto part = polyphonic::renderRange(A, in, edits, range);
+        const auto change = polyphonic::renderChange(A, in, {}, edits);
+        for (int i = range.start; i < range.end; ++i)
+        {
+            CHECK(part[0][static_cast<size_t>(i - range.start)] == y[0][static_cast<size_t>(i)]);
+            CHECK(std::fabs(x[static_cast<size_t>(i)] + change.channels[0][static_cast<size_t>(i - change.start)] - y[0][static_cast<size_t>(i)]) < 1e-6f);
+        }
+        // deleted: silence there; pasted: on top of what is there
+        std::map<int, polyphonic::NoteEdit> other;
+        other[0].mute = true;
+        other[polyphonic::kFirstCopyKey].copyOf = 2;
+        other[polyphonic::kFirstCopyKey].timeOffsetSeconds = 1.64;       // 0.76 -> 2.4 s
+        const auto z = polyphonic::render(A, in, other);
+        for (int i = static_cast<int>(0.26 * kRate); i < static_cast<int>(0.49 * kRate); ++i)
+            CHECK(z[0][static_cast<size_t>(i)] == 0.0f);
+        const int paste = s2 + static_cast<int>(std::lround(1.64 * kRate));
+        for (int i = 0; i < 2000; ++i)
+            CHECK(std::fabs(z[0][static_cast<size_t>(paste + i)] - x[static_cast<size_t>(paste + i)] - x[static_cast<size_t>(s2 + i)]) < 1e-6f);
+        // re-pitched, a kick keeps its length and its attack
+        std::map<int, polyphonic::NoteEdit> up;
+        up[0].semitones = 3.0f;
+        const auto w = polyphonic::render(A, in, up);
+        CHECK(w[0] != x);
+        for (int i = static_cast<int>(0.5 * kRate); i < n; ++i)
+            CHECK(w[0][static_cast<size_t>(i)] == x[static_cast<size_t>(i)]);
+        std::printf("percussive: 8 hits found, moved, turned down, deleted and pasted; nothing else touched\n");
+    }
+
     // ---- 21e. the body: a formant move changes the tone and not the pitch, note by note and as one sound alike; a held body
     //           keeps its peak where it is; the level stays; nothing else changes ----
     {

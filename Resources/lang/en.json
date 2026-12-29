@@ -523,5 +523,8 @@
   "tooltip.note_shape": "Fades and Attack",
   "shape.fade_in": "Fade In",
   "shape.fade_out": "Fade Out",
-  "shape.attack": "Attack"
+  "shape.attack": "Attack",
+  "param.detector_percussive": "Drums",
+  "tooltip.detector_percussive": "Drums\nFinds hits instead of pitches, for drums and percussion. Each hit can be moved, quantized, leveled, re-pitched, copied or deleted with all of its sound.",
+  "quantize.track_hits": "Hits of a Track"
 }

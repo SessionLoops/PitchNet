@@ -227,6 +227,16 @@ std::vector<std::vector<float>> shiftWhole(const std::vector<std::vector<float>>
                                            const Params& p, const std::atomic<bool>* cancel,
                                            const std::vector<float>& body = {}, double formant = 0.0);
 
+// ---- PolySlices.cpp ----
+/** The percussive analysis: a note per hit, from its attack to the next one's; its row on the keyboard says how bright it is. */
+Analysis findSlices(const float* mono, int numSamples, const Params& p, const std::atomic<bool>* cancel, std::vector<Note> notes = {});
+/** Samples [from, to) of a percussive take as edited. `only`: these notes on their own (keys of `edits`), nothing else. */
+std::vector<std::vector<float>> renderSlices(const Analysis& A, const std::vector<std::vector<float>>& channels, const std::map<int, NoteEdit>& edits,
+                                             int from, int to, const std::atomic<bool>* cancel, RenderCache* cache = nullptr, const std::vector<int>* only = nullptr);
+/** Where the notes in `keys` sound as edited, and where two sets of edits differ. */
+SampleRange slicesRange(const Analysis& A, int numSamples, const std::map<int, NoteEdit>& edits, const std::vector<int>& keys);
+SampleRange slicesChanged(const Analysis& A, int numSamples, const std::map<int, NoteEdit>& previous, const std::map<int, NoteEdit>& edits);
+
 // ---- PolySoundModel.cpp ----
 /** Analysis::body of a recording: its average power, a third of an octave smooth, flat below its lowest strong notes. */
 std::vector<float> bodyTone(const float* mono, int numSamples, double sampleRate);

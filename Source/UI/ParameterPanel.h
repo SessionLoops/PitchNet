@@ -194,6 +194,7 @@ private:
     // Same height as the Rendering card (the device row stays hidden).
     RadioButton harmonicDetectorToggle;
     RadioButton guidedDetectorToggle;
+    RadioButton percussiveDetectorToggle;
     bool showsAnalysisCard = false;
     void refreshAnalysisCard();
 

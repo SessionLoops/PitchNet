@@ -27,6 +27,7 @@ public:
   void showLevelingPopup();
   void showNoteShapePopup();
   std::function<std::vector<TrackPitchMacroTarget>()> getTrackPitchMacroTargets;
+  std::function<std::vector<QuantizeReference>()> getQuantizeReferences;
   void refreshOverview();
   void repaintOverviewViewport();
   void setOverviewVisible(bool visible);

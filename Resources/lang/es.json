@@ -516,5 +516,8 @@
   "tooltip.note_shape": "Fundidos y ataque",
   "shape.fade_in": "Fundido de entrada",
   "shape.fade_out": "Fundido de salida",
-  "shape.attack": "Ataque"
+  "shape.attack": "Ataque",
+  "param.detector_percussive": "Batería",
+  "tooltip.detector_percussive": "Batería\nEncuentra golpes en lugar de notas, para batería y percusión. Cada golpe se puede mover, cuantizar, nivelar, afinar, copiar o borrar con todo su sonido.",
+  "quantize.track_hits": "Golpes de una pista"
 }

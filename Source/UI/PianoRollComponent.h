@@ -158,8 +158,10 @@ public:
   /** The timing macro: selected notes (all of them when none is selected) drawn to a grid of `quarterNotes`, on the host's
    *  tempo. A preview only draws; finish makes it one undo step, or puts everything back. */
   double getGridQuarterNotes() const;
-  void previewTimeQuantize(float amount, double quarterNotes);
-  void finishTimeQuantize(bool accepted, float amount, double quarterNotes);
+  void previewTimeQuantize(float amount, const TimeGrid &grid);
+  void finishTimeQuantize(bool accepted, float amount, const TimeGrid &grid);
+  /** The tracks a TimeGrid's `track` counts in; their hits are found when one is first used. */
+  void setQuantizeReferences(std::vector<QuantizeReference> references);
   /** Fades and attack speed of the selected notes (every note when none is). */
   NoteShape getSelectedShape() const;
   void previewShape(const NoteShape &shape);
@@ -430,7 +432,10 @@ private:
   std::vector<Note *> levelingNotes;       // while its popup is open: the vocal notes and their volumes before
   std::vector<float> levelingVolumes;
   std::vector<float> leveledVolumes(float quietUp, float loudDown) const;
-  std::vector<NoteTimingState> quantizedTiming(float amount, double quarterNotes) const;
+  std::vector<NoteTimingState> quantizedTiming(float amount, const TimeGrid &grid) const;
+  std::function<double(double)> toTimeGrid(const TimeGrid &grid) const;
+  std::vector<QuantizeReference> quantizeReferences;
+  mutable std::vector<std::shared_ptr<const std::vector<double>>> quantizeHits;
   bool canSnapTimeToTimelineGrid() const;
   void refreshBeatGridOrigin();
   /** Drag Snap for timing drags (cycle, vocal note boundaries, polyphonic

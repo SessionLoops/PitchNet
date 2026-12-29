@@ -50,6 +50,9 @@ private:
     void syncHostLoopSnapshotFromPlayHead();
     void syncAAXARAPlayheadStateFromHost();
 
+    // When another track's notes start, or its recording's attacks, plus `offset`.
+    std::vector<double> hitsOfAraTrack(const juce::String &trackKey, double offset);
+
 #if JucePlugin_Enable_ARA
     bool syncInitialARASelectionFromHost();
     // Regions this plugin instance can edit, newest host state each call:

@@ -73,6 +73,8 @@ int main(int argc, char** argv)
                     return true;
                 });
         }
+        else if (pick(2))
+            p.detectionMode = polyphonic::DetectionMode::Percussive;
         const auto A = polyphonic::analyze(x[0].data(), n, p, ev.empty() ? nullptr : &ev);
         for (const auto& m : A.masks)
             for (float w : m.weights)
