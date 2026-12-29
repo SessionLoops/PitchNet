@@ -75,8 +75,9 @@ static std::shared_ptr<const polyphonic::ShareRefiner> shareDump(const std::vect
         stems.read(reinterpret_cast<char*>(t.x.data()), static_cast<std::streamsize>(4 * mono.size()));
         s->truth.push_back(std::move(t));
     }
-    s->out.open(outPath, std::ios::binary);
-    return std::make_shared<const polyphonic::ShareRefiner>([s](const polyphonic::SharePatch& q, std::vector<float>&) {
+    if (outPath != "ideal")
+        s->out.open(outPath, std::ios::binary);
+    return std::make_shared<const polyphonic::ShareRefiner>([s, ideal = outPath == "ideal"](const polyphonic::SharePatch& q, std::vector<float>& share) {
         constexpr int W = polyphonic::SharePatch::kWidth;
         const double k = s->p.hop / s->p.sampleRate;
         const Truth* best = nullptr;
@@ -102,6 +103,11 @@ static std::shared_ptr<const polyphonic::ShareRefiner> shareDump(const std::vect
                     const size_t b = static_cast<size_t>(q.bin[g] + o - W / 2);
                     want[i] = std::real(S[b] * std::conj(X[b])) / (std::norm(X[b]) + 1e-20f);
                 }
+        }
+        if (ideal)
+        {
+            share = std::move(want);           // the ceiling: what a perfect divider would give
+            return true;
         }
         const auto x = polyphonic::ShareNet::features(q);
         const int32_t head[] = {q.frames, q.harmonics};
