@@ -1195,7 +1195,8 @@ constexpr int kPolyphonicNotesVersion = 2;
 
 juce::String polyphonicDetectorId(polyphonic::DetectionMode mode)
 {
-    return mode == polyphonic::DetectionMode::NeuralGuided ? "guided" : "harmonic";
+    return mode == polyphonic::DetectionMode::Learned ? "learned"
+         : mode == polyphonic::DetectionMode::NeuralGuided ? "guided" : "harmonic";
 }
 } // namespace
 
@@ -1296,8 +1297,9 @@ void ProjectSerializer::polyphonicFromJson(Project& project, const juce::var& js
     restore->params = polyphonic::Params::forSampleRate(rate);
     restore->params.fftSize = static_cast<int>(json.getProperty("fftSize", restore->params.fftSize));
     restore->params.hop = static_cast<int>(json.getProperty("hop", restore->params.hop));
-    restore->params.detectionMode = json.getProperty("detector", "harmonic").toString() == "guided"
-                                        ? polyphonic::DetectionMode::NeuralGuided
+    const auto detector = json.getProperty("detector", "harmonic").toString();
+    restore->params.detectionMode = detector == "learned" ? polyphonic::DetectionMode::Learned
+                                    : detector == "guided" ? polyphonic::DetectionMode::NeuralGuided
                                         : polyphonic::DetectionMode::Harmonic;
     if (restore->params.fftSize <= 0 || restore->params.hop <= 0)
         return;

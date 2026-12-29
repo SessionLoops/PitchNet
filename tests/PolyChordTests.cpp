@@ -597,6 +597,45 @@ int main()
         std::printf("engine: chords before and after the masks are identical\n");
     }
 
+    // ---- extended and altered chords are named from their notes, and a melody's passing notes do not make one ----
+    {
+        struct Case { const char* name; std::vector<int> midi; };
+        const std::vector<Case> cases = {
+            { "C13", { 36, 52, 58, 62, 69 } }, { "Am11", { 45, 55, 60, 62, 64 } }, { "G7b9", { 43, 53, 59, 62, 68 } },
+            { "E7#9", { 40, 56, 62, 67, 71 } }, { "Cmaj9#11", { 36, 52, 55, 59, 62, 66 } }, { "G9sus4", { 43, 60, 62, 65, 69 } },
+            { "Fmaj13", { 41, 57, 60, 64, 67, 74 } }, { "C", { 36, 52, 55, 60 } }, { "Dm9", { 38, 53, 57, 60, 64 } },
+        };
+        for (const auto& c : cases)
+        {
+            std::vector<polyphonic::ChordNote> ns;
+            for (int m : c.midi)
+            {
+                polyphonic::ChordNote n;
+                n.endSeconds = 2.0;
+                n.midi = static_cast<float>(m);
+                ns.push_back(n);
+            }
+            if (std::string(c.name) == "C")            // a short A and D above it
+                for (int m : { 81, 86 })
+                {
+                    polyphonic::ChordNote n;
+                    n.startSeconds = 0.5;
+                    n.endSeconds = 0.75;
+                    n.midi = static_cast<float>(m);
+                    n.gain = 0.5;
+                    ns.push_back(n);
+                }
+            polyphonic::ChordOptions grid;
+            grid.beatSeconds = 1.0;
+            const auto spans = polyphonic::detectChords(ns, grid);
+            CHECK(spans.size() == 1);
+            if (spans[0].name != c.name)
+                std::printf("%s read as %s\n", c.name, spans[0].name.c_str());
+            CHECK(spans[0].name == c.name);
+        }
+        std::printf("extended and altered chords: %d named from their notes\n", static_cast<int>(cases.size()));
+    }
+
     std::printf("PolyChordTests passed\n");
     return 0;
 }

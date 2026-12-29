@@ -46,8 +46,32 @@
 namespace polyphonic
 {
 
-/** Candidate search strategy. NeuralGuided is experimental and needs neural evidence. */
-enum class DetectionMode { Harmonic, NeuralGuided };
+/**
+ * How notes are found. Harmonic: harmonic summation and cancellation, a learned filter on top. NeuralGuided: the
+ * same search, steered by neural evidence. Learned: read from evidence with onsets (NoteNet, NoteEvidence::onset),
+ * pitched on the recording. Each falls back to the one before it without the evidence it needs.
+ */
+enum class DetectionMode { Harmonic, NeuralGuided, Learned };
+
+/**
+ * What the sound model knows about one note over a few seconds, for a refiner that judges the shares better: every
+ * value is per frame, harmonic and bin (kWidth bins around the partial's own), as [frame][harmonic][bin].
+ */
+struct SharePatch
+{
+    static constexpr int kWidth = 13;
+    int note = 0;                      // index into the active notes
+    int firstFrame = 0, frames = 0, harmonics = 0;
+    int startFrame = 0, endFrame = 0;  // the note's own (it is modelled a few frames beyond)
+    float midi = 0.0f;
+    std::vector<float> self, others;   // model magnitude of this note, and of all others there
+    std::vector<float> noise, mix;     // noise floor and recording; mix < 0: no bin here
+    std::vector<int> bin;              // [frame][harmonic]: the centre bin
+    std::vector<float> offset;         // [frame][harmonic]: the partial's true place from that bin
+    size_t cells() const { return static_cast<size_t>(frames) * harmonics * kWidth; }
+};
+/** Fills `share` (0..1, one per cell: this note's part of the bin); false leaves the model's own shares. */
+using ShareRefiner = std::function<bool(const SharePatch&, std::vector<float>& share)>;
 
 struct Params
 {
@@ -99,6 +123,14 @@ struct Params
         return mode == DetectionMode::NeuralGuided ? guidedActivationThreshold : activationThreshold;
     }
 
+    // ---- notes read from evidence with onsets (DetectionMode::Learned) ----
+    float decodeOn = 0.75f;            // a key sounds once its evidence reaches this,
+    float decodeKeep = 0.4f;           // for as long as it stays above this
+    float decodeOnset = 0.55f;         // onset evidence that starts a note, or a new stroke of one
+    float decodeUnsure = 0.25f;        // kept as a candidate from here
+    float decodeMinSeconds = 0.06f;
+    float tailSeconds = 3.0f;          // how long a note may ring on after the evidence has let go of it
+
     // ---- sound model / masks ----
     int nmfIterations = 40;
     int nmfHarmonics = 40;
@@ -112,10 +144,14 @@ struct Params
     float shareNoise = 0.1f;
     float unexplainedBelow = 0.1f;     // a bin modelled below this much of its level is not the notes'
     float nmfMaxHz = 12000.0f;
+    std::shared_ptr<const ShareRefiner> refiner;   // learned shares (ShareNet); none: the model's own
     int preFrames = 3;                 // masks start this many frames before a note begins
     int postFrames = 3;
 
     // ---- rendering ----
+    int wholeNotes = 3;                // this many notes together that all move alike are moved as one sound (0: never),
+    int wholeRun = 6;                  // or this many one after another, such as a bass line
+    double wholeSplitHz = 1000.0;      // below the quietest gap near here, partials are read with the long window: close voicings
     float stretchAttackSeconds = 0.08f; // a stretched note's first part keeps its speed
     float cutFadeSeconds = 0.15f;      // a shortened note fades out over this long before its new end
     // Lengthening a DECAYING note (piano, harp): its level falls faster than this after the attack
@@ -215,6 +251,7 @@ struct NoteEvidence
 {
     std::vector<float> frameTimes;     // seconds, ascending
     std::vector<float> note;           // [frames x 88]
+    std::vector<float> onset;          // [frames x 88]: how likely each starts there; empty when not known
     bool empty() const { return frameTimes.empty(); }
 };
 
@@ -470,14 +507,14 @@ struct SampleRange
 };
 
 /**
- * The samples of render() that can differ between `previousEdits` and `edits` over
- * `numSamples` of audio (the channels' length): the samples of every frame a changed note
- * reaches under its old or new edit. Outside the range the two renders are identical, and
+ * The samples of render() that can differ between `previousEdits` and `edits`: the samples
+ * of every frame a changed note reaches under its old or new edit, and of every stretch that
+ * is, or was, moved as one sound (Params::wholeNotes). Outside the range the two renders are identical, and
  * renderRange() over it gives exactly the samples render(edits) has there, so the previous render
  * with this range replaced IS the new render. Empty when nothing changed. The cost of a
  * re-render then follows the change, not the number of edits or the length of the recording.
  */
-SampleRange changedRange(const Analysis& analysis, int numSamples,
+SampleRange changedRange(const Analysis& analysis, const std::vector<std::vector<float>>& channels,
                          const std::map<int, NoteEdit>& previousEdits,
                          const std::map<int, NoteEdit>& edits);
 

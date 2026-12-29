@@ -45,8 +45,38 @@ int main(int argc, char** argv)
                 if (kind == 5 && pick(4000) == 0) v = 1.0f;
                 if (kind == 6) v *= 1.0e-5f;
             }
-        const auto p = polyphonic::Params::forSampleRate(rate);
-        const auto A = polyphonic::analyze(x[0].data(), n, p);
+        auto p = polyphonic::Params::forSampleRate(rate);
+        // two in three: notes read from evidence (here random blocks, steps, spikes and nonsense values),
+        // half of those with a refiner that answers at random, sometimes not at all
+        polyphonic::NoteEvidence ev;
+        if (pick(3) != 0)
+        {
+            p.detectionMode = polyphonic::DetectionMode::Learned;
+            const int frames = 1 + static_cast<int>(n / rate * 86.13);
+            for (int t = 0; t < frames; ++t) ev.frameTimes.push_back(static_cast<float>(t * 256 / 22050.0));
+            ev.note.assign(static_cast<size_t>(frames) * 88, 0.02f);
+            ev.onset = ev.note;
+            for (int b = 0; b < pick(14); ++b)
+            {
+                const int k = pick(88), from2 = pick(frames), to = std::min(frames, from2 + 1 + pick(60));
+                for (int t = from2; t < to; ++t)
+                    ev.note[static_cast<size_t>(t) * 88 + static_cast<size_t>(std::clamp(k + (pick(9) == 0 ? 1 : 0), 0, 87))] = static_cast<float>(u(0.1, 1.0));
+                if (pick(3)) ev.onset[static_cast<size_t>(from2) * 88 + static_cast<size_t>(k)] = 0.9f;
+            }
+            if (pick(6) == 0) for (auto& v : ev.onset) v = static_cast<float>(u(0, 1));
+            if (pick(2))
+                p.refiner = std::make_shared<const polyphonic::ShareRefiner>([seed](const polyphonic::SharePatch& q, std::vector<float>& share) {
+                    std::mt19937 g(static_cast<unsigned>(seed * 31 + q.note * 7 + q.firstFrame));
+                    if (g() % 5 == 0) return false;
+                    share.resize(q.cells());
+                    for (auto& v : share) v = static_cast<float>(g() % 1400) / 1000.0f - 0.2f;
+                    return true;
+                });
+        }
+        const auto A = polyphonic::analyze(x[0].data(), n, p, ev.empty() ? nullptr : &ev);
+        for (const auto& m : A.masks)
+            for (float w : m.weights)
+                if (!(w >= 0.0f && w <= 1.0001f)) { std::printf("FAILED: case %d: a share of %g\n", seed, w); return 1; }
         notes += static_cast<int>(A.notes.size());
         std::map<int, polyphonic::NoteEdit> edits, before;
         auto running = polyphonic::render(A, x, edits);
@@ -78,7 +108,7 @@ int main(int argc, char** argv)
                 if (static_cast<int>(c.size()) != n) fail("length");
                 for (float v : c) { if (!std::isfinite(v)) fail("not a number"); if (std::fabs(v) > 12.0 * top) fail("far too loud"); }
             }
-            const auto range = polyphonic::changedRange(A, n, before, edits);
+            const auto range = polyphonic::changedRange(A, x, before, edits);
             const auto part = polyphonic::renderRange(A, x, edits, range);
             for (size_t c = 0; c < part.size(); ++c)
                 for (size_t i = 0; i < part[c].size(); ++i) running[c][static_cast<size_t>(range.start) + i] = part[c][i];

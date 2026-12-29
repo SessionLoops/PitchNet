@@ -584,7 +584,7 @@ private:
   // session finds it again.
   struct AraTrackMode {
     AnalysisMode mode = AnalysisMode::Vocal;
-    PolyphonicDetector detector = PolyphonicDetector::Harmonic;
+    PolyphonicDetector detector = PolyphonicDetector::Guided;
     bool userChosen = false;
   };
   std::map<juce::String, AraTrackMode> araTrackModes;

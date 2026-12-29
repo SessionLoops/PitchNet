@@ -50,7 +50,7 @@ struct AnalysisModeState
     double audibleSeconds = -1.0;  // length of the excerpt that was classified
 
     /** Polyphonic takes: the engine's candidate search. */
-    PolyphonicDetector detector = PolyphonicDetector::Harmonic;
+    PolyphonicDetector detector = PolyphonicDetector::Guided;
 
     bool operator==(const AnalysisModeState& o) const
     {

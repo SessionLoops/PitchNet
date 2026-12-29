@@ -11,7 +11,7 @@ import numpy as np
 from scipy.io import wavfile
 from scipy.ndimage import median_filter
 from scipy.signal import butter,sosfilt
-P=argparse.ArgumentParser(); P.add_argument('dir'); P.add_argument('--cli',required=True); P.add_argument('--model',required=True); P.add_argument('--out',required=True); P.add_argument('--jobs',type=int,default=6); P.add_argument('--shifts',default='2,-3,5'); P.add_argument('--detector',default='harmonic'); P.add_argument('--only',default=''); A=P.parse_args()
+P=argparse.ArgumentParser(); P.add_argument('dir'); P.add_argument('--cli',required=True); P.add_argument('--model',required=True); P.add_argument('--out',required=True); P.add_argument('--jobs',type=int,default=6); P.add_argument('--shifts',default='2,-3,5'); P.add_argument('--detector',default='harmonic'); P.add_argument('--only',default=''); P.add_argument('--args',default='',help='more arguments for the cli, e.g. --args="--shares sharenet.onnx"'); A=P.parse_args()
 fs=44100; HP=butter(4,6000,'high',fs=fs,output='sos'); AT=butter(2,700,'high',fs=fs,output='sos')
 def rd(p):
     x=wavfile.read(p)[1]; x=x.astype(float)/(32768 if x.dtype==np.int16 else 2147483648 if x.dtype==np.int32 else 1); return x if x.ndim==1 else x[:,0]
@@ -53,7 +53,7 @@ def one(p):
     if pw(x)<1e-9: return name,None
     x=x*min(1.,.9/np.abs(x).max()); r={}
     with tempfile.TemporaryDirectory() as d:
-        i=d+'/i.wav'; o=d+'/o.wav'; wavfile.write(i,fs,x.astype(np.float32)); run=lambda *a:subprocess.run([A.cli,i,'--model',A.model,'--detector',A.detector,*a],capture_output=True)
+        i=d+'/i.wav'; o=d+'/o.wav'; wavfile.write(i,fs,x.astype(np.float32)); run=lambda *a:subprocess.run([A.cli,i,'--model',A.model,'--detector',A.detector,*A.args.split(),*a],capture_output=True)
         os.mkdir(d+'/s'); run('--json',d+'/n.json','--solo-all',d+'/s','--out',o)
         N=json.load(open(d+'/n.json'))['notes']; act=[k for k,q in enumerate(N) if q['active']]; y=rd(o)[:len(x)]
         tot=np.zeros(len(x))

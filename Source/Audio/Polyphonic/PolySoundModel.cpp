@@ -36,6 +36,117 @@ struct Entry
 
 namespace
 {
+// Learned shares. `contrib` holds each entry's model power; `order` lists the entries cell by cell.
+void refineShares(const ShareRefiner& refiner, const std::vector<Candidate>& notes, const std::vector<int>& idx,
+                  const std::vector<Entry>& entries, const std::vector<size_t>& order, const std::vector<int>& cell,
+                  const std::vector<double>& contrib, const std::vector<double>& cellV, const std::vector<double>& cellNoise,
+                  const std::vector<int>& first, const std::vector<int>& last, int H, std::vector<float>& shares)
+{
+    constexpr int W = SharePatch::kWidth;
+    constexpr float kShareFrom = 0.01f;    // others at this share of the bin: the learned share counts in full
+    const int N = static_cast<int>(idx.size());
+    // per entry: the whole model magnitude of its note in its cell (neighbouring harmonics can meet there), and of the others
+    std::vector<float> self(entries.size()), others(entries.size()), part(entries.size());
+    for (size_t q = 0; q < order.size();)
+    {
+        size_t r = q;
+        while (r < order.size() && cell[order[r]] == cell[order[q]])
+            ++r;
+        double all = 0.0;
+        for (size_t s = q; s < r; ++s)
+            all += std::sqrt(contrib[order[s]]);
+        for (size_t s = q; s < r; ++s)
+        {
+            double own = 0.0;
+            for (size_t u = q; u < r; ++u)
+                if (entries[order[u]].note == entries[order[s]].note)
+                    own += std::sqrt(contrib[order[u]]);
+            self[order[s]] = static_cast<float>(own);
+            others[order[s]] = static_cast<float>(std::max(0.0, all - own));
+            part[order[s]] = static_cast<float>(std::sqrt(contrib[order[s]]) / (own + 1e-30));
+        }
+        q = r;
+    }
+    std::vector<std::vector<size_t>> byNote(static_cast<size_t>(N));
+    for (size_t e = 0; e < entries.size(); ++e)
+        byNote[static_cast<size_t>(entries[e].note)].push_back(e);
+    std::vector<float> learned(entries.size(), -1.0f);
+    for (int q = 0; q < N; ++q)
+    {
+        const auto& own = byNote[static_cast<size_t>(q)];
+        if (own.empty())
+            continue;
+        SharePatch s;
+        s.note = idx[static_cast<size_t>(q)];
+        const auto& n = notes[static_cast<size_t>(s.note)];
+        s.firstFrame = first[static_cast<size_t>(q)];
+        s.frames = last[static_cast<size_t>(q)] - s.firstFrame + 1;
+        for (size_t e : own)
+            s.harmonics = std::max(s.harmonics, entries[e].harm + 1);
+        s.harmonics = std::min(s.harmonics, H);
+        s.startFrame = n.start;
+        s.endFrame = n.end;
+        s.midi = n.midi();
+        s.self.assign(s.cells(), 0.0f);
+        s.others = s.noise = s.self;
+        s.mix.assign(s.cells(), -1.0f);
+        s.bin.assign(static_cast<size_t>(s.frames) * s.harmonics, 0);
+        s.offset.assign(s.bin.size(), 0.0f);
+        auto place = [&](const Entry& en) {
+            const int o = en.k - roundHalfEven(en.kc) + W / 2;
+            return o < 0 || o >= W ? static_cast<size_t>(-1)
+                                   : (static_cast<size_t>(en.t - s.firstFrame) * s.harmonics + static_cast<size_t>(en.harm)) * W + static_cast<size_t>(o);
+        };
+        for (size_t e : own)
+        {
+            const size_t i = place(entries[e]);
+            if (i == static_cast<size_t>(-1))
+                continue;
+            s.self[i] = self[e];
+            s.others[i] = others[e];
+            s.noise[i] = static_cast<float>(cellNoise[static_cast<size_t>(cell[e])]);
+            s.mix[i] = static_cast<float>(cellV[static_cast<size_t>(cell[e])]);
+            s.bin[i / W] = roundHalfEven(entries[e].kc);
+            s.offset[i / W] = entries[e].kc - static_cast<float>(roundHalfEven(entries[e].kc));
+        }
+        std::vector<float> share;
+        if (!refiner(s, share) || share.size() != s.cells())
+            continue;                  // this note keeps the model's own
+        for (size_t e : own)
+        {
+            const size_t i = place(entries[e]);
+            if (i != static_cast<size_t>(-1))
+            {
+                // only where another note is there to share with: elsewhere the model's own answer is the better one
+                const float mix = s.mix[i], met = std::clamp(s.others[i] / (kShareFrom * mix + 1e-12f), 0.0f, 1.0f);
+                learned[e] = met * std::clamp(share[i], 0.0f, 1.0f) * part[e] + (1.0f - met) * shares[e];
+            }
+        }
+    }
+    // the network divides what the notes have there; how much that is together, the model has already said
+    // (left to itself it claims a little less than all, which stays behind when a whole chord is moved)
+    for (size_t q = 0; q < order.size();)
+    {
+        size_t r = q;
+        float before = 0.0f, sum = 0.0f;
+        bool any = false;
+        for (; r < order.size() && cell[order[r]] == cell[order[q]]; ++r)
+        {
+            const size_t e = order[r];
+            any = any || learned[e] >= 0.0f;
+            before += shares[e];
+            sum += learned[e] >= 0.0f ? learned[e] : shares[e];
+        }
+        const float k = sum > 1e-6f ? std::min(before, 1.0f) / sum : 0.0f;
+        for (size_t s = q; any && k > 0.0f && s < r; ++s)
+        {
+            const size_t e = order[s];
+            shares[e] = std::min(1.0f, (learned[e] >= 0.0f ? learned[e] : shares[e]) * k);
+        }
+        q = r;
+    }
+}
+
 // One NMF solve over frames [lo, hi) for the notes in `idx`; masks are stored for [coreLo, coreHi).
 void nmfBlock(const Context& ctx, const std::vector<Candidate>& notes, const std::vector<int>& idx,
               int lo, int hi, int coreLo, int coreHi, Analysis& out)
@@ -227,6 +338,12 @@ void nmfBlock(const Context& ctx, const std::vector<Candidate>& notes, const std
     for (int c = 0; c < numCells; ++c)
         Vh[static_cast<size_t>(c)] = std::max(Vh[static_cast<size_t>(c)], square(p.unexplainedBelow * cellV[static_cast<size_t>(c)]));
 
+    std::vector<float> shares(entries.size());
+    for (size_t e = 0; e < entries.size(); ++e)
+        shares[e] = static_cast<float>(contrib[e] / (Vh[static_cast<size_t>(cell[e])] + 1e-30));
+    if (p.refiner && *p.refiner)
+        refineShares(*p.refiner, notes, idx, entries, order, cell, contrib, cellV, cellNoise, first, last, H, shares);
+
     std::vector<size_t> byKey;
     for (size_t e = 0; e < entries.size(); ++e)
         if (entries[e].t >= coreLo && entries[e].t < coreHi)
@@ -265,7 +382,7 @@ void nmfBlock(const Context& ctx, const std::vector<Candidate>& notes, const std
         {
             const size_t e = byKey[s];
             nm.weights[static_cast<size_t>(pm.weightOffset + entries[e].k - kLo)] =
-                static_cast<float>(contrib[e] / (Vh[static_cast<size_t>(cell[e])] + 1e-30));
+                shares[e];
         }
         nm.partials.push_back(pm);
         q = r;

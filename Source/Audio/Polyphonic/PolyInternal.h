@@ -169,7 +169,8 @@ float hzToField(float hz, const Params& p);
 float fieldToHz(float c, const Params& p);
 std::vector<Candidate> extractCandidates(Context& ctx, const std::atomic<bool>* cancel);
 void pruneCandidates(const Context& ctx, std::vector<Candidate>& cands);
-void refineCandidates(const Context& ctx, std::vector<Candidate>& cands);
+/** Pitch from the spectral peaks at the partials; never further than maxCents from the candidate's own path. */
+void refineCandidates(const Context& ctx, std::vector<Candidate>& cands, float maxCents = 1200.0f);
 std::vector<float> harmonicEnvelope(const Context& ctx, const Candidate& n, int numHarmonics, int t0, int t1);
 /** envMax: the maximum of env when the caller already has it (computed otherwise). */
 bool isReattack(const std::vector<float>& env, int i, float ratio = 2.0f, float floorRel = 0.1f, float envMax = -1.0f);
@@ -186,9 +187,42 @@ std::vector<Candidate> splitReattacks(const Context& ctx, const std::vector<Cand
 std::vector<Candidate> mergeFragments(const Context& ctx, std::vector<Candidate> notes, bool overlapsOnly = false);
 void refineOnsets(const Context& ctx, std::vector<Candidate>& notes);
 
+/** The harmonic-sum landscape, frame by frame: each(t, row, firstField, count). */
+void landscape(const Context& ctx, const std::function<void(int, const float*, int, int)>& each);
+
+// ---- PolyNoteDecoder.cpp ----
+/** A note rings on after the evidence has let go of it: it ends where its own partials have died away or are another's. */
+void followTails(const Context& ctx, std::vector<Candidate>& notes);
+/** After refinement: one pitch between two keys (a slide, wide vibrato, a take off concert pitch) read as both is one note. */
+void joinDoubled(const Context& ctx, std::vector<Candidate>& notes);
+/** The notes evidence with onsets (NoteEvidence::onset) says are there, and in `unsure` what it only half believes. */
+std::vector<Candidate> decodeNotes(const Context& ctx, const NoteEvidence& evidence, std::vector<Candidate>& unsure);
+
 // ---- PolyPurifier.cpp ----
 void scoreCandidates(const Context& ctx, std::vector<Candidate>& cands, const NoteEvidence* evidence,
                      std::vector<CandidateFeatures>* exportTo = nullptr);
+
+// ---- PolyRenderer.cpp ----
+/** Where the recording's attack near a note's first frame is, in frames, and how sharply it rises (power). */
+double attackFrame(const std::vector<std::vector<float>>& channels, int startFrame, const Params& p, double* rise = nullptr);
+
+// ---- PolyWholeShift.cpp ----
+/** A stretch of the recording in which every note moves alike, moved as one sound. */
+struct WholeSpan
+{
+    int from = 0, to = 0;              // samples
+    int fadeOut = 0;                   // samples before `to` over which it returns to the recording
+    float semitones = 0.0f, gainDb = 0.0f;
+    std::vector<int> notes;            // the notes it plays (their own edits are then left out)
+    bool operator==(const WholeSpan& o) const
+    {
+        return from == o.from && to == o.to && fadeOut == o.fadeOut && semitones == o.semitones && gainDb == o.gainDb && notes == o.notes;
+    }
+};
+std::vector<WholeSpan> wholeSpans(const Analysis& A, const std::vector<std::vector<float>>& channels, const std::map<int, NoteEdit>& edits);
+/** Samples [from, to) of the recording, moved as a whole; depends on nothing outside them. */
+std::vector<std::vector<float>> shiftWhole(const std::vector<std::vector<float>>& channels, int from, int to, double semitones,
+                                           const Params& p, const std::atomic<bool>* cancel);
 
 // ---- PolySoundModel.cpp ----
 // `progress` (optional) gets the share of the recording done, 0..1, after each block.

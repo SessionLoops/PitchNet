@@ -40,6 +40,55 @@
 
 namespace polyphonic
 {
+namespace detail
+{
+/**
+ * Where a note's attack is, in frames (fractional): the sharpest rise of the recording's upper range from
+ * four frames before its first frame to three after, or the frame before it if nothing rises (a slow start).
+ */
+double attackFrame(const std::vector<std::vector<float>>& channels, int startFrame, const Params& p, double* rise)
+{
+    const int H = p.hop, step = std::max(1, static_cast<int>(p.sampleRate / 1000.0));   // 1 ms
+    const int first = (startFrame - 4) * H, count = 7 * H / step, before = 8, after = 4;
+    std::vector<double> level(static_cast<size_t>(count + before + after), 1e-10);
+    for (const auto& x : channels)
+        for (size_t b = 0; b < level.size(); ++b)
+            for (int i = 0; i < step; ++i)
+            {
+                const int at = first + (static_cast<int>(b) - before) * step + i;
+                if (at < 1 || at >= static_cast<int>(x.size()))
+                    continue;
+                const double d = x[static_cast<size_t>(at)] - x[static_cast<size_t>(at - 1)];
+                level[b] += d * d;
+            }
+    double best = 4.0;   // 6 dB
+    double frame = startFrame - 1;
+    for (int b = 0; b < count; ++b)
+    {
+        if (first + (b - before) * step < 1)
+            continue;   // the start of the recording is not an attack
+        double old = 0.0, now = 0.0;
+        for (int k = 0; k < before; ++k)
+            old += level[static_cast<size_t>(b + k)] / before;
+        for (int k = 0; k < after; ++k)
+            now += level[static_cast<size_t>(b + before + k)] / after;
+        if (now > best * old)
+        {
+            best = now / old;
+            frame = (first + b * step) / static_cast<double>(H);
+        }
+    }
+    if (rise != nullptr)
+        *rise = best;
+    return frame;
+}
+} // namespace detail
+
+using detail::WholeSpan;
+using detail::attackFrame;
+using detail::shiftWhole;
+using detail::wholeSpans;
+
 
 float Note::medianMidi() const
 {
@@ -111,47 +160,6 @@ Envelope noteEnvelope(const NoteMasks& nm, double sampleRate)
         e.a = std::move(s);
     }
     return e;
-}
-
-/**
- * Where a note's attack is, in frames (fractional): the sharpest rise of the recording's upper range from
- * four frames before its first frame to three after, or the frame before it if nothing rises (a slow start).
- */
-double attackFrame(const std::vector<std::vector<float>>& channels, int startFrame, const Params& p, double* rise = nullptr)
-{
-    const int H = p.hop, step = std::max(1, static_cast<int>(p.sampleRate / 1000.0));   // 1 ms
-    const int first = (startFrame - 4) * H, count = 7 * H / step, before = 8, after = 4;
-    std::vector<double> level(static_cast<size_t>(count + before + after), 1e-10);
-    for (const auto& x : channels)
-        for (size_t b = 0; b < level.size(); ++b)
-            for (int i = 0; i < step; ++i)
-            {
-                const int at = first + (static_cast<int>(b) - before) * step + i;
-                if (at < 1 || at >= static_cast<int>(x.size()))
-                    continue;
-                const double d = x[static_cast<size_t>(at)] - x[static_cast<size_t>(at - 1)];
-                level[b] += d * d;
-            }
-    double best = 4.0;   // 6 dB
-    double frame = startFrame - 1;
-    for (int b = 0; b < count; ++b)
-    {
-        if (first + (b - before) * step < 1)
-            continue;   // the start of the recording is not an attack
-        double old = 0.0, now = 0.0;
-        for (int k = 0; k < before; ++k)
-            old += level[static_cast<size_t>(b + k)] / before;
-        for (int k = 0; k < after; ++k)
-            now += level[static_cast<size_t>(b + before + k)] / after;
-        if (now > best * old)
-        {
-            best = now / old;
-            frame = (first + b * step) / static_cast<double>(H);
-        }
-    }
-    if (rise != nullptr)
-        *rise = best;
-    return frame;
 }
 
 constexpr double kHardRise = 10.0;   // 10 dB within 4 ms: an attack sharp enough for its smear to be heard
@@ -859,6 +867,14 @@ private:
 
 struct RenderCache
 {
+    struct Whole
+    {
+        int from = 0, to = 0;
+        float semitones = 0.0f;
+        std::vector<std::vector<float>> audio;
+    };
+    std::vector<Whole> whole;                  // spans moved as one sound (the last few)
+
     const Analysis* analysis = nullptr;
     int numFrames = -1;
     int numChannels = -1;
@@ -874,7 +890,11 @@ std::shared_ptr<RenderCache> makeRenderCache(size_t maxBytes)
 
 size_t renderCacheBytes(const RenderCache& cache)
 {
-    return cache.background.bytes;
+    size_t bytes = cache.background.bytes;
+    for (const auto& w : cache.whole)
+        for (const auto& c : w.audio)
+            bytes += c.size() * sizeof(float);
+    return bytes;
 }
 
 namespace
@@ -920,6 +940,7 @@ std::vector<std::vector<float>> synthesize(const Analysis& A, const std::vector<
         cache->numFrames = T;
         cache->numChannels = numCh;
         cache->background.reset(T);
+        cache->whole.clear();
     }
     const auto window = detail::hannPeriodic(N);
     const float scale = std::accumulate(window.begin(), window.end(), 0.0f) / 2.0f;
@@ -1548,11 +1569,79 @@ StretchMap stretchMap(const Analysis& A, int note, const NoteEdit& edit)
     return m;
 }
 
+namespace
+{
+/** The edits as they are rendered: what moves as one sound (wholeSpans), and the other notes' edits. */
+struct Plan
+{
+    std::vector<WholeSpan> spans;
+    std::map<int, NoteEdit> rest;
+};
+
+Plan planOf(const Analysis& A, const std::vector<std::vector<float>>& channels, const std::map<int, NoteEdit>& edits)
+{
+    Plan plan{ wholeSpans(A, channels, edits), edits };
+    for (const auto& span : plan.spans)
+        for (int i : span.notes)
+            plan.rest.erase(i);
+    return plan;
+}
+
+/** Adds `sign` times what a span changes (its moved sound in place of the recording) to out, which starts at sample `start`. */
+bool addSpan(const Analysis& A, const std::vector<std::vector<float>>& channels, const WholeSpan& span, float sign, int start,
+             std::vector<std::vector<float>>& out, const std::atomic<bool>* cancel, RenderCache* cache)
+{
+    const int end = start + (out.empty() ? 0 : static_cast<int>(out[0].size()));
+    const int from = std::max(start, span.from), to = std::min(end, span.to);
+    if (to <= from)
+        return true;
+    std::vector<std::vector<float>> fresh;
+    const std::vector<std::vector<float>>* moved = nullptr;
+    if (cache != nullptr)
+        for (const auto& w : cache->whole)
+            if (w.from == span.from && w.to == span.to && w.semitones == span.semitones)
+                moved = &w.audio;
+    if (moved == nullptr)
+    {
+        fresh = shiftWhole(channels, span.from, span.to, span.semitones, A.params, cancel);
+        if (cancel != nullptr && cancel->load())
+            return false;
+        moved = &fresh;
+        if (cache != nullptr)
+        {
+            if (cache->whole.size() >= 2)
+                cache->whole.erase(cache->whole.begin());
+            cache->whole.push_back({ span.from, span.to, span.semitones, std::move(fresh) });
+            moved = &cache->whole.back().audio;
+        }
+    }
+    const float gain = std::pow(10.0f, span.gainDb / 20.0f);
+    const int fadeIn = std::max(1, static_cast<int>(A.params.sampleRate * 0.0015));
+    for (size_t c = 0; c < out.size(); ++c)
+        for (int i = from; i < to; ++i)
+        {
+            float in = std::min(1.0f, static_cast<float>(i - span.from) / fadeIn);
+            const int left = span.to - i;
+            if (span.to < static_cast<int>(channels[c].size()))
+                in = std::min(in, static_cast<float>(left) / static_cast<float>(std::max(fadeIn, span.fadeOut)));
+            out[c][static_cast<size_t>(i - start)] += sign * in * (gain * (*moved)[c][static_cast<size_t>(i - span.from)] - channels[c][static_cast<size_t>(i)]);
+        }
+    return true;
+}
+} // namespace
+
 std::vector<std::vector<float>> render(const Analysis& A, const std::vector<std::vector<float>>& channels,
                                        const std::map<int, NoteEdit>& edits, const std::atomic<bool>* cancel,
                                        RenderCache* cache)
 {
-    return synthesize(A, channels, edits, {}, cancel, 0, -1, false, cache);
+    const auto plan = planOf(A, channels, edits);
+    auto out = synthesize(A, channels, plan.rest, {}, cancel, 0, -1, false, cache);
+    if (out.empty())
+        return out;
+    for (const auto& span : plan.spans)
+        if (!addSpan(A, channels, span, 1.0f, 0, out, cancel, cache))
+            return {};
+    return out;
 }
 
 std::vector<std::vector<float>> extractNotes(const Analysis& A, const std::vector<std::vector<float>>& channels,
@@ -1694,8 +1783,10 @@ const NoteEdit* activeEdit(const std::map<int, NoteEdit>& edits, int ni)
 }
 } // namespace
 
-SampleRange changedRange(const Analysis& A, int numSamples, const std::map<int, NoteEdit>& previousEdits,
-                         const std::map<int, NoteEdit>& edits)
+namespace
+{
+SampleRange changedByNotes(const Analysis& A, int numSamples, const std::map<int, NoteEdit>& previousEdits,
+                           const std::map<int, NoteEdit>& edits)
 {
     SampleRange range;
     if (numSamples <= 0)
@@ -1741,6 +1832,30 @@ SampleRange changedRange(const Analysis& A, int numSamples, const std::map<int, 
     return range;
 }
 
+SampleRange changedBetween(const Analysis& A, int numSamples, const Plan& previous, const Plan& now)
+{
+    auto range = changedByNotes(A, numSamples, previous.rest, now.rest);
+    auto include = [&](const WholeSpan& s) {
+        range = range.empty() ? SampleRange{ s.from, s.to } : SampleRange{ std::min(range.start, s.from), std::max(range.end, s.to) };
+    };
+    for (const auto& s : previous.spans)
+        if (std::find(now.spans.begin(), now.spans.end(), s) == now.spans.end())
+            include(s);
+    for (const auto& s : now.spans)
+        if (std::find(previous.spans.begin(), previous.spans.end(), s) == previous.spans.end())
+            include(s);
+    return range;
+}
+} // namespace
+
+SampleRange changedRange(const Analysis& A, const std::vector<std::vector<float>>& channels, const std::map<int, NoteEdit>& previousEdits,
+                         const std::map<int, NoteEdit>& edits)
+{
+    if (channels.empty())
+        return {};
+    return changedBetween(A, static_cast<int>(channels[0].size()), planOf(A, channels, previousEdits), planOf(A, channels, edits));
+}
+
 std::vector<std::vector<float>> renderRange(const Analysis& A, const std::vector<std::vector<float>>& channels,
                                             const std::map<int, NoteEdit>& edits, SampleRange range,
                                             const std::atomic<bool>* cancel, RenderCache* cache)
@@ -1752,7 +1867,14 @@ std::vector<std::vector<float>> renderRange(const Analysis& A, const std::vector
     range.end = std::clamp(range.end, range.start, numSamples);
     if (range.empty())
         return std::vector<std::vector<float>>(channels.size());
-    return synthesize(A, channels, edits, {}, cancel, range.start, range.end, false, cache);
+    const auto plan = planOf(A, channels, edits);
+    auto out = synthesize(A, channels, plan.rest, {}, cancel, range.start, range.end, false, cache);
+    if (out.empty())
+        return out;
+    for (const auto& span : plan.spans)
+        if (!addSpan(A, channels, span, 1.0f, range.start, out, cancel, cache))
+            return {};
+    return out;
 }
 
 AudioSpan renderChange(const Analysis& A, const std::vector<std::vector<float>>& channels,
@@ -1763,28 +1885,35 @@ AudioSpan renderChange(const Analysis& A, const std::vector<std::vector<float>>&
     span.channels.resize(channels.size());
     if (channels.empty() || channels[0].empty())
         return span;
+    const auto old = planOf(A, channels, previousEdits), now = planOf(A, channels, edits);
     // the changed notes only: their new edits, and their previous ones to take away
     std::map<int, NoteEdit> added, removed;
-    for (const auto& [ni, ed] : previousEdits)
+    for (const auto& [ni, ed] : old.rest)
     {
-        const NoteEdit* before = activeEdit(previousEdits, ni);
-        const NoteEdit* after = activeEdit(edits, ni);
+        const NoteEdit* before = activeEdit(old.rest, ni);
+        const NoteEdit* after = activeEdit(now.rest, ni);
         if (before != nullptr && (after == nullptr || *after != *before))
             removed[ni] = ed;
     }
-    for (const auto& [ni, ed] : edits)
+    for (const auto& [ni, ed] : now.rest)
     {
-        const NoteEdit* before = activeEdit(previousEdits, ni);
-        const NoteEdit* after = activeEdit(edits, ni);
+        const NoteEdit* before = activeEdit(old.rest, ni);
+        const NoteEdit* after = activeEdit(now.rest, ni);
         if (after != nullptr && (before == nullptr || *after != *before))
             added[ni] = ed;
     }
-    const auto range = changedRange(A, static_cast<int>(channels[0].size()), previousEdits, edits);
+    const auto range = changedBetween(A, static_cast<int>(channels[0].size()), old, now);
     if (range.empty())
         return span;
     auto out = synthesize(A, channels, added, {}, cancel, range.start, range.end, false, cache, &removed);
     if (out.empty())
         return {};   // cancelled
+    for (const auto& w : old.spans)
+        if (std::find(now.spans.begin(), now.spans.end(), w) == now.spans.end() && !addSpan(A, channels, w, -1.0f, range.start, out, cancel, cache))
+            return {};
+    for (const auto& w : now.spans)
+        if (std::find(old.spans.begin(), old.spans.end(), w) == old.spans.end() && !addSpan(A, channels, w, 1.0f, range.start, out, cancel, cache))
+            return {};
     span.start = range.start;
     span.channels = std::move(out);
     return span;

@@ -557,6 +557,21 @@ std::vector<Candidate> extractCandidates(Context& ctx, const std::atomic<bool>* 
     return notes;
 }
 
+void landscape(const Context& ctx, const std::function<void(int, const float*, int, int)>& each)
+{
+    const auto rt = makeRelevanceTable(ctx.p);
+    const int cols = rt.c0Hi - rt.c0Lo + 1, block = 1024;
+    for (int a = 0; a < ctx.numFrames; a += block)
+    {
+        const int b = std::min(ctx.numFrames, a + block);
+        const Matrix E = buildField(ctx, a, b);
+        Matrix R(b - a, cols);
+        relevanceRows(rt, E, 0, b - a, R);
+        for (int t = a; t < b; ++t)
+            each(t, R.row(t - a), rt.c0Lo, cols);
+    }
+}
+
 void pruneCandidates(const Context& ctx, std::vector<Candidate>& cands)
 {
     const Params& p = ctx.p;
@@ -583,7 +598,7 @@ void pruneCandidates(const Context& ctx, std::vector<Candidate>& cands)
     cands = std::move(keep);
 }
 
-void refineCandidates(const Context& ctx, std::vector<Candidate>& cands)
+void refineCandidates(const Context& ctx, std::vector<Candidate>& cands, float maxCents)
 {
     const Params& p = ctx.p;
     const auto& pk = ctx.peaks;
@@ -623,7 +638,9 @@ void refineCandidates(const Context& ctx, std::vector<Candidate>& cands)
                 const float fh = h * f0c[static_cast<size_t>(i)];
                 if (fh > p.sampleRate / 2 - 200)
                     break;
-                const float tol = h <= 6 ? std::max(0.035f * fh, 1.5f * binHz) : 0.05f * fh;
+                float tol = h <= 6 ? std::max(0.035f * fh, 1.5f * binHz) : 0.05f * fh;
+                if (maxCents < 60.0f)
+                    tol = std::min(tol, fh * (std::pow(2.0f, (h <= 6 ? maxCents : maxCents + 15.0f) / 1200.0f) - 1.0f));
                 const int j = pk.nearest(t, fh / binHz);
                 const float fp = pk.fbin[static_cast<size_t>(j)] * binHz;
                 if (std::fabs(fp - fh) < tol)

@@ -79,6 +79,13 @@ bool detectNotes(detail::Context& ctx, const float* mono, int numSamples, const 
             evidence = nullptr;
         return evidence;
     };
+    if (ctx.p.detectionMode == DetectionMode::Learned)
+    {
+        const auto* e = getEvidence();
+        if (e == nullptr || e->onset.size() != e->note.size())
+            ctx.p.detectionMode = DetectionMode::NeuralGuided;
+        out.params.detectionMode = ctx.p.detectionMode;
+    }
     if (ctx.p.detectionMode == DetectionMode::NeuralGuided)
     {
         ctx.evidence = getEvidence();
@@ -88,6 +95,21 @@ bool detectNotes(detail::Context& ctx, const float* mono, int numSamples, const 
         if (cancelled()) return false;
     }
 
+    std::vector<Candidate> inactive;
+    active.clear();
+    if (ctx.p.detectionMode == DetectionMode::Learned)
+    {
+        active = decodeNotes(ctx, *getEvidence(), inactive);
+        if (cancelled()) return false;
+        refineCandidates(ctx, active, 35.0f);
+        joinDoubled(ctx, active);
+        report(0.4f);
+        followTails(ctx, active);
+        refineCandidates(ctx, inactive, 35.0f);
+        report(0.6f);
+    }
+    else
+    {
     // note candidates from the harmonic-sum landscape, then the learned real-note/ghost filter
     auto cands = extractCandidates(ctx, cancel);
     if (cancelled()) return false;
@@ -99,8 +121,6 @@ bool detectNotes(detail::Context& ctx, const float* mono, int numSamples, const 
     if (cancelled()) return false;
     report(0.6f);
 
-    std::vector<Candidate> inactive;
-    active.clear();
     const float threshold = ctx.p.activationThresholdFor(ctx.p.detectionMode);
     for (auto& c : cands)
         (c.probability >= threshold ? active : inactive).push_back(c);
@@ -108,6 +128,7 @@ bool detectNotes(detail::Context& ctx, const float* mono, int numSamples, const 
     refineOnsets(ctx, active);
     // refined onsets change starts and pitch curves: join notes of one pitch that still overlap
     active = mergeFragments(ctx, std::move(active), true);
+    }
     std::stable_sort(active.begin(), active.end(), [](const Candidate& a, const Candidate& b) {
         return a.start != b.start ? a.start < b.start : a.midi() < b.midi();
     });

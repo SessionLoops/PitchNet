@@ -41,7 +41,7 @@ The user manual is at **[sessionloops.github.io/PitchNet](https://sessionloops.g
 ### Polyphonic audio
 
 - Multiple-F0 analysis with a learned note filter and a harmonic sound model, so single notes inside a mix can be re-pitched, re-timed, re-leveled or muted while unedited audio comes back untouched ([details](docs/polyphonic-editing.md))
-- Harmonic and Guided detectors, and Note Assignment Mode for adding missed notes from the candidates
+- Guided detector (a neural network that hears whole chords, trained on about 70 recorded instruments) and Harmonic detector, and Note Assignment Mode for adding missed notes from the candidates
 - Automatic tempo and downbeat detection; Cut, Copy and Paste of notes
 - Automatic input-type detection (voice or polyphonic), with a manual override
 

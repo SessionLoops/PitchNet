@@ -40,7 +40,7 @@ struct EditorHostAnalysisOptions
   // (which is still recorded). With it, the track's detector and whether the
   // user chose the mode.
   std::optional<AnalysisMode> trackMode;
-  PolyphonicDetector trackDetector = PolyphonicDetector::Harmonic;
+  PolyphonicDetector trackDetector = PolyphonicDetector::Guided;
   bool trackModeUserChosen = false;
 };
 
@@ -289,6 +289,7 @@ private:
   juce::File swiftF0ModelPath;
   juce::File basicPitchModelPath;
   juce::File yamnetModelPath;
+  juce::File noteNetModelPath;
   juce::File gameModelDir;
   PitchDetectorType pitchDetectorType = PitchDetectorType::SwiftF0;
   SynthesisEngineType synthesisEngineType = defaultSynthesisEngineType();

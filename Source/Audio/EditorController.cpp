@@ -16,6 +16,7 @@
 #include "Analysis/InputTypeClassifier.h"
 #include "Analysis/YamnetVoiceTagger.h"
 #include "Polyphonic/BasicPitchEvidence.h"
+#include "Polyphonic/ShareNet.h"
 
 #include <algorithm>
 #include <chrono>
@@ -39,6 +40,12 @@ struct ClassifierModels
   std::mutex yamnetMutex;
   polyphonic::BasicPitchEvidence basicPitch;
   inputtype::YamnetVoiceTagger yamnet;
+  // The polyphonic engine's own: which notes sound and start (NoteNet), and how
+  // much of each partial is whose (ShareNet). Without them it works as before.
+  std::mutex noteNetMutex;
+  std::mutex shareNetMutex;
+  polyphonic::BasicPitchEvidence noteNet;
+  std::shared_ptr<const polyphonic::ShareRefiner> shareNet;
 };
 
 static std::shared_ptr<ClassifierModels> acquireClassifierModels()
@@ -186,6 +193,7 @@ EditorController::EditorController(bool enableAudioDevice)
   swiftF0ModelPath = PlatformPaths::getModelFile("swift_f0.onnx");
   basicPitchModelPath = PlatformPaths::getModelFile("basic_pitch_nmp.onnx");
   yamnetModelPath = PlatformPaths::getModelFile("yamnet.onnx");
+  noteNetModelPath = PlatformPaths::getModelFile("notenet.onnx");
   gameModelDir = PlatformPaths::getModelSubDir("GAME", "encoder.onnx");
 
   incrementalSynth->setVocoder(vocoder.get());
@@ -271,6 +279,7 @@ void EditorController::reloadInferenceModels(bool async)
   auto swiftF0Path = swiftF0ModelPath;
   auto basicPitchPath = basicPitchModelPath;
   auto yamnetPath = yamnetModelPath;
+  auto noteNetPath = noteNetModelPath;
   auto gamePath = gameModelDir;
   auto loadTask = [device = device,
                      provider,
@@ -282,6 +291,7 @@ void EditorController::reloadInferenceModels(bool async)
                      swiftF0Path,
                      basicPitchPath,
                      yamnetPath,
+                     noteNetPath,
                      gamePath,
                      models](EditorController *self)
   {
@@ -313,6 +323,8 @@ void EditorController::reloadInferenceModels(bool async)
                         basicPitchPath, "Basic Pitch");
       loadOptionalModel(classifier->yamnet, classifier->yamnetMutex, yamnetPath,
                         "YAMNet");
+      loadOptionalModel(classifier->noteNet, classifier->noteNetMutex, noteNetPath,
+                        "NoteNet");
     }
 
     // ONNX Runtime DirectML 1.18/1.19 can crash inside the GPU driver when
@@ -1224,6 +1236,21 @@ void EditorController::classifyInputType(Project &targetProject)
   juce::ignoreUnused(t0, f); // only logged; LOG may be compiled out
 }
 
+namespace
+{
+// ShareNet, loaded where it is first needed: opened projects rebuild their masks
+// before any controller has loaded its models. Null without it.
+std::shared_ptr<const polyphonic::ShareRefiner> shareRefiner()
+{
+  const auto classifier = acquireClassifierModels();
+  const std::lock_guard<std::mutex> lock(classifier->shareNetMutex);
+  const auto file = PlatformPaths::getModelFile("sharenet.onnx");
+  if (!classifier->shareNet && file.existsAsFile() && OnnxRuntime::initialise())
+    classifier->shareNet = polyphonic::ShareNet::load(toFsPath(file));
+  return classifier->shareNet;
+}
+} // namespace
+
 bool EditorController::analyzePolyphonicTake(
     Project &targetProject,
     const std::function<void(double, const juce::String &)> &onProgress)
@@ -1275,10 +1302,20 @@ bool EditorController::analyzePolyphonicTake(
   // needs it (polyphonic::EvidenceSource). Declared after `mono`, so the task
   // has finished (its future waits) before `mono` goes.
   onProgress(0.20, TR("progress.detecting_notes"));
-  auto evidenceTask = std::async(std::launch::async, [this, classifier, &mono, numSamples]() {
+  const bool guided = targetProject.getAnalysisMode().detector == PolyphonicDetector::Guided;
+  auto evidenceTask = std::async(std::launch::async, [this, classifier, guided, &mono, numSamples]() {
     polyphonic::NoteEvidence result;
     if (!classifier)
       return result;
+    if (guided)
+    {
+      const auto noteNetLock = lockShared(classifier->noteNetMutex, shuttingDown);
+      if (!shuttingDown.load() && classifier->noteNet.isLoaded())
+        result = classifier->noteNet.compute(mono.data(), numSamples,
+                                             static_cast<double>(SAMPLE_RATE), &shuttingDown);
+      if (!result.empty() || shuttingDown.load())
+        return result;
+    }
     const auto lock = lockShared(classifier->basicPitchMutex, shuttingDown);
     if (!shuttingDown.load() && classifier->basicPitch.isLoaded())
       result = classifier->basicPitch.compute(mono.data(), numSamples,
@@ -1291,10 +1328,11 @@ bool EditorController::analyzePolyphonicTake(
     return &evidence;
   };
 
-  // Guided falls back to Harmonic in the engine when there is no evidence.
+  // Guided reads the notes from NoteNet's evidence; the engine falls back to the
+  // guided search with Basic Pitch's, and to Harmonic when there is none.
   auto params = polyphonic::Params::forSampleRate(static_cast<double>(SAMPLE_RATE));
-  const bool guided = targetProject.getAnalysisMode().detector == PolyphonicDetector::Guided;
-  params.detectionMode = guided ? polyphonic::DetectionMode::NeuralGuided
+  params.refiner = shareRefiner();
+  params.detectionMode = guided ? polyphonic::DetectionMode::Learned
                                 : polyphonic::DetectionMode::Harmonic;
   const auto reportProgress = [&onProgress](float p) {
     onProgress(0.25 + 0.70 * juce::jlimit(0.0, 1.0, static_cast<double>(p)),
@@ -1360,10 +1398,11 @@ bool EditorController::analyzePolyphonicTake(
   LOG("Polyphonic analysis: " + juce::String(activeNotes) + " notes (" +
       juce::String(static_cast<int>(take->analysis->notes.size()) - activeNotes) +
       " candidates), " + juce::String(take->source.getNumChannels()) + " ch, " +
-      (take->analysis->params.detectionMode == polyphonic::DetectionMode::NeuralGuided
+      (take->analysis->params.detectionMode == polyphonic::DetectionMode::Learned ? "learned"
+       : take->analysis->params.detectionMode == polyphonic::DetectionMode::NeuralGuided
            ? "guided"
            : "harmonic") +
-      (evidence.empty() ? ", no Basic Pitch" : "") + ", " +
+      (evidence.empty() ? ", no note evidence" : "") + ", " +
       juce::String(std::chrono::duration<double>(std::chrono::steady_clock::now() - t0)
                        .count(),
                    1) +
@@ -2113,7 +2152,9 @@ EditorController::restorePolyphonicTake(const PolyphonicRestore &restore,
     juce::FloatVectorOperations::addWithMultiply(mono.data(), source.getReadPointer(ch),
                                                  channelGain, numSamples);
   const auto t0 = std::chrono::steady_clock::now();
-  auto analysis = polyphonic::restore(mono.data(), numSamples, restore.params,
+  auto params = restore.params;
+  params.refiner = shareRefiner();
+  auto analysis = polyphonic::restore(mono.data(), numSamples, params,
                                       restore.notes, cancel);
   if (cancel && cancel->load())
     return nullptr;

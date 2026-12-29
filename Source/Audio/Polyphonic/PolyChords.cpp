@@ -25,6 +25,7 @@ constexpr float kMelodyMidi = 72.0f;     // above C5, notes weigh less (a melody
 constexpr double kMinGridSlice = 0.3;    // a faster beat is read two beats at a time
 constexpr double kSignificant = 0.12;    // a pitch class counts at this share of the slice's strongest
 constexpr double kSilentShare = 0.02;    // a slice this far below the take's typical slice is silent
+constexpr double kColour = 0.15;        // each tone of a larger chord sounds at least this strongly against the slice's strongest
 constexpr double kNoChordSilent = 1.0;   // no-chord score of a silent slice
 constexpr double kNoChordSingle = 0.75;  // ... of a slice with one pitch class, where a chord scores at most ...
 constexpr double kSingleChordCap = 0.6;  // ... this: a passing melody note continues a chord, a lone line has none
@@ -44,6 +45,7 @@ struct Quality
     const char* suffix;
     double prior;  // added to the score; favours the simpler reading of an ambiguous slice
     bool detect;   // a template for detection, or only a name for host chords
+    bool extended = false; // named only where each of its tones really sounds (kColour)
 };
 
 const std::vector<Quality>& qualities()
@@ -76,22 +78,28 @@ const std::vector<Quality>& qualities()
         {mask({0, 2, 4, 7, 9}), "6/9", -0.12, true},
         {mask({0, 4, 8, 10}), "7#5", -0.12, true},
         // names only
-        {mask({0, 2, 3, 7, 9}), "m6/9", 0.0, false},
-        {mask({0, 4, 6, 10}), "7b5", 0.0, false},
-        {mask({0, 4, 8, 11}), "maj7#5", 0.0, false},
-        {mask({0, 1, 4, 7, 10}), "7b9", 0.0, false},
-        {mask({0, 3, 4, 7, 10}), "7#9", 0.0, false},
-        {mask({0, 4, 6, 7, 10}), "7#11", 0.0, false},
-        {mask({0, 4, 7, 8, 10}), "7b13", 0.0, false},
-        {mask({0, 2, 5, 7, 10}), "9sus4", 0.0, false},
-        {mask({0, 2, 4, 5, 7, 10}), "11", 0.0, false},
-        {mask({0, 2, 3, 5, 7, 10}), "m11", 0.0, false},
-        {mask({0, 2, 4, 7, 9, 10}), "13", 0.0, false},
-        {mask({0, 2, 3, 5, 7, 9, 10}), "m13", 0.0, false},
-        {mask({0, 2, 4, 7, 9, 11}), "maj13", 0.0, false},
-        {mask({0, 2, 4, 6, 7, 11}), "maj9#11", 0.0, false},
-        {mask({0, 4, 5, 7}), "add11", 0.0, false},
-        {mask({0, 3, 5, 7}), "madd11", 0.0, false},
+        // Extended and altered chords: only where each of their tones really sounds (kColour)
+        {mask({0, 2, 3, 7, 9}), "m6/9", -0.12, true, true},
+        {mask({0, 4, 6, 10}), "7b5", -0.11, true, true},
+        {mask({0, 4, 8, 11}), "maj7#5", -0.12, true, true},
+        {mask({0, 1, 4, 7, 10}), "7b9", -0.10, true, true},
+        {mask({0, 3, 4, 7, 10}), "7#9", -0.10, true, true},
+        {mask({0, 4, 6, 7, 10}), "7#11", -0.12, true, true},
+        {mask({0, 4, 7, 8, 10}), "7b13", -0.12, true, true},
+        {mask({0, 2, 5, 7, 10}), "9sus4", -0.11, true, true},
+        {mask({0, 2, 4, 5, 7, 10}), "11", -0.16, true, true},
+        {mask({0, 3, 5, 7, 10}), "m11", -0.12, true, true},
+        {mask({0, 2, 3, 5, 7, 10}), "m11", -0.13, true, true},
+        {mask({0, 4, 7, 9, 10}), "13", -0.12, true, true},
+        {mask({0, 2, 4, 7, 9, 10}), "13", -0.13, true, true},
+        {mask({0, 2, 3, 7, 9, 10}), "m13", -0.14, true, true},
+        {mask({0, 2, 3, 5, 7, 9, 10}), "m13", -0.17, true, true},
+        {mask({0, 4, 7, 9, 11}), "maj13", -0.13, true, true},
+        {mask({0, 2, 4, 7, 9, 11}), "maj13", -0.14, true, true},
+        {mask({0, 4, 6, 7, 11}), "maj7#11", -0.12, true, true},
+        {mask({0, 2, 4, 6, 7, 11}), "maj9#11", -0.14, true, true},
+        {mask({0, 4, 5, 7}), "add11", -0.09, true, true},
+        {mask({0, 3, 5, 7}), "madd11", -0.09, true, true},
         {mask({0, 4}), "(no5)", 0.0, false},
         {mask({0, 3}), "m(no5)", 0.0, false},
     };
@@ -290,8 +298,16 @@ double templateScore(const Slice& slice, double norm, int root, const Quality& q
         }
     }
     const double cosine = dot / (norm * std::sqrt(static_cast<double>(size)));
+    // a tone the template claims must sound, or the simpler chord is the honest name (a fifth is often left out)
+    double weakest = 1.0, loudest = 0.0;
+    for (double c : slice.chroma)
+        loudest = std::max(loudest, c);
+    if (q.extended)
+        for (int i = 1; i < 12; ++i)
+            if (i != 7 && has(q.intervals, i))
+                weakest = std::min(weakest, slice.chroma[static_cast<size_t>((root + i) % 12)] / (kColour * loudest));
     const double bassTerm = 0.12 * slice.bass[static_cast<size_t>(root)] + 0.03 * bassIn - 0.06 * bassOut;
-    return cosine + q.prior + bassTerm;
+    return cosine + q.prior + bassTerm - 0.15 * (1.0 - weakest);
 }
 
 double nearestOnset(const std::vector<ChordNote>& notes, const Chord& chord, double t, double before,

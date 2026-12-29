@@ -20,6 +20,7 @@ struct BasicPitchEvidence::Impl
 #ifdef HAVE_ONNXRUNTIME
     std::unique_ptr<Ort::Env> env;
     std::unique_ptr<Ort::Session> session;
+    bool noteNet = false;              // NoteNet (audio -> note, onset) rather than Basic Pitch
 #endif
 };
 
@@ -48,6 +49,8 @@ bool BasicPitchEvidence::load(const std::filesystem::path& modelPath)
         // analysis, which takes the other half meanwhile.
         OnnxThreading::configure(options, OnnxThreading::defaultIntraOpThreads());
         impl->session = std::make_unique<Ort::Session>(*impl->env, modelPath.c_str(), options);
+        Ort::AllocatorWithDefaultOptions allocator;
+        impl->noteNet = std::string(impl->session->GetInputNameAllocated(0, allocator).get()) == "audio";
         return true;
     }
     catch (const std::exception& e)
@@ -163,12 +166,13 @@ NoteEvidence BasicPitchEvidence::compute(const float* mono, int numSamples, doub
         for (int i = 0; i < nOrig; i += winHop)
             starts.push_back(i);
         const int keep = kWindowFrames - kOverlapFrames;        // frames kept per window
-        std::vector<float> note;
+        std::vector<float> note, onset;
         note.reserve(static_cast<size_t>(starts.size()) * keep * 88);
 
         const auto memory = Ort::MemoryInfo::CreateCpu(OrtArenaAllocator, OrtMemTypeDefault);
-        const char* inputNames[] = {"serving_default_input_2:0"};
-        const char* outputNames[] = {"StatefulPartitionedCall:1"};   // the note posteriorgram
+        const char* inputNames[] = {impl->noteNet ? "audio" : "serving_default_input_2:0"};
+        const char* outputNames[] = {impl->noteNet ? "note" : "StatefulPartitionedCall:1", "onset"};   // Basic Pitch's onsets are not used
+        const size_t numOutputs = impl->noteNet ? 2 : 1;
         constexpr int batch = 8;
         std::vector<float> input;
         for (size_t w0 = 0; w0 < starts.size(); w0 += batch)
@@ -185,24 +189,33 @@ NoteEvidence BasicPitchEvidence::compute(const float* mono, int numSamples, doub
             }
             const int64_t shape[] = {nb, kWindowSamples, 1};
             auto tensor = Ort::Value::CreateTensor<float>(memory, input.data(), input.size(), shape, 3);
-            auto outputs = impl->session->Run(Ort::RunOptions{nullptr}, inputNames, &tensor, 1, outputNames, 1);
+            auto outputs = impl->session->Run(Ort::RunOptions{nullptr}, inputNames, &tensor, 1, outputNames, numOutputs);
             const size_t expected = static_cast<size_t>(nb) * kWindowFrames * 88;
-            if (outputs.size() != 1 || outputs[0].GetTensorTypeAndShapeInfo().GetElementCount() != expected)
+            if (outputs.size() != numOutputs || outputs[0].GetTensorTypeAndShapeInfo().GetElementCount() != expected
+                || (impl->noteNet && outputs[1].GetTensorTypeAndShapeInfo().GetElementCount() != expected))
             {
-                error = "unexpected Basic Pitch output shape";
+                error = "unexpected output shape";
                 return {};
             }
             const float* yn = outputs[0].GetTensorData<float>();
+            const float* yo = impl->noteNet ? outputs[1].GetTensorData<float>() : nullptr;
             for (int b = 0; b < nb; ++b)
                 for (int f = kOverlapFrames / 2; f < kWindowFrames - kOverlapFrames / 2; ++f)
                 {
                     const size_t off = (static_cast<size_t>(b) * kWindowFrames + static_cast<size_t>(f)) * 88;
                     note.insert(note.end(), yn + off, yn + off + 88);
+                    if (yo != nullptr)
+                        onset.insert(onset.end(), yo + off, yo + off + 88);
                 }
         }
         ev.frameTimes = frameTimesForSamples(nOrig);
         note.resize(ev.frameTimes.size() * 88);
         ev.note = std::move(note);
+        if (!onset.empty())
+        {
+            onset.resize(ev.note.size());
+            ev.onset = std::move(onset);
+        }
     }
     catch (const std::exception& e)
     {
