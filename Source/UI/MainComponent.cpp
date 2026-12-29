@@ -2813,17 +2813,19 @@ void MainComponent::fitAnalyzedPitchRangeToView(Project &project)
   showFirstNotes(project);
 }
 
-void MainComponent::showFirstNotes(const Project &project)
+void MainComponent::showFirstNotes(const Project &project, double from,
+                                  double to)
 {
   // Where the sound starts late (a region well into the song, a long rest), the first notes are shown, not empty bars.
   const auto &regions = project.getAudioData().playbackRegionRanges;
-  const double from = regions.empty() ? 0.0 : regions.front().first;
+  if (from < 0.0)
+    from = regions.empty() ? 0.0 : regions.front().first;
   const double visible = pianoRoll.getVisibleContentWidth() / std::max(1.0, static_cast<double>(pianoRoll.getPixelsPerSecond()));
   const double shown = pianoRoll.getScrollX() / std::max(1.0, static_cast<double>(pianoRoll.getPixelsPerSecond()));
   double first = std::numeric_limits<double>::max();
   bool inView = false;
   const auto add = [&](double start, double end) {
-    if (end <= from)
+    if (end <= from || start >= to)
       return;
     first = std::min(first, std::max(from, start));
     inView = inView || (end > shown && start < shown + 0.8 * visible);
@@ -5154,6 +5156,9 @@ void MainComponent::focusTimelineRange(double startSeconds, double endSeconds)
 
   pianoRoll.setScrollX(newScrollX); // clamps to the timeline start/end
   pianoRollView.repaintOverviewViewport();
+  // A host shows the region it opens by its start; where that is silent, its first notes are.
+  if (auto *project = getProject(); project != nullptr && hasAnalyzedProject())
+    showFirstNotes(*project, start, end > start ? end : std::numeric_limits<double>::max());
 
   // Let a host selection visually win over the playback follow cursor for a
   // short moment, even if the transport is running elsewhere.

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <limits>
 #include <map>
 #include <optional>
 
@@ -410,7 +411,8 @@ private:
                        int endFrame); // Re-infer UV regions using FCPE
   void notifyProjectDataChanged();
   void fitAnalyzedPitchRangeToView(Project &project);
-  void showFirstNotes(const Project &project);
+  void showFirstNotes(const Project &project, double from = -1.0,
+                      double to = std::numeric_limits<double>::max());
   /** Standalone, polyphonic take, tempo not set yet: sets the tempo and bar 1
    *  from the take's note onsets and switches the timeline to Beats. */
   void detectPolyphonicTempo(Project &project);
