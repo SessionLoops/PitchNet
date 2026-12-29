@@ -501,7 +501,12 @@ float bodyGain(const std::vector<float>& body, double hz, double semitones, doub
         return body[i] + (x - static_cast<double>(i)) * (body[i + 1] - body[i]);
     };
     const double from = std::log2(hz / kBodyFromHz), to = from + semitones / 12.0;
-    // held at half strength in dB, as it was measured; a formant move is wanted in full
+    // held at half strength in dB, as it was measured, and more of it at the top, where a lowered guitar or bass went dull;
+    // a formant move is wanted in full
+    constexpr double kTop = 0.75;
+    const double rise = std::clamp(std::log2(hz * std::pow(2.0, semitones / 12.0) / 1000.0) / 1.3, 0.0, 1.0);
+    if (hold > 0.0)
+        hold += (std::max(kTop, hold) - hold) * rise;
     const double held = std::clamp(hold * (at(to) - at(from)), -12.0, 12.0);
     const double moved = formant == 0.0 ? 0.0 : std::clamp(at(to - formant / 12.0) - at(to), -18.0, 18.0);
     return static_cast<float>(std::pow(10.0, (held + moved) / 20.0));

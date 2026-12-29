@@ -13,9 +13,9 @@
 
 #include "PolyInternal.h"
 
-#include <cstdlib>
 #include <functional>
 #include <limits>
+#include <mutex>
 
 namespace polyphonic
 {
@@ -26,58 +26,149 @@ namespace
 {
 using Complex = std::complex<float>;
 
-/** Samples where a stroke starts inside [from, to): the upper range rises 9 dB within 3 ms. */
-std::vector<int> strokes(const std::vector<std::vector<float>>& x, int from, int to, double rate)
+/** Samples where a stroke starts inside [from, to): soft ones too, the stronger one where two come within 45 ms. */
+std::vector<int> strokes(const std::vector<std::vector<float>>& x, int from, int to, double rate, const std::atomic<bool>* cancel)
 {
-    const int step = std::max(1, static_cast<int>(rate * 0.003));
-    const int count = (to - from) / step;
-    std::vector<double> e(static_cast<size_t>(std::max(0, count)), 1e-12);
-    double top = 0.0;
-    for (int b = 0; b < count; ++b)
+    constexpr float kLeast = 6.0f;         // Hit::strength; a hard stroke has 20 and more
+    std::vector<float> mono(static_cast<size_t>(to - from), 0.0f);
+    for (const auto& c : x)
+        for (int i = from; i < to; ++i)
+            mono[static_cast<size_t>(i - from)] += c[static_cast<size_t>(i)] / static_cast<float>(x.size());
+    std::vector<Hit> kept;
+    for (const auto& h : findHits(mono.data(), to - from, rate, cancel))
     {
-        for (const auto& c : x)
-            for (int i = std::max(1, from + b * step); i < from + (b + 1) * step; ++i)
-            {
-                const double d = c[static_cast<size_t>(i)] - c[static_cast<size_t>(i - 1)];     // +6 dB per octave
-                e[static_cast<size_t>(b)] += d * d;
-            }
-        top = std::max(top, e[static_cast<size_t>(b)]);
+        if (h.strength < kLeast || h.sample < 0.01 * rate)
+            continue;
+        if (kept.empty() || h.sample - kept.back().sample >= 0.045 * rate)
+            kept.push_back(h);
+        else if (h.strength > kept.back().strength)
+            kept.back() = h;
     }
     std::vector<int> out;
-    for (int b = 6; b + 1 < count; ++b)
+    for (const auto& h : kept)
+        out.push_back(from + h.sample);
+    return out;
+}
+
+/** Zero phase: Butterworth sections run forwards, then backwards. */
+void smoothBelow(std::vector<float>& x, double hz, double rate, int sections)
+{
+    const double w = std::tan(kPi * std::min(hz, 0.45 * rate) / rate);
+    for (int pass = 0; pass < 2; ++pass)
     {
-        double old = 0.0;
-        for (int k = 2; k <= 6; ++k)
-            old += e[static_cast<size_t>(b - k)] / 5.0;
-        const double now = e[static_cast<size_t>(b)];
-        const int at = from + b * step;
-        if (now > 8.0 * old && now >= 1.5 * e[static_cast<size_t>(b - 1)] && now > 1e-3 * top
-            && (out.empty() || at - out.back() > rate * 0.03))
-            out.push_back(at);
-    }
-    // to the millisecond: the first tenth of the rise
-    const int fine = std::max(1, static_cast<int>(rate * 0.0005));
-    for (auto& at : out)
-    {
-        double peak = 0.0;
-        std::vector<double> f;
-        for (int a = at - step; a + fine <= std::min(to, at + step); a += fine)
+        for (int s = 0; s < sections; ++s)
         {
-            double s = 0.0;
-            for (const auto& c : x)
-                for (int i = std::max(1, a); i < a + fine; ++i)
-                    s += std::pow(static_cast<double>(c[static_cast<size_t>(i)] - c[static_cast<size_t>(i - 1)]), 2.0);
-            f.push_back(s);
-            peak = std::max(peak, s);
-        }
-        for (size_t k = 0; k < f.size(); ++k)
-            if (f[k] >= 0.1 * peak)
+            const double q = 2.0 * std::cos(kPi * (2 * s + 1) / (4.0 * sections)), n = 1.0 / (1.0 + q * w + w * w);
+            const double b = w * w * n, a1 = 2.0 * (w * w - 1.0) * n, a2 = (1.0 - q * w + w * w) * n;
+            double z1 = 0.0, z2 = 0.0;
+            for (auto& v : x)
             {
-                at = at - step + static_cast<int>(k) * fine;
-                break;
+                const double in = v, y = b * in + z1;
+                z1 = 2.0 * b * in - a1 * y + z2;
+                z2 = b * in - a2 * y;
+                v = static_cast<float>(std::fabs(y) < 1e-25 ? 0.0 : y);
+            }
+        }
+        std::reverse(x.begin(), x.end());
+    }
+}
+
+/** The mean of x over `width` samples around each. */
+void average(std::vector<float>& x, int width)
+{
+    const int n = static_cast<int>(x.size()), half = std::max(1, width / 2);
+    std::vector<double> sum(static_cast<size_t>(n) + 1, 0.0);
+    for (int i = 0; i < n; ++i)
+        sum[static_cast<size_t>(i) + 1] = sum[static_cast<size_t>(i)] + x[static_cast<size_t>(i)];
+    for (int i = 0; i < n; ++i)
+    {
+        const int a = std::max(0, i - half), b = std::min(n, i + half + 1);
+        x[static_cast<size_t>(i)] = static_cast<float>((sum[static_cast<size_t>(b)] - sum[static_cast<size_t>(a)]) / (b - a));
+    }
+}
+
+/**
+ * Gives every stroke the punch it was recorded with. Moving a spectrum in pieces tears an attack, which has all of them at once: its
+ * first milliseconds come out soft and late (real basses lost 7 dB of the steepness above 2 kHz). So around each stroke the
+ * level of each of six bands follows the recording's own course there, counted from the band's level nearby, which
+ * leaves the tone and any body or formant move as they are. `out` starts at `from`; `cuts` as in shiftWhole.
+ */
+void restoreAttacks(const std::vector<std::vector<float>>& x, int from, const std::vector<int>& cuts, double ratio, double rate,
+                    std::vector<std::vector<float>>& out, const std::atomic<bool>* cancel)
+{
+    static constexpr double edges[] = { 160.0, 500.0, 1200.0, 3000.0, 7000.0 };
+    static constexpr double follow[] = { 6.0, 3.0, 2.0, 1.5, 1.2, 1.2 };         // ms: no faster than the band can be read
+    constexpr int kBands = 6;
+    constexpr double kBefore = 12.0, kFull = 25.0, kAfter = 60.0, kMost = 9.0;   // ms, ms, ms, dB
+    const int n = static_cast<int>(out[0].size());
+    if (cuts.size() < 2 || n < 64)
+        return;
+    std::vector<float> weight(static_cast<size_t>(n), 0.0f);
+    for (size_t s = 1; s < cuts.size(); ++s)
+        for (int i = std::max(0, cuts[s] - from - static_cast<int>((kBefore + 3.0) * 0.001 * rate)); i < std::min(n, cuts[s] - from + static_cast<int>(kAfter * 0.001 * rate)); ++i)
+        {
+            const double ms = (i - (cuts[s] - from)) * 1000.0 / rate;
+            const double w = ms < 0.0 ? std::clamp((ms + kBefore + 3.0) / 3.0, 0.0, 1.0) : (ms < kFull ? 1.0 : 0.5 + 0.5 * std::cos(kPi * (ms - kFull) / (kAfter - kFull)));
+            weight[static_cast<size_t>(i)] = std::max(weight[static_cast<size_t>(i)], static_cast<float>(w));
+        }
+    const size_t numCh = out.size();
+    // the bands one after another: what is under each edge, less what was under the one before
+    std::vector<std::vector<float>> underX(numCh, std::vector<float>(static_cast<size_t>(n), 0.0f)), underY(underX), sum(underX);
+    for (int b = 0; b < kBands; ++b)
+    {
+        if (cancel != nullptr && cancel->load())
+            return;
+        std::vector<std::vector<float>> bandY(numCh);
+        std::vector<float> was(static_cast<size_t>(n), 0.0f), is(was);
+        parallelFor(static_cast<int>(2 * numCh), [&](int j) {
+            const size_t c = static_cast<size_t>(j) / 2;
+            const bool ours = j % 2 != 0;
+            std::vector<float> v = ours ? out[c] : std::vector<float>(x[c].begin() + from, x[c].begin() + from + n);
+            if (b < kBands - 1)
+                smoothBelow(v, edges[b] * (ours ? ratio : 1.0), rate, 2);
+            auto& under = ours ? underY[c] : underX[c];
+            for (int i = 0; i < n; ++i)
+            {
+                const float all = v[static_cast<size_t>(i)];
+                v[static_cast<size_t>(i)] -= under[static_cast<size_t>(i)];
+                under[static_cast<size_t>(i)] = all;
+            }
+            if (ours)
+                bandY[c] = std::move(v);
+            else
+            {
+                static std::mutex lock;
+                const std::lock_guard<std::mutex> hold(lock);
+                for (int i = 0; i < n; ++i)
+                    was[static_cast<size_t>(i)] += v[static_cast<size_t>(i)] * v[static_cast<size_t>(i)];
+            }
+        });
+        for (size_t c = 0; c < numCh; ++c)
+            for (int i = 0; i < n; ++i)
+                is[static_cast<size_t>(i)] += bandY[c][static_cast<size_t>(i)] * bandY[c][static_cast<size_t>(i)];
+        auto wasNear = was, isNear = is;
+        const int fast = static_cast<int>(follow[b] * 0.001 * rate), near = static_cast<int>(0.15 * rate);
+        average(was, fast), average(was, fast / 2), average(is, fast), average(is, fast / 2);
+        average(wasNear, near), average(isNear, near);
+        std::vector<float> gain(static_cast<size_t>(n), 0.0f);           // dB
+        for (int i = 0; i < n; ++i)
+            if (weight[static_cast<size_t>(i)] > 0.0f)
+            {
+                const double want = was[static_cast<size_t>(i)] / (wasNear[static_cast<size_t>(i)] + 1e-12) + 1e-4, have = is[static_cast<size_t>(i)] / (isNear[static_cast<size_t>(i)] + 1e-12) + 1e-4;
+                gain[static_cast<size_t>(i)] = static_cast<float>(weight[static_cast<size_t>(i)] * std::clamp(10.0 * std::log10(want / have), -2.0 * kMost, kMost));
+            }
+        average(gain, std::max(3, fast / 2));
+        for (size_t c = 0; c < numCh; ++c)
+            for (int i = 0; i < n; ++i)
+            {
+                const float g = gain[static_cast<size_t>(i)];
+                sum[c][static_cast<size_t>(i)] += bandY[c][static_cast<size_t>(i)] * (g == 0.0f ? 1.0f : std::pow(10.0f, g / 20.0f));
             }
     }
-    return out;
+    for (size_t c = 0; c < numCh; ++c)
+        for (int i = 0; i < n; ++i)
+            if (weight[static_cast<size_t>(i)] > 0.0f)
+                out[c][static_cast<size_t>(i)] = sum[c][static_cast<size_t>(i)];
 }
 
 struct Partial
@@ -312,29 +403,7 @@ std::vector<std::vector<float>> shiftWhole(const std::vector<std::vector<float>>
     if (channels.empty() || to <= from)
         return out;
     std::vector<int> cuts{ from };
-    static const double ST = getenv("ST") ? atof(getenv("ST")) : 0, GAP = getenv("GAP") ? atof(getenv("GAP")) : 45, AKMS = getenv("AKMS") ? atof(getenv("AKMS")) : 0, AKHZ = getenv("AKHZ") ? atof(getenv("AKHZ")) : 2000, HOLD = getenv("AKH") ? atof(getenv("AKH")) : 6;
-    if (ST > 0.0)
-    {
-        std::vector<float> mono(static_cast<size_t>(to - from), 0.0f);
-        for (const auto& c : channels)
-            for (int i = from; i < to; ++i)
-                mono[static_cast<size_t>(i - from)] += c[static_cast<size_t>(i)] / static_cast<float>(channels.size());
-        std::vector<Hit> kept;
-        for (const auto& h : findHits(mono.data(), to - from, p.sampleRate, cancel))
-        {
-            if (h.strength < ST || h.sample < 0.01 * p.sampleRate)
-                continue;
-            if (!kept.empty() && h.sample - kept.back().sample < GAP * 0.001 * p.sampleRate)
-            {
-                if (h.strength > kept.back().strength) kept.back() = h;
-                continue;
-            }
-            kept.push_back(h);
-        }
-        for (const auto& h : kept) cuts.push_back(from + h.sample);
-    }
-    else
-    for (int at : strokes(channels, from, to, p.sampleRate))
+    for (int at : strokes(channels, from, to, p.sampleRate, cancel))
         if (at - cuts.back() > p.sampleRate * 0.02)
             cuts.push_back(at);
     const double ratio = std::pow(2.0, semitones / 12.0);
@@ -357,34 +426,8 @@ std::vector<std::vector<float>> shiftWhole(const std::vector<std::vector<float>>
     for (size_t c = 0; c < out.size(); ++c)
         for (size_t i = 0; i < out[c].size(); ++i)
             out[c][i] += low[c][i];
-    if (AKMS > 0.0 && semitones != 0.0)
-    {
-        // the attack itself: for its first moments the sound above AKHZ is the recording's
-        const int up = static_cast<int>(0.001 * p.sampleRate), hold = static_cast<int>(HOLD * 0.001 * p.sampleRate), down = static_cast<int>(AKMS * 0.001 * p.sampleRate);
-        const int R = static_cast<int>(p.sampleRate / AKHZ * 1.6);
-        std::vector<float> h(static_cast<size_t>(2 * R + 1));
-        double sum = 0.0;
-        for (int i = -R; i <= R; ++i) { const double x = 2.0 * AKHZ / p.sampleRate, w = 0.5 + 0.5 * std::cos(kPi * i / (R + 1)); h[static_cast<size_t>(i + R)] = static_cast<float>((i == 0 ? x : std::sin(kPi * x * i) / (kPi * i)) * w); sum += h[static_cast<size_t>(i + R)]; }
-        for (auto& v : h) v = static_cast<float>(v / sum);
-        for (size_t c = 0; c < out.size(); ++c)
-        {
-            const auto y = out[c];
-            const int n = static_cast<int>(y.size());
-            for (size_t s = 1; s < cuts.size(); ++s)
-            {
-                const int at = cuts[s] - from, end = std::min({ n, at + hold + down, s + 1 < cuts.size() ? cuts[s + 1] - from - up : n });
-                for (int i = std::max(0, at - up); i < end; ++i)
-                {
-                    const float g = i < at ? static_cast<float>(at - i) / up : 0.0f;
-                    const float w = i < at ? 1.0f - g : (i < at + hold ? 1.0f : static_cast<float>(0.5 + 0.5 * std::cos(kPi * (i - at - hold) / down)));
-                    const auto d = [&](int k) { return k >= 0 && k < n ? channels[c][static_cast<size_t>(from + k)] - y[static_cast<size_t>(k)] : 0.0f; };
-                    double lowPart = 0.0;
-                    for (int k = -R; k <= R; ++k) lowPart += h[static_cast<size_t>(k + R)] * d(i + k);
-                    out[c][static_cast<size_t>(i)] += w * static_cast<float>(d(i) - lowPart);
-                }
-            }
-        }
-    }
+    if (semitones != 0.0)
+        restoreAttacks(channels, from, cuts, ratio, p.sampleRate, out, cancel);
     return out;
 }
 
