@@ -442,6 +442,22 @@ Vocoder::resolvePreferredModelFile(const juce::File &requestedModelPath) const
   return requestedModelPath;
 }
 
+void Vocoder::loadModelAhead(const juce::File &modelPath)
+{
+#if __APPLE__
+  const auto bundle = resolvePreferredModelFile(modelPath);
+  if (loaded || !bundle.isDirectory())
+    return;
+  const auto units = resolveCoreMLComputeUnits();
+  std::thread([bundle, units] {
+    std::string error;
+    CoreMLVocoderBackend().load(bundle, units, error);
+  }).detach();
+#else
+  juce::ignoreUnused(modelPath);
+#endif
+}
+
 bool Vocoder::loadModel(const juce::File &modelPath)
 {
   const auto preferredModelPath = resolvePreferredModelFile(modelPath);

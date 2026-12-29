@@ -42,6 +42,9 @@ public:
    * @return true if successful
    */
   bool loadModel(const juce::File &modelPath);
+  // Starts loading what loadModel() will ask for, on a thread of its own, so
+  // that the message thread finds it ready.
+  void loadModelAhead(const juce::File &modelPath);
 
   /**
    * Check if model is loaded.
