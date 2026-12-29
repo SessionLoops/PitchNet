@@ -13,6 +13,7 @@
 
 #include "PolyInternal.h"
 
+#include <cstdlib>
 #include <functional>
 #include <limits>
 
@@ -311,6 +312,28 @@ std::vector<std::vector<float>> shiftWhole(const std::vector<std::vector<float>>
     if (channels.empty() || to <= from)
         return out;
     std::vector<int> cuts{ from };
+    static const double ST = getenv("ST") ? atof(getenv("ST")) : 0, GAP = getenv("GAP") ? atof(getenv("GAP")) : 45, AKMS = getenv("AKMS") ? atof(getenv("AKMS")) : 0, AKHZ = getenv("AKHZ") ? atof(getenv("AKHZ")) : 2000, HOLD = getenv("AKH") ? atof(getenv("AKH")) : 6;
+    if (ST > 0.0)
+    {
+        std::vector<float> mono(static_cast<size_t>(to - from), 0.0f);
+        for (const auto& c : channels)
+            for (int i = from; i < to; ++i)
+                mono[static_cast<size_t>(i - from)] += c[static_cast<size_t>(i)] / static_cast<float>(channels.size());
+        std::vector<Hit> kept;
+        for (const auto& h : findHits(mono.data(), to - from, p.sampleRate, cancel))
+        {
+            if (h.strength < ST || h.sample < 0.01 * p.sampleRate)
+                continue;
+            if (!kept.empty() && h.sample - kept.back().sample < GAP * 0.001 * p.sampleRate)
+            {
+                if (h.strength > kept.back().strength) kept.back() = h;
+                continue;
+            }
+            kept.push_back(h);
+        }
+        for (const auto& h : kept) cuts.push_back(from + h.sample);
+    }
+    else
     for (int at : strokes(channels, from, to, p.sampleRate))
         if (at - cuts.back() > p.sampleRate * 0.02)
             cuts.push_back(at);
@@ -334,6 +357,34 @@ std::vector<std::vector<float>> shiftWhole(const std::vector<std::vector<float>>
     for (size_t c = 0; c < out.size(); ++c)
         for (size_t i = 0; i < out[c].size(); ++i)
             out[c][i] += low[c][i];
+    if (AKMS > 0.0 && semitones != 0.0)
+    {
+        // the attack itself: for its first moments the sound above AKHZ is the recording's
+        const int up = static_cast<int>(0.001 * p.sampleRate), hold = static_cast<int>(HOLD * 0.001 * p.sampleRate), down = static_cast<int>(AKMS * 0.001 * p.sampleRate);
+        const int R = static_cast<int>(p.sampleRate / AKHZ * 1.6);
+        std::vector<float> h(static_cast<size_t>(2 * R + 1));
+        double sum = 0.0;
+        for (int i = -R; i <= R; ++i) { const double x = 2.0 * AKHZ / p.sampleRate, w = 0.5 + 0.5 * std::cos(kPi * i / (R + 1)); h[static_cast<size_t>(i + R)] = static_cast<float>((i == 0 ? x : std::sin(kPi * x * i) / (kPi * i)) * w); sum += h[static_cast<size_t>(i + R)]; }
+        for (auto& v : h) v = static_cast<float>(v / sum);
+        for (size_t c = 0; c < out.size(); ++c)
+        {
+            const auto y = out[c];
+            const int n = static_cast<int>(y.size());
+            for (size_t s = 1; s < cuts.size(); ++s)
+            {
+                const int at = cuts[s] - from, end = std::min({ n, at + hold + down, s + 1 < cuts.size() ? cuts[s + 1] - from - up : n });
+                for (int i = std::max(0, at - up); i < end; ++i)
+                {
+                    const float g = i < at ? static_cast<float>(at - i) / up : 0.0f;
+                    const float w = i < at ? 1.0f - g : (i < at + hold ? 1.0f : static_cast<float>(0.5 + 0.5 * std::cos(kPi * (i - at - hold) / down)));
+                    const auto d = [&](int k) { return k >= 0 && k < n ? channels[c][static_cast<size_t>(from + k)] - y[static_cast<size_t>(k)] : 0.0f; };
+                    double lowPart = 0.0;
+                    for (int k = -R; k <= R; ++k) lowPart += h[static_cast<size_t>(k + R)] * d(i + k);
+                    out[c][static_cast<size_t>(i)] += w * static_cast<float>(d(i) - lowPart);
+                }
+            }
+        }
+    }
     return out;
 }
 
