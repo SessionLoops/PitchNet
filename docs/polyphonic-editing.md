@@ -475,7 +475,7 @@ bass note taken down keeps its pick.
 **Fades and attack speed** (`NoteShape.h`): seconds in and out, and the attack from -1 (soft) to +1 (hard), per note, on single lines
 as on chords. The recording is not let through where a swell starts.
 
-**Drums** (`DetectionMode::Percussive`). `PolyHits.cpp` finds the hits, to under a millisecond on average; `PolySlices.cpp` cuts the recording
+**Drums** (`DetectionMode::Percussive`). `PolyHits.cpp` finds the hits, half of them to within 0.7 ms; `PolySlices.cpp` cuts the recording
 there and plays each piece whole: moved, leveled, faded, re-pitched, muted or pasted. Nothing is separated, so an
 unedited take is the recording bit for bit. A piece rings on over the gap a later hit leaves, and a hit takes the 5 ms before
 its attack with it (its soft start used to stay behind as a tick). `research/evaluate_hits.py` on grooves of recorded drums: F1 0.96. On a
