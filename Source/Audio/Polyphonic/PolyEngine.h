@@ -152,6 +152,7 @@ struct Params
     // ---- rendering ----
     int wholeNotes = 3;                // this many notes together that all move alike are moved as one sound (0: never),
     int wholeRun = 6;                  // or this many one after another, such as a bass line
+    double wholeRise = 25.0;           // or any that start this far (power) above what sounded just before them, as the next does (0: never)
     // The instrument's body (its tone, read over the whole recording: Analysis::body) stays where it is while the notes
     // move: 0 it moves with them, 1 it stays put. Half is nearest to the same instruments really played at the new pitch.
     float bodyHold = 0.5f;

@@ -1514,6 +1514,9 @@ int main()
         CHECK(found.size() == 7);
         auto apart = A;
         apart.params.wholeRun = 1000;
+        apart.params.wholeRise = 0.0;
+        auto runs = A;
+        runs.params.wholeRise = 0.0;
         const std::vector<std::vector<float>> in{ x };
         std::map<int, polyphonic::NoteEdit> all;
         for (int i : found)
@@ -1524,9 +1527,13 @@ int main()
         auto gap = all;
         gap.erase(found[3]);
         CHECK(polyphonic::render(A, in, all) != polyphonic::render(apart, in, all));
-        CHECK(polyphonic::render(A, in, five) == polyphonic::render(apart, in, five));
-        CHECK(polyphonic::render(A, in, gap) == polyphonic::render(apart, in, gap));
-        std::printf("a line of 7 notes moved as one sound, 5 of them note by note\n");
+        CHECK(polyphonic::render(runs, in, five) == polyphonic::render(apart, in, five));
+        CHECK(polyphonic::render(runs, in, gap) == polyphonic::render(apart, in, gap));
+        // these start out of silence, so even one of them is moved as one sound
+        std::map<int, polyphonic::NoteEdit> alone;
+        alone[found[3]].semitones = -4.0f;
+        CHECK(polyphonic::render(A, in, alone) != polyphonic::render(apart, in, alone));
+        std::printf("a line of 7 notes moved as one sound, 5 of them note by note; one alone out of silence as one sound\n");
     }
 
     // ---- 21f. fades and attack speed: on one note of a chord, and on a strum moved as one sound ----

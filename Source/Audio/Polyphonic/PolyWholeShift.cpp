@@ -429,7 +429,16 @@ std::vector<WholeSpan> wholeSpans(const Analysis& A, const std::vector<std::vect
             most = std::max(most, all[e].begins.size() + all[e].rings.size());
             w.notes.insert(w.notes.end(), all[e].begins.begin(), all[e].begins.end());
         }
-        if (static_cast<int>(most) >= p.wholeNotes || static_cast<int>(w.notes.size()) >= p.wholeRun)
+        // fewer, even one note on its own, where they start out of near silence and so does what follows: nothing else
+        // sounds that would move along
+        auto clear = [&](const Stroke& k) {
+            double rise = 0.0;
+            attackFrame(channels, k.start, p, &rise);
+            return rise >= p.wholeRise;
+        };
+        const bool alone = p.wholeRise > 0.0 && std::all_of(all.begin() + static_cast<std::ptrdiff_t>(s), all.begin() + static_cast<std::ptrdiff_t>(e), clear)
+                        && (e >= all.size() || clear(all[e]));
+        if (alone || static_cast<int>(most) >= p.wholeNotes || static_cast<int>(w.notes.size()) >= p.wholeRun)
         {
             w.from = edge(all[s]);
             if (e < all.size())
