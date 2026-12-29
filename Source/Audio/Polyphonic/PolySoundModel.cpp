@@ -488,6 +488,40 @@ std::vector<float> bodyTone(const float* mono, int numSamples, double sampleRate
         }
         body[static_cast<size_t>(b)] = static_cast<float>(sum / weight);
     }
+    // How much of this is the body and how much the few notes played? Where they are few, most of the range between 100 Hz and 3 kHz
+    // lies empty, and the curve is drawn towards a broad one, which a move of a few semitones hardly changes.
+    int heard = 0, looked = 0;
+    for (int b = static_cast<int>(std::log2(100.0 / kBodyFromHz) * kBodyPerOctave); b < std::min(last, static_cast<int>(std::log2(3000.0 / kBodyFromHz) * kBodyPerOctave)); ++b)
+    {
+        const double hz = kBodyFromHz * std::pow(2.0, static_cast<double>(b) / kBodyPerOctave);
+        const int lo = std::max(1, static_cast<int>(std::floor(hz * 0.97 * N / sampleRate))), hi = std::min(K - 1, static_cast<int>(std::ceil(hz * 1.03 * N / sampleRate)));
+        double sum = 0.0, weight = 0.0;
+        for (int k = lo; k <= hi; ++k)
+        {
+            sum += power[static_cast<size_t>(k)];
+            weight += 1.0 / k;
+        }
+        ++looked;
+        heard += 10.0 * std::log10(sum / weight + total * 1e-12) > body[static_cast<size_t>(b)] - 12.0;
+    }
+    const double trust = std::clamp((static_cast<double>(heard) / std::max(1, looked) - 0.3) / 0.4, 0.0, 1.0);
+    if (trust < 1.0)
+    {
+        std::vector<float> broad(body.size());
+        for (int b = 0; b < kBodySteps; ++b)
+        {
+            double sum = 0.0, weight = 0.0;
+            for (int d = -36; d <= 36; ++d)
+            {
+                const double w = std::exp(-0.5 * d * d / 144.0);
+                sum += w * body[static_cast<size_t>(std::clamp(b + d, 0, kBodySteps - 1))];
+                weight += w;
+            }
+            broad[static_cast<size_t>(b)] = static_cast<float>(sum / weight);
+        }
+        for (size_t b = 0; b < body.size(); ++b)
+            body[b] = static_cast<float>(broad[b] + trust * (body[b] - broad[b]));
+    }
     return body;
 }
 
@@ -501,8 +535,8 @@ float bodyGain(const std::vector<float>& body, double hz, double semitones, doub
         return body[i] + (x - static_cast<double>(i)) * (body[i + 1] - body[i]);
     };
     const double from = std::log2(hz / kBodyFromHz), to = from + semitones / 12.0;
-    // held at half strength in dB, as it was measured, and more of it at the top, where a lowered guitar or bass went dull;
-    // a formant move is wanted in full
+    // held as Params::bodyHold says, more of it at the top, where a lowered guitar or bass went dull; a formant move is
+    // wanted in full
     constexpr double kTop = 0.75;
     const double rise = std::clamp(std::log2(hz * std::pow(2.0, semitones / 12.0) / 1000.0) / 1.3, 0.0, 1.0);
     if (hold > 0.0)

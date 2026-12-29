@@ -463,19 +463,18 @@ the same strum played at the new pitch (+-2 and +-4 st, dB, lower is better; the
 
 ## The body, fades, drums and the macros, since 2026-12-29
 
-**The body stays.** A guitar's wood and a voice's throat do not move when the note does. `Params::bodyHold` (0.5) keeps half of
-the recording's own tone (a third of an octave smooth, read over the whole take: `Analysis::body`) in place while the notes
-move. Against the same instruments played at the new pitch that is nearer on 23 of 25 tried; a lowered electric guitar
-went from 1.8 to 1.0 dB off. All of it held is worse: strings do change with the fret. `NoteEdit::formant` moves the
-tone by itself.
-
-Above 1 kHz more is held, three quarters from 2.5 kHz up: a lowered guitar or bass came out dull there.
+**The body stays.** A guitar's wood does not move when the note does. The recording's own tone (a third of an octave smooth, read
+over the whole take: `Analysis::body`) stays in place while the notes move (`Params::bodyHold`, 1). Against the same
+instruments played at the new pitch, half of it was nearest (23 of 25 better than none; a lowered electric guitar 1.8 -> 1.0 dB
+off); in a listening test on real acoustic, electric and bass tracks 3 and 5 semitones down, all of it was preferred to
+none, half and three quarters. A take of one or two notes doesn't show its body: where most of the range from 100 Hz to 3 kHz
+lies empty, a broad curve takes its place. `NoteEdit::formant` moves the tone by itself.
 
 **Every stroke keeps its punch.** Moving a spectrum in pieces tears an attack, which has all of them at once: its first milliseconds
 came out soft and late. Two things put that right in chords and lines moved whole. Strokes are now found by `findHits`, the soft
 ones too (12 -> 45 in one strummed clip). And around each, six bands follow the recording's own course of level
 (`restoreAttacks`). On a real bass 3 semitones down the steepest rise above 2 kHz was 7.0 dB short, now 2.3; the loudest strokes
-stay within 2 dB of the recording's (all of the top held: 3 to 5 dB over, and heard as harsh). Measured with `research/attack_shape.py`.
+stay within 2 dB of the recording's (a trial with the top end equalised to the original's: 3 to 5 dB over, and heard as harsh; hence the ceiling, `kOver`). Measured with `research/attack_shape.py`.
 
 **A lone note** that starts out of near silence, with nothing else sounding, is moved as one sound like a strum (`wholeRise`): one
 bass note taken down keeps its pick.

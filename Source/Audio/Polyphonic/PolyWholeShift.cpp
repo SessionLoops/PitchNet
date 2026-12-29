@@ -99,7 +99,7 @@ void restoreBlock(const std::vector<std::vector<float>>& x, int from, const std:
     static constexpr double edges[] = { 160.0, 500.0, 1200.0, 3000.0, 7000.0 };
     static constexpr double follow[] = { 6.0, 3.0, 2.0, 1.5, 1.2, 1.2 };         // ms: no faster than the band can be read
     constexpr int kBands = 6;
-    constexpr double kBefore = 12.0, kFull = 25.0, kAfter = 60.0, kMost = 9.0;   // ms, ms, ms, dB
+    constexpr double kBefore = 12.0, kFull = 25.0, kAfter = 60.0, kMost = 9.0, kOver = 2.0;   // ms, ms, ms, dB, dB
     const int n = static_cast<int>(out[0].size());
     if (cuts.size() < 2 || n < 64)
         return;
@@ -155,7 +155,10 @@ void restoreBlock(const std::vector<std::vector<float>>& x, int from, const std:
             if (weight[static_cast<size_t>(i)] > 0.0f)
             {
                 const double want = was[static_cast<size_t>(i)] / (wasNear[static_cast<size_t>(i)] + 1e-12) + 1e-4, have = is[static_cast<size_t>(i)] / (isNear[static_cast<size_t>(i)] + 1e-12) + 1e-4;
-                gain[static_cast<size_t>(i)] = static_cast<float>(weight[static_cast<size_t>(i)] * std::clamp(10.0 * std::log10(want / have), -2.0 * kMost, kMost));
+                double g = std::clamp(10.0 * std::log10(want / have), -2.0 * kMost, kMost);
+                if (b >= 3)                                              // the highs of a stroke no louder than they were played
+                    g = std::min(g, std::max(-6.0, 10.0 * std::log10((was[static_cast<size_t>(i)] + 1e-9) / (is[static_cast<size_t>(i)] + 1e-9)) + kOver));
+                gain[static_cast<size_t>(i)] = static_cast<float>(weight[static_cast<size_t>(i)] * g);
             }
         average(gain, std::max(3, fast / 2));
         for (size_t c = 0; c < numCh; ++c)

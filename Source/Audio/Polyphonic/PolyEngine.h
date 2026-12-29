@@ -154,8 +154,9 @@ struct Params
     int wholeRun = 6;                  // or this many one after another, such as a bass line
     double wholeRise = 25.0;           // or any that start this far (power) above what sounded just before them, as the next does (0: never)
     // The instrument's body (its tone, read over the whole recording: Analysis::body) stays where it is while the notes
-    // move: 0 it moves with them, 1 it stays put. Half is nearest to the same instruments really played at the new pitch.
-    float bodyHold = 0.5f;
+    // move: 0 it moves with them, 1 it stays put. Half measured nearest to the same instruments really played at the new
+    // pitch; all of it was chosen by ear on real guitars and basses. With only a few notes to read it from, less is held.
+    float bodyHold = 1.0f;
     double wholeSplitHz = 1000.0;      // below the quietest gap near here, partials are read with the long window: close voicings
     float stretchAttackSeconds = 0.08f; // a stretched note's first part keeps its speed
     float cutFadeSeconds = 0.15f;      // a shortened note fades out over this long before its new end
