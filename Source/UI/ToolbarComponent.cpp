@@ -266,7 +266,7 @@ void ToolbarComponent::resized()
     // RIGHT SIDE — Parameters button
     // =========================================================================
     const int rightButtonSize = 30;
-    auto rightSection = bounds.removeFromRight(250);
+    auto rightSection = bounds.removeFromRight(330);
 
     // Parameters button — rightmost
     auto paramBtnArea = rightSection.removeFromRight(rightButtonSize + 6);
@@ -316,20 +316,20 @@ void ToolbarComponent::resized()
                              rightButtonSize, rightButtonSize);
 
     // the three macros side by side, as in Melodyne: pitch, time, level; then the notes' fades and attack
-    auto shapeArea = rightSection.removeFromRight(rightButtonSize + 2);
+    auto shapeArea = rightSection.removeFromRight(rightButtonSize);
     shapeButton.setBounds(shapeArea.getRight() - rightButtonSize - 6,
                           capsuleY + (capsuleH - rightButtonSize) / 2,
                           rightButtonSize, rightButtonSize);
-    auto levelMacroArea = rightSection.removeFromRight(rightButtonSize + 2);
+    auto levelMacroArea = rightSection.removeFromRight(rightButtonSize);
     levelMacroButton.setBounds(levelMacroArea.getRight() - rightButtonSize - 6,
                                capsuleY + (capsuleH - rightButtonSize) / 2,
                                rightButtonSize, rightButtonSize);
-    auto timeMacroArea = rightSection.removeFromRight(rightButtonSize + 2);
-    timeMacroButton.setBounds(timeMacroArea.getRight() - rightButtonSize - 8,
+    auto timeMacroArea = rightSection.removeFromRight(rightButtonSize);
+    timeMacroButton.setBounds(timeMacroArea.getRight() - rightButtonSize - 6,
                               capsuleY + (capsuleH - rightButtonSize) / 2,
                               rightButtonSize, rightButtonSize);
-    auto quantizeBtnArea = rightSection.removeFromRight(rightButtonSize + 2);
-    quantizeButton.setBounds(quantizeBtnArea.getRight() - rightButtonSize - 10,
+    auto quantizeBtnArea = rightSection.removeFromRight(rightButtonSize);
+    quantizeButton.setBounds(quantizeBtnArea.getRight() - rightButtonSize - 6,
                              capsuleY + (capsuleH - rightButtonSize) / 2,
                              rightButtonSize, rightButtonSize);
 

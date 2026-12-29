@@ -25,6 +25,7 @@ constexpr float kMelodyMidi = 72.0f;     // above C5, notes weigh less (a melody
 constexpr double kMinGridSlice = 0.3;    // a faster beat is read two beats at a time
 constexpr double kSignificant = 0.12;    // a pitch class counts at this share of the slice's strongest
 constexpr double kSilentShare = 0.02;    // a slice this far below the take's typical slice is silent
+constexpr double kUnnamed = 0.3;       // a tone outside a chord's name counts against the name from this share of the strongest
 constexpr double kColour = 0.15;        // each tone of a larger chord sounds at least this strongly against the slice's strongest
 constexpr double kNoChordSilent = 1.0;   // no-chord score of a silent slice
 constexpr double kNoChordSingle = 0.75;  // ... of a slice with one pitch class, where a chord scores at most ...
@@ -282,7 +283,7 @@ std::vector<Slice> profile(const std::vector<ChordNote>& notes, const std::vecto
 double templateScore(const Slice& slice, double norm, int root, const Quality& q)
 {
     const int size = popcount(q.intervals);
-    double dot = 0.0, bassIn = 0.0, bassOut = 0.0;
+    double dot = 0.0, bassIn = 0.0, bassOut = 0.0, extra = 0.0;
     for (int i = 0; i < 12; ++i)
     {
         const auto pc = static_cast<size_t>((root + i) % 12);
@@ -295,6 +296,7 @@ double templateScore(const Slice& slice, double norm, int root, const Quality& q
         else
         {
             bassOut += slice.bass[pc];
+            extra = std::max(extra, slice.chroma[pc]);
         }
     }
     const double cosine = dot / (norm * std::sqrt(static_cast<double>(size)));
@@ -307,7 +309,9 @@ double templateScore(const Slice& slice, double norm, int root, const Quality& q
             if (i != 7 && has(q.intervals, i))
                 weakest = std::min(weakest, slice.chroma[static_cast<size_t>((root + i) % 12)] / (kColour * loudest));
     const double bassTerm = 0.12 * slice.bass[static_cast<size_t>(root)] + 0.03 * bassIn - 0.06 * bassOut;
-    return cosine + q.prior + bassTerm - 0.15 * (1.0 - weakest);
+    // and a tone that clearly sounds must be in the name, or the larger chord is
+    const double unnamed = loudest > 0.0 ? std::max(0.0, extra / loudest - kUnnamed) : 0.0;
+    return cosine + q.prior + bassTerm - 0.15 * (1.0 - weakest) - 0.15 * unnamed;
 }
 
 double nearestOnset(const std::vector<ChordNote>& notes, const Chord& chord, double t, double before,

@@ -13,7 +13,7 @@ constexpr int kGap = 12;          // between the boxes
 // One width for all four, set by the longest value ("-24.0 dB").
 constexpr int kBoxWidth = 66;
 constexpr int kBoxHeight = 24;
-constexpr int kLeastBoxWidth = 52; // in a narrow window
+constexpr int kLeastBoxWidth = 49; // in a narrow window
 constexpr int kLeastGap = 4;
 const juce::String kDiffer = juce::String::fromUTF8("\xe2\x80\x93"); // en dash
 
