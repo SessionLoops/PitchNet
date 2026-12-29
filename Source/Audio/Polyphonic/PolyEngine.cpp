@@ -295,6 +295,7 @@ Analysis restore(const float* mono, int numSamples, const Params& params, std::v
     if (cancelled()) return out;
     for (size_t k = 0; k < where.size() && k < built.masks.size(); ++k)
         out.masks[where[k]] = std::move(built.masks[k]);
+    out.body = std::move(built.body);
     report(1.0f);
     return out;
 }

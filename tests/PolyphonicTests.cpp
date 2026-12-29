@@ -1415,6 +1415,7 @@ int main()
         }
         auto pm = params;
         pm.detectionMode = polyphonic::DetectionMode::Learned;
+        pm.bodyHold = 0.0f;                                    // each partial keeps its own level (21e has the body)
         const auto A = polyphonic::analyze(x.data(), n, pm, &ev);
         std::map<int, polyphonic::NoteEdit> all;
         for (int i = 0; i < static_cast<int>(A.notes.size()); ++i)
@@ -1526,6 +1527,102 @@ int main()
         CHECK(polyphonic::render(A, in, five) == polyphonic::render(apart, in, five));
         CHECK(polyphonic::render(A, in, gap) == polyphonic::render(apart, in, gap));
         std::printf("a line of 7 notes moved as one sound, 5 of them note by note\n");
+    }
+
+    // ---- 21e. the body: a formant move changes the tone and not the pitch, note by note and as one sound alike; a held body
+    //           keeps its peak where it is; the level stays; nothing else changes ----
+    {
+        const int n = static_cast<int>(3.0 * kRate);
+        std::vector<float> x(static_cast<size_t>(n), 0.0f);
+        const int chord[] = { 48, 52, 55, 60 };
+        for (int m : chord)
+            for (int h = 1; h <= 40; ++h)
+            {
+                const double f = h * midiToHz(static_cast<float>(m));
+                if (f > 9000.0) break;
+                const double peak = std::log2(f / 900.0) / 0.5;          // the body: a broad peak at 900 Hz
+                const double a = 0.05 * (0.05 + std::exp(-0.5 * peak * peak));
+                for (int i = static_cast<int>(0.5 * kRate); i < static_cast<int>(2.0 * kRate); ++i)
+                    x[static_cast<size_t>(i)] += static_cast<float>(a * std::min({ 1.0, (i - 0.5 * kRate) / 200.0, (2.0 * kRate - i) / 800.0 })
+                                                                    * std::sin(2.0 * 3.14159265358979 * f * i / kRate + 0.7 * h));
+            }
+        polyphonic::NoteEvidence ev;
+        for (int t = 0; t < 258; ++t)
+        {
+            const double sec = t * 256.0 / 22050.0;
+            ev.frameTimes.push_back(static_cast<float>(sec));
+            for (int k = 0; k < 88; ++k)
+            {
+                const bool on = sec >= 0.5 && sec < 1.98 && std::find(std::begin(chord), std::end(chord), k + 21) != std::end(chord);
+                ev.note.push_back(on ? 0.95f : 0.02f);
+                ev.onset.push_back(on && sec < 0.515 ? 0.9f : 0.02f);
+            }
+        }
+        auto pm = params;
+        pm.detectionMode = polyphonic::DetectionMode::Learned;
+        const auto A = polyphonic::analyze(x.data(), n, pm, &ev);
+        CHECK(!A.body.empty());
+        auto edit = [&](float semis, float formant) {
+            std::map<int, polyphonic::NoteEdit> e;
+            for (int i = 0; i < static_cast<int>(A.notes.size()); ++i)
+                if (A.notes[static_cast<size_t>(i)].active)
+                {
+                    e[i].semitones = semis;
+                    e[i].formant = formant;
+                }
+            return e;
+        };
+        CHECK(edit(0.0f, 0.0f).begin()->second.isIdentity() && !edit(0.0f, 3.0f).begin()->second.isIdentity());
+        // energy around f, and the tone's centre (octaves) and level
+        auto centre = [&](const std::vector<float>& y, double& level) {
+            polyphonic::RealFFT fft(32768);
+            std::vector<std::complex<float>> s(16385);
+            fft.forward(y.data() + static_cast<int>(0.9 * kRate), s.data());
+            double sum = 0.0, at = 0.0;
+            for (int k = 60; k < 7000; ++k)
+            {
+                sum += std::norm(s[static_cast<size_t>(k)]);
+                at += std::norm(s[static_cast<size_t>(k)]) * std::log2(k * kRate / 32768.0);
+            }
+            level = 10.0 * std::log10(sum + 1e-12);
+            return at / sum;
+        };
+        const std::vector<std::vector<float>> in{ x };
+        double l0 = 0.0, l = 0.0;
+        const double c0 = centre(x, l0);
+        for (const int whole : { 3, 0 })
+        {
+            auto B = A;
+            B.params.wholeNotes = whole;
+            if (whole == 0) B.params.wholeRun = 1000;
+            const auto up = polyphonic::render(B, in, edit(0.0f, 5.0f))[0];
+            const double cu = centre(up, l);
+            CHECK(cu - c0 > 0.15 && cu - c0 < 0.6);
+            CHECK(std::fabs(l - l0) < 1.5);
+            const double cd = centre(polyphonic::render(B, in, edit(0.0f, -5.0f))[0], l);
+            CHECK(c0 - cd > 0.15 && c0 - cd < 0.6);
+            // moved down a fourth: the tone falls less with the body held than without
+            B.params.bodyHold = 0.0f;
+            const double plain = c0 - centre(polyphonic::render(B, in, edit(-5.0f, 0.0f))[0], l);
+            B.params.bodyHold = 0.5f;
+            const double held = c0 - centre(polyphonic::render(B, in, edit(-5.0f, 0.0f))[0], l);
+            CHECK(std::fabs(plain - 5.0 / 12.0) < 0.06);
+            CHECK(held < plain * 0.85 && held > plain * 0.3);
+            CHECK(std::fabs(l - l0) < 1.5);
+            double before = 0.0;
+            for (int i = 0; i < static_cast<int>(0.45 * kRate); ++i)
+                before = std::max(before, static_cast<double>(std::fabs(up[static_cast<size_t>(i)] - x[static_cast<size_t>(i)])));
+            CHECK(before < 1e-5);
+            // the change alone gives the same
+            const auto a = edit(-5.0f, 0.0f), b = edit(-5.0f, 2.0f);
+            const auto first = polyphonic::render(B, in, a), then = polyphonic::render(B, in, b);
+            const auto change = polyphonic::renderChange(B, in, a, b);
+            double worst = 0.0;
+            for (size_t i = 0; i < change.channels[0].size(); ++i)
+                worst = std::max(worst, std::fabs(static_cast<double>(first[0][static_cast<size_t>(change.start) + i]) + change.channels[0][i] - then[0][static_cast<size_t>(change.start) + i]));
+            CHECK(worst < 1e-5);
+            std::printf("body, %s: a fourth down the tone falls %.2f octaves held, %.2f with the notes; formant +5 raises it %.2f\n", whole ? "as one sound" : "note by note", held, plain, cu - c0);
+        }
     }
 
     // ---- 22. note assignment: restore() takes any active set and rescaled pitches (the

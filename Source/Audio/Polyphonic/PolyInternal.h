@@ -212,19 +212,26 @@ struct WholeSpan
 {
     int from = 0, to = 0;              // samples
     int fadeOut = 0;                   // samples before `to` over which it returns to the recording
-    float semitones = 0.0f, gainDb = 0.0f;
+    float semitones = 0.0f, gainDb = 0.0f, formant = 0.0f;
     std::vector<int> notes;            // the notes it plays (their own edits are then left out)
     bool operator==(const WholeSpan& o) const
     {
-        return from == o.from && to == o.to && fadeOut == o.fadeOut && semitones == o.semitones && gainDb == o.gainDb && notes == o.notes;
+        return from == o.from && to == o.to && fadeOut == o.fadeOut && semitones == o.semitones && gainDb == o.gainDb && formant == o.formant && notes == o.notes;
     }
 };
 std::vector<WholeSpan> wholeSpans(const Analysis& A, const std::vector<std::vector<float>>& channels, const std::map<int, NoteEdit>& edits);
 /** Samples [from, to) of the recording, moved as a whole; depends on nothing outside them. */
 std::vector<std::vector<float>> shiftWhole(const std::vector<std::vector<float>>& channels, int from, int to, double semitones,
-                                           const Params& p, const std::atomic<bool>* cancel);
+                                           const Params& p, const std::atomic<bool>* cancel,
+                                           const std::vector<float>& body = {}, double formant = 0.0);
 
 // ---- PolySoundModel.cpp ----
+/** Analysis::body of a recording: its average power, a third of an octave smooth, flat below its lowest strong notes. */
+std::vector<float> bodyTone(const float* mono, int numSamples, double sampleRate);
+/** The gain of a partial at `hz` when its note moves by `semitones` and the body stays (`hold`) or moves by `formant`. */
+float bodyGain(const std::vector<float>& body, double hz, double semitones, double hold, double formant);
+/** What makes up for the level those gains add or take over the whole recording. */
+float bodyLevel(const std::vector<float>& body, double semitones, double hold, double formant);
 // `progress` (optional) gets the share of the recording done, 0..1, after each block.
 void buildMasks(const Context& ctx, const std::vector<Candidate>& notes, Analysis& out,
                 const std::function<void(float)>& progress = {});

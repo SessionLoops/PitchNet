@@ -236,6 +236,8 @@ struct EditState
         return i < 0 ? turns[0] + i * (turns[1] - turns[0]) : turns[static_cast<size_t>(std::min(i, last))];
     }
     bool shifts = false;
+    bool tone = false;         // the body stays or moves (Params::bodyHold, NoteEdit::formant)
+    float toneLevel = 1.0f;
     bool moves = false;
     int touchLo = 0;           // output frames this edit can change (inclusive, conservative)
     int touchHi = -1;
@@ -870,7 +872,7 @@ struct RenderCache
     struct Whole
     {
         int from = 0, to = 0;
-        float semitones = 0.0f;
+        float semitones = 0.0f, formant = 0.0f;
         std::vector<std::vector<float>> audio;
     };
     std::vector<Whole> whole;                  // spans moved as one sound (the last few)
@@ -989,6 +991,9 @@ std::vector<std::vector<float>> synthesize(const Analysis& A, const std::vector<
             s.shifts = s.shifts || v != 0.0f;
         if (ed.preserveFormants && s.shifts)
             s.env = noteEnvelope(A.masks[static_cast<size_t>(ni)], p.sampleRate);
+        s.tone = !A.body.empty() && !ed.preserveFormants && ((s.shifts && p.bodyHold > 0.0f) || ed.formant != 0.0f);
+        if (s.tone)
+            s.toneLevel = detail::bodyLevel(A.body, ed.semitones, p.bodyHold, ed.formant);
         const double offset = ed.timeOffsetSeconds * p.sampleRate;
         s.D = static_cast<int>(std::lround(offset / H));
         s.delta = offset - static_cast<double>(s.D) * H;
@@ -1366,6 +1371,8 @@ std::vector<std::vector<float>> synthesize(const Analysis& A, const std::vector<
                         const double l0 = std::log(std::max(1.0, f)), l1 = std::log(std::max(1.0, f * r));
                         g *= static_cast<float>(std::exp(std::clamp(st.env.at(l1) - st.env.at(l0), -2.3, 2.3)));
                     }
+                    if (st.tone)
+                        g *= st.toneLevel * detail::bodyGain(A.body, f, semis, p.bodyHold, ed.formant);
                     const double advance = 2.0 * kPi * r * f * H / p.sampleRate;
                     for (int c = 0; c < numCh; ++c)
                     {
@@ -1450,6 +1457,8 @@ std::vector<std::vector<float>> synthesize(const Analysis& A, const std::vector<
                         g *= static_cast<float>(std::exp(std::clamp(st.env.at(l1) - st.env.at(l0), -2.3, 2.3)));
                     }
                 }
+                if (st.tone)
+                    g *= st.toneLevel * detail::bodyGain(A.body, pm.freqHz, semis, p.bodyHold, ed.formant);
                 const Complex rot = std::polar(1.0f, static_cast<float>(phase)) * binShiftSign(shift);
                 for (int c = 0; c < numCh; ++c)
                 {
@@ -1481,7 +1490,7 @@ std::vector<std::vector<float>> synthesize(const Analysis& A, const std::vector<
                 std::vector<Complex> bandRot(static_cast<size_t>(K), Complex(1.0f, 0.0f));
                 const int maskLo = nm.partials.front().frame;
                 const auto [bq, eq] = partialsAt(nm, std::clamp(s, maskLo, st.maskHi));
-                for (size_t q = bq; st.shifts && q < eq; ++q)
+                for (size_t q = bq; (st.shifts || st.tone) && q < eq; ++q)
                 {
                     const auto& pm = nm.partials[q];
                     double semis = ed.semitones;
@@ -1491,7 +1500,7 @@ std::vector<std::vector<float>> synthesize(const Analysis& A, const std::vector<
                     const double step = 2.0 * kPi * dfh * H / p.sampleRate;
                     // the partial's own phase at frame s (continued past its last frame)
                     const auto it = st.psi.find(pm.harmonic);
-                    const double phase = it != st.psi.end() ? it->second.second + (s - it->second.first) * step : st.turnAt(s, n.startFrame) * pm.freqHz;
+                    const double phase = !st.shifts ? 0.0 : it != st.psi.end() ? it->second.second + (s - it->second.first) * step : st.turnAt(s, n.startFrame) * pm.freqHz;
                     const int shift = static_cast<int>(std::nearbyint(dfh / binHz));
                     const double kc = pm.freqHz / binHz;
                     const double kPrev = q > bq ? nm.partials[q - 1].freqHz / binHz : -1.0;
@@ -1499,7 +1508,9 @@ std::vector<std::vector<float>> synthesize(const Analysis& A, const std::vector<
                     const double halfGap = kNext > 0.0 ? 0.5 * (kNext - kc) : (kPrev > 0.0 ? 0.5 * (kc - kPrev) : 0.5 * kc);
                     const double edgeLo = kPrev > 0.0 ? 0.5 * (kPrev + kc) : kc - halfGap;
                     const double edgeHi = kNext > 0.0 ? 0.5 * (kc + kNext) : kc + (kPrev > 0.0 ? 0.5 * (kc - kPrev) : halfGap);
-                    const Complex rot = std::polar(1.0f, static_cast<float>(phase)) * binShiftSign(shift);
+                    Complex rot = std::polar(1.0f, static_cast<float>(phase)) * binShiftSign(shift);
+                    if (st.tone)
+                        rot *= st.toneLevel * detail::bodyGain(A.body, pm.freqHz, semis, p.bodyHold, ed.formant);
                     for (int k = std::max(1, static_cast<int>(std::ceil(edgeLo))); k <= std::min(K - 2, static_cast<int>(std::floor(edgeHi))); ++k)
                     {
                         bandShift[static_cast<size_t>(k)] = shift;
@@ -1599,11 +1610,11 @@ bool addSpan(const Analysis& A, const std::vector<std::vector<float>>& channels,
     const std::vector<std::vector<float>>* moved = nullptr;
     if (cache != nullptr)
         for (const auto& w : cache->whole)
-            if (w.from == span.from && w.to == span.to && w.semitones == span.semitones)
+            if (w.from == span.from && w.to == span.to && w.semitones == span.semitones && w.formant == span.formant)
                 moved = &w.audio;
     if (moved == nullptr)
     {
-        fresh = shiftWhole(channels, span.from, span.to, span.semitones, A.params, cancel);
+        fresh = shiftWhole(channels, span.from, span.to, span.semitones, A.params, cancel, A.body, span.formant);
         if (cancel != nullptr && cancel->load())
             return false;
         moved = &fresh;
@@ -1611,7 +1622,7 @@ bool addSpan(const Analysis& A, const std::vector<std::vector<float>>& channels,
         {
             if (cache->whole.size() >= 2)
                 cache->whole.erase(cache->whole.begin());
-            cache->whole.push_back({ span.from, span.to, span.semitones, std::move(fresh) });
+            cache->whole.push_back({ span.from, span.to, span.semitones, span.formant, std::move(fresh) });
             moved = &cache->whole.back().audio;
         }
     }

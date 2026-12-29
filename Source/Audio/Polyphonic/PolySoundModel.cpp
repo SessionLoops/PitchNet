@@ -393,9 +393,130 @@ void nmfBlock(const Context& ctx, const std::vector<Candidate>& notes, const std
 // Notes only interact where they overlap in time, so the NMF is solved in blocks of a few seconds
 // (with margins) to bound memory on long recordings. A recording shorter than one block is
 // solved in one piece.
+namespace
+{
+constexpr double kBodyFromHz = 30.0;
+constexpr int kBodyPerOctave = 12, kBodySteps = 9 * kBodyPerOctave + 4;
+} // namespace
+
+std::vector<float> bodyTone(const float* mono, int numSamples, double sampleRate)
+{
+    int N = 1024;
+    while (N < sampleRate * 0.35)
+        N *= 2;
+    if (mono == nullptr || numSamples < N)
+        return {};
+    const int K = N / 2 + 1, frames = 1 + (numSamples - N) / (N / 2);
+    const auto window = hannPeriodic(N);
+    const int parts = std::min(16, frames);
+    std::vector<std::vector<double>> sums(static_cast<size_t>(parts), std::vector<double>(static_cast<size_t>(K), 0.0));
+    parallelFor(parts, [&](int part) {
+        RealFFT fft(N);
+        std::vector<float> buffer(static_cast<size_t>(N));
+        std::vector<std::complex<float>> spec(static_cast<size_t>(K));
+        auto& sum = sums[static_cast<size_t>(part)];
+        for (int f = part; f < frames; f += parts)
+        {
+            const float* x = mono + static_cast<size_t>(f) * static_cast<size_t>(N / 2);
+            for (int i = 0; i < N; ++i)
+                buffer[static_cast<size_t>(i)] = x[i] * window[static_cast<size_t>(i)];
+            fft.forward(buffer.data(), spec.data());
+            for (int k = 0; k < K; ++k)
+                sum[static_cast<size_t>(k)] += std::norm(spec[static_cast<size_t>(k)]);
+        }
+    });
+    std::vector<double> power(static_cast<size_t>(K), 0.0), octave(static_cast<size_t>(K), 0.0);
+    double total = 0.0;
+    for (int k = 1; k < K; ++k)
+    {
+        for (const auto& s : sums)
+            power[static_cast<size_t>(k)] += s[static_cast<size_t>(k)];
+        total += power[static_cast<size_t>(k)];
+        octave[static_cast<size_t>(k)] = std::log2(k * sampleRate / N / kBodyFromHz) * kBodyPerOctave;
+    }
+    if (!(total > 1e-12 * frames))                                      // silence
+        return {};
+    // per octave, smoothed by a bell a third of an octave wide
+    const double sigma = kBodyPerOctave / 6.0;
+    std::vector<float> body(static_cast<size_t>(kBodySteps));
+    for (int b = 0; b < kBodySteps; ++b)
+    {
+        double top = 0.0, weight = 0.0;
+        const double hz = kBodyFromHz * std::pow(2.0, static_cast<double>(b) / kBodyPerOctave), span = std::pow(2.0, 4.0 * sigma / kBodyPerOctave);
+        const int lo = std::max(1, static_cast<int>(hz / span * N / sampleRate)), hi = std::min(K - 1, static_cast<int>(hz * span * N / sampleRate) + 1);
+        for (int k = lo; k <= hi; ++k)
+        {
+            const double d = (octave[static_cast<size_t>(k)] - b) / sigma, w = std::exp(-0.5 * d * d);
+            top += w * power[static_cast<size_t>(k)];
+            weight += w / k;
+        }
+        body[static_cast<size_t>(b)] = static_cast<float>(10.0 * std::log10((weight > 0.0 ? top / weight : 0.0) + total * 1e-12));
+    }
+    // below the lowest strong notes there is nothing to read the body from: as there; the same above the last band in the file
+    const float strong = *std::max_element(body.begin(), body.end()) - 10.0f;
+    const auto low = std::find_if(body.begin(), body.end(), [&](float v) { return v > strong; });
+    std::fill(body.begin(), low, *low);
+    const int last = std::clamp(static_cast<int>(std::log2(0.45 * sampleRate / kBodyFromHz) * kBodyPerOctave), 1, kBodySteps - 1);
+    std::fill(body.begin() + last, body.end(), body[static_cast<size_t>(last)]);
+    // Gaps up to half an octave are the space between the notes played, not the body: bridged (a recording of a few notes
+    // would otherwise lose each one as it leaves its own peak), then smoothed a little.
+    auto widest = [&](const std::vector<float>& v, int before, int after, bool top) {
+        std::vector<float> r(v.size());
+        for (int b = 0; b < kBodySteps; ++b)
+        {
+            const auto lo = v.begin() + std::max(0, b - before), hi = v.begin() + std::min(kBodySteps, b + after + 1);
+            r[static_cast<size_t>(b)] = top ? *std::max_element(lo, hi) : *std::min_element(lo, hi);
+        }
+        return r;
+    };
+    const auto bridged = widest(widest(body, 3, 3, true), 3, 3, false);
+    for (int b = 0; b < kBodySteps; ++b)
+    {
+        double sum = 0.0, weight = 0.0;
+        for (int d = -3; d <= 3; ++d)
+        {
+            const double w = std::exp(-0.5 * d * d / 2.25);
+            sum += w * bridged[static_cast<size_t>(std::clamp(b + d, 0, kBodySteps - 1))];
+            weight += w;
+        }
+        body[static_cast<size_t>(b)] = static_cast<float>(sum / weight);
+    }
+    return body;
+}
+
+float bodyGain(const std::vector<float>& body, double hz, double semitones, double hold, double formant)
+{
+    if (body.empty() || hz <= 0.0)
+        return 1.0f;
+    auto at = [&](double octaves) {
+        const double x = std::clamp(octaves * kBodyPerOctave, 0.0, static_cast<double>(body.size() - 1));
+        const size_t i = std::min(body.size() - 2, static_cast<size_t>(x));
+        return body[i] + (x - static_cast<double>(i)) * (body[i + 1] - body[i]);
+    };
+    const double from = std::log2(hz / kBodyFromHz), to = from + semitones / 12.0;
+    // held at half strength in dB, as it was measured; a formant move is wanted in full
+    const double held = std::clamp(hold * (at(to) - at(from)), -12.0, 12.0);
+    const double moved = formant == 0.0 ? 0.0 : std::clamp(at(to - formant / 12.0) - at(to), -18.0, 18.0);
+    return static_cast<float>(std::pow(10.0, (held + moved) / 20.0));
+}
+
+float bodyLevel(const std::vector<float>& body, double semitones, double hold, double formant)
+{
+    double before = 0.0, after = 0.0;
+    for (size_t b = 0; b < body.size(); ++b)
+    {
+        const double power = std::pow(10.0, body[b] / 10.0);
+        const double g = bodyGain(body, kBodyFromHz * std::pow(2.0, static_cast<double>(b) / kBodyPerOctave), semitones, hold, formant);
+        before += power;
+        after += power * g * g;
+    }
+    return after > 0.0 ? static_cast<float>(std::clamp(std::sqrt(before / after), 0.25, 4.0)) : 1.0f;
+}
+
 void buildMasks(const Context& ctx, const std::vector<Candidate>& notes, Analysis& out,
                 const std::function<void(float)>& progress)
 {
+    out.body = bodyTone(ctx.audio, ctx.numSamples, ctx.p.sampleRate);
     const Params& p = ctx.p;
     const int T = ctx.numFrames;
     out.masks.assign(out.notes.size(), {});

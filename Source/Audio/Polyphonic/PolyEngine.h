@@ -151,6 +151,9 @@ struct Params
     // ---- rendering ----
     int wholeNotes = 3;                // this many notes together that all move alike are moved as one sound (0: never),
     int wholeRun = 6;                  // or this many one after another, such as a bass line
+    // The instrument's body (its tone, read over the whole recording: Analysis::body) stays where it is while the notes
+    // move: 0 it moves with them, 1 it stays put. Half is nearest to the same instruments really played at the new pitch.
+    float bodyHold = 0.5f;
     double wholeSplitHz = 1000.0;      // below the quietest gap near here, partials are read with the long window: close voicings
     float stretchAttackSeconds = 0.08f; // a stretched note's first part keeps its speed
     float cutFadeSeconds = 0.15f;      // a shortened note fades out over this long before its new end
@@ -237,6 +240,7 @@ struct Analysis
     // For drawing candidates (note assignment) in the shape of their sound.
     std::vector<std::vector<float>> candidateLevels;
     std::vector<CandidateFeatures> candidateFeatures; // only with Params::exportFeatures
+    std::vector<float> body;           // the recording's tone, dB every 1/12 octave from 30 Hz (Params::bodyHold); empty: not known
 
     double frameToSeconds(double frame) const { return frame * params.hop / params.sampleRate; }
 };
@@ -262,6 +266,7 @@ struct NoteEdit
     std::vector<float> pitchCurve;     // optional per-frame offset (semitones), added to `semitones`
     float gainDb = 0.0f;
     bool mute = false;
+    float formant = 0.0f;              // semitones the body (Analysis::body) is moved by, up or down, whatever the pitch does
     bool preserveFormants = false;     // instrument partial patterns are not formants; see docs
     double timeOffsetSeconds = 0.0;    // move the note
     // Length ratio, 0..4. Longer (> 1): the part after the attack is that many times as long and
@@ -283,12 +288,12 @@ struct NoteEdit
     bool isCopy() const { return copyOf >= 0; }
     bool isIdentity() const
     {
-        return copyOf < 0 && !mute && semitones == 0.0f && pitchCurve.empty() && gainDb == 0.0f && timeOffsetSeconds == 0.0 && stretch == 1.0f;
+        return copyOf < 0 && !mute && semitones == 0.0f && pitchCurve.empty() && gainDb == 0.0f && formant == 0.0f && timeOffsetSeconds == 0.0 && stretch == 1.0f;
     }
     bool operator==(const NoteEdit& o) const
     {
         return semitones == o.semitones && pitchCurve == o.pitchCurve && gainDb == o.gainDb && mute == o.mute
-            && preserveFormants == o.preserveFormants && timeOffsetSeconds == o.timeOffsetSeconds
+            && formant == o.formant && preserveFormants == o.preserveFormants && timeOffsetSeconds == o.timeOffsetSeconds
             && stretch == o.stretch && takeBackground == o.takeBackground && copyOf == o.copyOf;
     }
     bool operator!=(const NoteEdit& o) const { return !(*this == o); }

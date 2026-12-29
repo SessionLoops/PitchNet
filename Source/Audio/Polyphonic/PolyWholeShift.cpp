@@ -13,6 +13,7 @@
 
 #include "PolyInternal.h"
 
+#include <functional>
 #include <limits>
 
 namespace polyphonic
@@ -132,7 +133,7 @@ double quietPlace(const std::vector<std::vector<float>>& x, int from, int to, do
 
 /** One window length, for source partials below (`high` false) or above each piece's split. Adds to `out` (which starts at `from`). */
 void moveBand(const std::vector<std::vector<float>>& x, int from, int to, const std::vector<int>& cuts, const std::vector<double>& splits,
-              bool high, double ratio, double rate, int N, std::vector<std::vector<float>>& out, const std::atomic<bool>* cancel)
+              bool high, double ratio, double rate, int N, const std::function<float(double)>& tone, std::vector<std::vector<float>>& out, const std::atomic<bool>* cancel)
 {
     const int H = N / 8, K = N / 2 + 1;
     const size_t numCh = x.size();
@@ -148,6 +149,9 @@ void moveBand(const std::vector<std::vector<float>>& x, int from, int to, const 
     std::vector<std::vector<Complex>> spec(numCh, std::vector<Complex>(static_cast<size_t>(K))), last(spec);
     std::vector<Complex> moved(static_cast<size_t>(K));
     std::vector<float> power(static_cast<size_t>(K));
+    std::vector<float> body(static_cast<size_t>(K), 1.0f);               // each source bin's gain
+    for (int k = 1; tone && k < K; ++k)
+        body[static_cast<size_t>(k)] = tone(k * rate / N);
     const double turnPerBin = 2.0 * kPi * (ratio - 1.0) / N;             // per sample
 
     std::vector<Partial> before;                                         // how the piece before ended
@@ -271,7 +275,7 @@ void moveBand(const std::vector<std::vector<float>>& x, int from, int to, const 
                     const Complex turn(gain * static_cast<float>(std::cos(peaks[i].turn)), gain * static_cast<float>(std::sin(peaks[i].turn)));
                     for (int k = lo; k < hi; ++k)
                         if (k + shift > 0 && k + shift < K - 1)
-                            moved[static_cast<size_t>(k + shift)] += last[c][static_cast<size_t>(k)] * turn;
+                            moved[static_cast<size_t>(k + shift)] += last[c][static_cast<size_t>(k)] * turn * body[static_cast<size_t>(k)];
                 }
                 fft.inverse(moved.data(), buffer.data());
                 for (int i = 0; i < N; ++i)
@@ -301,7 +305,7 @@ void moveBand(const std::vector<std::vector<float>>& x, int from, int to, const 
 } // namespace
 
 std::vector<std::vector<float>> shiftWhole(const std::vector<std::vector<float>>& channels, int from, int to, double semitones,
-                                           const Params& p, const std::atomic<bool>* cancel)
+                                           const Params& p, const std::atomic<bool>* cancel, const std::vector<float>& body, double formant)
 {
     std::vector<std::vector<float>> out(channels.size(), std::vector<float>(static_cast<size_t>(std::max(0, to - from)), 0.0f));
     if (channels.empty() || to <= from)
@@ -317,12 +321,15 @@ std::vector<std::vector<float>> shiftWhole(const std::vector<std::vector<float>>
             const size_t i = static_cast<size_t>(s);
             splits[i] = quietPlace(channels, cuts[i], i + 1 < cuts.size() ? cuts[i + 1] : to, p.wholeSplitHz, p.sampleRate, p.fftSize);
         });
+    std::function<float(double)> tone;
+    if (!body.empty() && ((semitones != 0.0 && p.bodyHold > 0.0f) || formant != 0.0))
+        tone = [&, level = bodyLevel(body, semitones, p.bodyHold, formant)](double hz) { return level * bodyGain(body, hz, semitones, p.bodyHold, formant); };
     auto low = out;
     parallelFor(2, [&](int band) {
         if (band == 0)
-            moveBand(channels, from, to, cuts, splits, false, ratio, p.sampleRate, p.fftSize, low, cancel);
+            moveBand(channels, from, to, cuts, splits, false, ratio, p.sampleRate, p.fftSize, tone, low, cancel);
         else
-            moveBand(channels, from, to, cuts, splits, true, ratio, p.sampleRate, p.fftSize / 2, out, cancel);
+            moveBand(channels, from, to, cuts, splits, true, ratio, p.sampleRate, p.fftSize / 2, tone, out, cancel);
     });
     for (size_t c = 0; c < out.size(); ++c)
         for (size_t i = 0; i < out[c].size(); ++i)
@@ -342,7 +349,7 @@ std::vector<WholeSpan> wholeSpans(const Analysis& A, const std::vector<std::vect
         if (it == edits.end())
             return nullptr;
         const auto& e = it->second;
-        const bool ok = e.semitones != 0.0f && std::fabs(e.semitones) <= 12.0f && e.pitchCurve.empty() && !e.mute && !e.preserveFormants
+        const bool ok = (e.semitones != 0.0f || e.formant != 0.0f) && std::fabs(e.semitones) <= 12.0f && e.pitchCurve.empty() && !e.mute && !e.preserveFormants
                      && e.timeOffsetSeconds == 0.0 && e.stretch == 1.0f && e.takeBackground && e.copyOf < 0;
         return ok ? &e : nullptr;
     };
@@ -400,7 +407,7 @@ std::vector<WholeSpan> wholeSpans(const Analysis& A, const std::vector<std::vect
         auto fits = [&](const Stroke& k) {
             auto same = [&](int i) {
                 const auto* e = plain(i);
-                return e != nullptr && e->semitones == like->semitones && e->gainDb == like->gainDb;
+                return e != nullptr && e->semitones == like->semitones && e->gainDb == like->gainDb && e->formant == like->formant;
             };
             return std::all_of(k.begins.begin(), k.begins.end(), same) && std::all_of(k.rings.begin(), k.rings.end(), same);
         };
@@ -414,6 +421,7 @@ std::vector<WholeSpan> wholeSpans(const Analysis& A, const std::vector<std::vect
         WholeSpan w;
         w.semitones = like->semitones;
         w.gainDb = like->gainDb;
+        w.formant = like->formant;
         for (; e < all.size() && fits(all[e]); ++e)
         {
             most = std::max(most, all[e].begins.size() + all[e].rings.size());

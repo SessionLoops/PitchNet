@@ -9,6 +9,8 @@
 //                                        another, each as long as the input), NOTES their "midi onset offset" lines
 //     --decode ON,KEEP,ONSET             thresholds of the learned detector (Params::decodeOn ...)
 //     --notes-only                       find the notes, no sound model (quick; for scoring)
+//     --hold SHARE                        Params::bodyHold
+//     --formant NOTE:SEMITONES            NoteEdit::formant
 //     --whole NOTES,HZ,RUN                Params::wholeNotes, wholeSplitHz and wholeRun
 //     --candidates                       also list rejected candidates
 //     --json notes.json                  notes and f0 curves
@@ -123,7 +125,7 @@ int main(int argc, char** argv)
     std::string sharesPath, stemsPath, stemNotes, sharesOut;
     int soloIndex = -1;
     bool notesOnly = false;
-    float tail = -1.0f;
+    float tail = -1.0f, hold = -1.0f;
     int whole = -1, wholeRun = 6;
     double wholeSplit = 0.0;
     float decode[3] = {-1.0f, 0.0f, 0.0f};
@@ -206,7 +208,8 @@ int main(int argc, char** argv)
             }
             edits[index].pitchCurve = std::move(curve);
         }
-        else if (a == "--edit" || a == "--move" || a == "--stretch")
+        else if (a == "--hold") hold = static_cast<float>(std::atof(next().c_str()));
+        else if (a == "--edit" || a == "--move" || a == "--stretch" || a == "--formant")
         {
             std::stringstream ss(next());
             std::string tok;
@@ -215,6 +218,7 @@ int main(int argc, char** argv)
             if (parts.size() < 2) continue;
             auto& e = edits[std::atoi(parts[0].c_str())];
             if (a == "--move") e.timeOffsetSeconds = std::atof(parts[1].c_str());
+            else if (a == "--formant") e.formant = static_cast<float>(std::atof(parts[1].c_str()));
             else if (a == "--stretch") e.stretch = static_cast<float>(std::atof(parts[1].c_str()));
             else
             {
@@ -256,6 +260,7 @@ int main(int argc, char** argv)
     if (activationThreshold >= 0.0f)
         params.activationThreshold = params.guidedActivationThreshold = activationThreshold;
     if (decode[0] >= 0.0f) { params.decodeOn = decode[0]; params.decodeKeep = decode[1]; params.decodeOnset = decode[2]; }
+    if (hold >= 0.0f) params.bodyHold = hold;
     if (whole >= 0) { params.wholeNotes = whole; params.wholeSplitHz = wholeSplit; params.wholeRun = wholeRun; }
     if (tail >= 0.0f) params.tailSeconds = tail;
     params.exportFeatures = !dumpFeatures.empty();
