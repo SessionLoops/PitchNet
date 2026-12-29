@@ -406,6 +406,7 @@ private:
                        int endFrame); // Re-infer UV regions using FCPE
   void notifyProjectDataChanged();
   void fitAnalyzedPitchRangeToView(Project &project);
+  void showFirstNotes(const Project &project);
   /** Standalone, polyphonic take, tempo not set yet: sets the tempo and bar 1
    *  from the take's note onsets and switches the timeline to Beats. */
   void detectPolyphonicTempo(Project &project);

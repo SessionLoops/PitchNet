@@ -54,6 +54,7 @@ public:
 
     /** The width the bar needs at its font size. */
     int getPreferredWidth() const;
+    int getLeastWidth() const;
 
     void resized() override;
     void refreshLocalisedText();

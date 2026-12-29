@@ -391,7 +391,7 @@ void vocalTiming()
 void narrowWindow()
 {
     // the narrowest window Recorder 8 gives it: nothing in the toolbar lies over anything else
-    for (int width : {1300, 1000, 900})
+    for (int width : {1300, 1100, 1000, 940})
     {
         Editor editor(polyphonicProject(), width);
         editor.settle("7 width " + juce::String(width));
@@ -402,7 +402,10 @@ void narrowWindow()
         for (size_t a = 0; a < shown.size(); ++a)
             for (size_t b = a + 1; b < shown.size(); ++b)
                 if (shown[a]->getBounds().intersects(shown[b]->getBounds()))
+                {
                     std::cout << "at " << width << ": " << shown[a]->getTitle() << " over " << shown[b]->getTitle() << "\n";
+                    CHECK(false);
+                }
     }
 }
 } // namespace

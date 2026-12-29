@@ -81,8 +81,15 @@ void refineShares(const ShareRefiner& refiner, const std::vector<Candidate>& not
         const auto& n = notes[static_cast<size_t>(s.note)];
         s.firstFrame = first[static_cast<size_t>(q)];
         s.frames = last[static_cast<size_t>(q)] - s.firstFrame + 1;
+        // a note on its own needs no dividing
+        bool meets = false;
         for (size_t e : own)
+        {
             s.harmonics = std::max(s.harmonics, entries[e].harm + 1);
+            meets = meets || others[e] > 0.1f * kShareFrom * static_cast<float>(cellV[static_cast<size_t>(cell[e])]);
+        }
+        if (!meets)
+            continue;
         s.harmonics = std::min(s.harmonics, H);
         s.startFrame = n.start;
         s.endFrame = n.end;

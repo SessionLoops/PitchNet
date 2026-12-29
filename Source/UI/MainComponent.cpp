@@ -2802,6 +2802,35 @@ void MainComponent::fitAnalyzedPitchRangeToView(Project &project)
     maxMidi = std::min(maxMidi + 1.0f, static_cast<float>(MAX_MIDI_NOTE));
     pianoRoll.fitPitchRangeToView(minMidi, maxMidi);
   }
+  showFirstNotes(project);
+}
+
+void MainComponent::showFirstNotes(const Project &project)
+{
+  // Where the sound starts late (a region well into the song, a long rest), the first notes are shown, not empty bars.
+  const auto &regions = project.getAudioData().playbackRegionRanges;
+  const double from = regions.empty() ? 0.0 : regions.front().first;
+  const double visible = pianoRoll.getVisibleContentWidth() / std::max(1.0, static_cast<double>(pianoRoll.getPixelsPerSecond()));
+  const double shown = pianoRoll.getScrollX() / std::max(1.0, static_cast<double>(pianoRoll.getPixelsPerSecond()));
+  double first = std::numeric_limits<double>::max();
+  bool inView = false;
+  const auto add = [&](double start, double end) {
+    if (end <= from)
+      return;
+    first = std::min(first, std::max(from, start));
+    inView = inView || (end > shown && start < shown + 0.8 * visible);
+  };
+  for (const auto &note : project.getNotes())
+    if (!note.isRest())
+      add(framesToSeconds(note.getStartFrame()), framesToSeconds(note.getEndFrame()));
+  if (const auto take = project.getPolyphonicTake(); take && take->hasAnalysis())
+    for (const auto &note : take->analysis->notes)
+      if (note.active)
+        add(take->analysis->frameToSeconds(note.startFrame), take->analysis->frameToSeconds(note.endFrame));
+  if (first == std::numeric_limits<double>::max() || inView || visible <= 0.0)
+    return;
+  pianoRoll.setScrollX((first - 0.08 * visible) * pianoRoll.getPixelsPerSecond());
+  pianoRollView.repaintOverviewViewport();
 }
 
 void MainComponent::exportFile()

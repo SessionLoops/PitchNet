@@ -339,9 +339,16 @@ void ToolbarComponent::resized()
     const int editToolGroupWidth = editToolSlotSize * 4 + editToolGap * 3
                                    + editToolPad * 2;
     // A polyphonic take shows its selection bar in the same centred capsule.
+    // In a narrow window it moves off the centre, then narrows, rather than lie over the transport or the scale button.
+    const int transportEnd = logoRight + 19 + (leftPanelAvailable ? 39 + 6 : 0)
+                             + 30 + ((recordButton.isVisible() ? 5 : 4) - 1) * 28 + 9 * 2 + 6;
+    const int groupLeft = transportEnd + 8;
+    const int groupRight = scaleSelectionButton.getX() - 8 - (editToolsVisible ? 0 : 6 + 38);
     const int groupWidth = editToolsVisible ? editToolGroupWidth
-                                            : selectionBar.getPreferredWidth();
-    const int editToolGroupX = fullToolbarBounds.getCentreX() - groupWidth / 2;
+                                            : juce::jlimit(selectionBar.getLeastWidth(), selectionBar.getPreferredWidth(),
+                                                           groupRight - groupLeft);
+    const int editToolGroupX = std::max(groupLeft, std::min(fullToolbarBounds.getCentreX() - groupWidth / 2,
+                                                            groupRight - groupWidth));
     const int editToolGroupY = yOffset + (contentH - editToolGroupHeight) / 2;
     toolContainerBounds = {editToolGroupX, editToolGroupY,
                            groupWidth, editToolGroupHeight};

@@ -13,6 +13,8 @@ constexpr int kGap = 12;          // between the boxes
 // One width for all four, set by the longest value ("-24.0 dB").
 constexpr int kBoxWidth = 66;
 constexpr int kBoxHeight = 24;
+constexpr int kLeastBoxWidth = 52; // in a narrow window
+constexpr int kLeastGap = 4;
 const juce::String kDiffer = juce::String::fromUTF8("\xe2\x80\x93"); // en dash
 
 const char *const kNames[] = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
@@ -300,13 +302,22 @@ int PolyphonicSelectionBar::getPreferredWidth() const
     return kPad * 2 + kGap * 3 + kBoxWidth * 4;
 }
 
+int PolyphonicSelectionBar::getLeastWidth() const
+{
+    return kLeastGap * 5 + kLeastBoxWidth * 4;
+}
+
 void PolyphonicSelectionBar::resized()
 {
-    auto area = getLocalBounds().reduced(kPad, 0);
+    // full size where there is room; otherwise the gaps give way first, then the boxes
+    const int spare = getWidth() - 4 * kBoxWidth;
+    const int gap = juce::jlimit(kLeastGap, kGap, spare / 5);
+    const int boxWidth = juce::jlimit(kLeastBoxWidth, kBoxWidth, (getWidth() - 5 * gap) / 4);
+    auto area = getLocalBounds().withSizeKeepingCentre(4 * boxWidth + 3 * gap, getHeight());
     const int boxY = (getHeight() - kBoxHeight) / 2;
     for (auto *box : {&noteBox, &centBox, &levelBox, &formantBox})
     {
-        box->setBounds(area.removeFromLeft(kBoxWidth).withY(boxY).withHeight(kBoxHeight));
-        area.removeFromLeft(kGap);
+        box->setBounds(area.removeFromLeft(boxWidth).withY(boxY).withHeight(kBoxHeight));
+        area.removeFromLeft(gap);
     }
 }
