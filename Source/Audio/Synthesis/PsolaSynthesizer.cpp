@@ -730,6 +730,49 @@ void keepHardStarts(std::vector<float> &output,
   }
 }
 
+/// The vocoder can hit a consonant next to a moved note up to 9 dB harder than
+/// it was sung. Where the recording has no pitch, a render is held to 3 dB over
+/// the loudest the recording gets within 10 ms.
+void holdConsonants(std::vector<float> &output, const PsolaSynthesizer::Request &request,
+                    int numOutSamples) {
+  const int step = std::max(1, request.sampleRate / 400), blocks = numOutSamples / step;
+  constexpr int kReach = 4;
+  constexpr double kMostOver = 2.0; // power
+  const int sourceSize = static_cast<int>(request.source.size());
+  std::vector<float> gain(static_cast<size_t>(std::max(0, blocks)), 1.0f);
+  bool any = false;
+  for (int k = 0; k < blocks; ++k) {
+    const double at = dspSynthesis::sampleSourceFrame(
+        request.sourceFrame, (k + 0.5) * step / request.hopSize, request.numOutputFrames);
+    if (voicedAtFrame(request.sourceVoiced, at))
+      continue;
+    const int centre = static_cast<int>(std::lround(at * request.hopSize)) - request.sourceStartSample;
+    double most = 1.0e-9, have = 0.0;
+    for (int j = -kReach; j <= kReach; ++j) {
+      double sum = 0.0;
+      for (int i = centre + j * step - step / 2; i < centre + j * step + step - step / 2; ++i)
+        if (i >= 0 && i < sourceSize)
+          sum += static_cast<double>(request.source[static_cast<size_t>(i)]) * request.source[static_cast<size_t>(i)];
+      most = std::max(most, sum);
+    }
+    for (int i = k * step; i < (k + 1) * step; ++i)
+      have += static_cast<double>(output[static_cast<size_t>(i)]) * output[static_cast<size_t>(i)];
+    if (have > kMostOver * most) {
+      gain[static_cast<size_t>(k)] = static_cast<float>(std::sqrt(kMostOver * most / have));
+      any = true;
+    }
+  }
+  if (!any)
+    return;
+  // Straight lines between the blocks' middles.
+  auto at = [&](int k) { return gain[static_cast<size_t>(std::clamp(k, 0, blocks - 1))]; };
+  for (int n = 0; n < blocks * step; ++n) {
+    const double x = (n + 0.5) / step - 0.5;
+    const int k = static_cast<int>(std::floor(x));
+    output[static_cast<size_t>(n)] *= static_cast<float>(at(k) + (at(k + 1) - at(k)) * (x - k));
+  }
+}
+
 } // namespace
 
 void PsolaSynthesizer::matchLevel(std::vector<float> &output,
@@ -746,6 +789,7 @@ void PsolaSynthesizer::matchLevel(std::vector<float> &output,
     applyLocalGainMatch(output, request, samples);
   // The neural vocoder keeps the balance on downward shifts by itself.
   matchTreble(output, request, samples, true);
+  holdConsonants(output, request, samples);
   keepHardStarts(output, request, samples);
 }
 
