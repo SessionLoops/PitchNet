@@ -46,6 +46,7 @@ def pack(lib):
 
 class Material(torch.utils.data.IterableDataset):
     SECONDS = 6.4
+    ORGANS = 7                                                    # of about 24 chord parts
 
     def __init__(self, lib, seed):
         self.lib, self.seed = lib, seed
@@ -195,6 +196,47 @@ class Material(torch.utils.data.IterableDataset):
             out = np.interp(np.arange(n) - d, np.arange(n), out).astype(np.float32) * (1 - depth * .5 * (1 + np.cos(ph))).astype(np.float32)
         return out, ev
 
+    def pipes(self, rng, inst, notes, n):
+        """A pipe organ: every key sounds the same stops, each a recorded or synthesized rank (16', 8', 5 1/3', 4', 2 2/3', 2',
+        mixtures), some only above or below a break. The 8' is always drawn, but any other may be the loudest: the chord as a
+        whole has to tell which keys are down. In a church."""
+        out, ev = np.zeros(n, np.float32), []
+        U = rng.uniform
+        stops = [(0, U(-9, 0))]
+        for shift, chance in ((-12, .45), (12, .75), (19, .35), (24, .55), (31, .35), (36, .35), (7, .1)):
+            if rng.random() < chance: stops.append((shift, U(-16, 3 if shift in (-12, 12) else -3)))
+        ranks = []
+        for shift, db in stops:
+            kind = rng.integers(4)                               # recorded, flute, principal, reed
+            tones = {1: [1, .15, .12, .03], 2: [h ** -U(1., 1.8) for h in range(1, 11)], 3: [h ** -U(.2, .9) * math.exp(-h / 9) for h in range(1, 19)]}.get(int(kind))
+            r = rng.random()
+            span = (0, 200) if r < .6 or shift == 0 else ((U(50, 70), 200) if r < .85 else (0, U(55, 75)))
+            ranks.append((shift, db, tones, span, rng.normal(0, 1.5), U(.01, .09)))
+        for m, on, dur, g in notes:
+            a = int(on * SR); k = min(int((dur + .1) * SR), n - a)
+            if k < 1200: continue
+            y = np.zeros(k, np.float32); t = np.arange(k) / SR
+            for shift, db, tones, span, cents, slow in ranks:
+                if not span[0] <= m < span[1]: continue
+                p = m + shift + cents / 100
+                while p > 115: p -= 12                           # mixtures break back
+                if tones is None:
+                    z = self.recorded(rng, inst, p, max(.05, k / SR - .1), None)
+                    if z is None: continue
+                    z = z[:k]
+                else:
+                    f0 = 440 * 2 ** ((p - 69) / 12); z = np.zeros(k, np.float32)
+                    for h, w in enumerate(tones, 1):
+                        if h * f0 < 10000: z += (w * np.sin(6.283185307 * h * f0 * t + U(0, 6.28))).astype(np.float32)
+                    z /= np.sqrt(np.mean(z ** 2)) + 1e-9
+                    at = min(k // 2, int(slow * SR)); z[:at] *= np.linspace(0, 1, at)
+                y[:len(z)] += z * 10 ** ((db + g * .3) / 20)
+            re = min(k // 2, int(U(.03, .1) * SR)); y[-re:] *= np.linspace(1, 0, re)
+            y = y * .6
+            out[a:a + k] += y
+            ev.append((m, a, y))
+        return (self.room(rng, out, 3.5) if rng.random() < .7 else out), ev
+
     # ---- a scene of several parts
     def scene(self, rng):
         T = self.SECONDS
@@ -203,7 +245,7 @@ class Material(torch.utils.data.IterableDataset):
         pick = lambda xs: xs[int(rng.integers(len(xs)))]
         tune = float(U(-.35, .35)) if rng.random() < .3 else float(rng.normal(0, .06))
         gain = lambda s=3.5: float(rng.normal(0, s))
-        poly = ['piano'] * 3 + ['guitar'] * 5 + ['epiano'] * 2 + ['organ'] * 3 + ['strings'] * 2 + ['harp', 'harpsichord', 'mallet', 'synth', 'brass', 'reed', 'voice']
+        poly = ['piano'] * 3 + ['guitar'] * 5 + ['epiano'] * 2 + ['organ'] * self.ORGANS + ['strings'] * 2 + ['harp', 'harpsichord', 'mallet', 'synth', 'brass', 'reed', 'voice']
         solo = ['guitar'] * 3 + ['reed'] * 2 + ['strings', 'flute', 'brass', 'synth', 'piano', 'epiano', 'voice', 'harp', 'mallet']
         parts = []
 
@@ -257,7 +299,8 @@ class Material(torch.utils.data.IterableDataset):
         onset, weight = np.zeros_like(note), np.ones_like(note)
         mix, events = np.zeros(n, np.float32), []
         for inst, notes, level in parts:
-            y, ev = self.drawbars(rng, notes, n) if self.by[inst][0]['family'] == 'organ' and rng.random() < .6 else self.part(rng, inst, notes, n)
+            how = rng.random() if self.by[inst][0]['family'] == 'organ' else 1.
+            y, ev = self.pipes(rng, inst, notes, n) if how < .55 else self.drawbars(rng, notes, n) if how < .8 else self.part(rng, inst, notes, n)
             mix += self.effects(rng, y, self.by[inst][0]['family']) * 10 ** (level / 20)
             events += [(m, a, e, 10 ** (level / 20)) for m, a, e in ev]
         if sung:
@@ -310,8 +353,8 @@ class Material(torch.utils.data.IterableDataset):
         mix *= 10 ** (U(-30, 0) / 20) / (np.abs(mix).max() + 1e-9)
         return mix, note, onset, weight
 
-    def room(self, rng, x):
-        k = int(rng.uniform(.1, 1.8) * SR)
+    def room(self, rng, x, longest=1.8):
+        k = int(rng.uniform(.1, longest) * SR)
         ir = rng.standard_normal(k) * np.exp(-np.arange(k) / k * 6.9)
         ir = lfilter([1 - .5], [1, -.5], ir) if rng.random() < .6 else ir
         ir *= rng.uniform(.03, .45) / np.sqrt(np.sum(ir ** 2))
@@ -453,6 +496,37 @@ class Exported(nn.Module):
         return torch.sigmoid(n), torch.sigmoid(o)
 
 
+def init_from(net, path, windows):
+    """Go on from an exported model. The export folded each block's normalisation into its convolution: it is taken apart again
+    with the statistics of `windows`, so that the network starts out as the model it came from."""
+    import onnx
+    from onnx import numpy_helper
+    w = [(i.name, torch.from_numpy(numpy_helper.to_array(i).copy())) for i in onnx.load(path).graph.initializer]
+    state = net.state_dict()
+    for k, v in w:
+        if k.startswith('net.') and k[4:] in state: state[k[4:]] = v
+    folded = [v for k, v in w if 'Conv_' in k]; across = [v for k, v in w if 'MatMul_' in k]
+    blocks = [(i, m) for i, m in enumerate(net.body) if isinstance(m, Block)]; pitches = [i for i, m in enumerate(net.body) if isinstance(m, Across)]
+    assert len(folded) == 2 * len(blocks) and len(across) == len(pitches)
+    for j, (i, _) in enumerate(blocks):
+        state[f'body.{i}.a.weight'], state[f'body.{i}.a.bias'] = folded[2 * j], folded[2 * j + 1]
+        state[f'body.{i}.n.weight'], state[f'body.{i}.n.bias'] = torch.ones(64), torch.zeros(64)
+        state[f'body.{i}.n.running_mean'], state[f'body.{i}.n.running_var'] = torch.zeros(64), torch.ones(64) - 1e-5
+    for i, v in zip(pitches, across): state[f'body.{i}.w.weight'] = v.T.contiguous()
+    net.load_state_dict(state); net.eval()
+    seen = {}
+    hooks = [m.a.register_forward_hook(lambda _, __, y, i=i: seen.setdefault(i, []).append((y.mean((0, 2, 3)), (y * y).mean((0, 2, 3))))) for i, m in blocks]
+    with torch.no_grad():
+        was = torch.sigmoid(net(windows[0][:, :, None])[0])
+        for x in windows[1:]: net(x[:, :, None])
+    for h in hooks: h.remove()
+    with torch.no_grad():
+        for i, m in blocks:
+            mean = torch.stack([a for a, _ in seen[i]]).mean(0); var = (torch.stack([b for _, b in seen[i]]).mean(0) - mean ** 2).clamp(min=1e-4)
+            m.n.running_mean.copy_(mean); m.n.running_var.copy_(var); m.n.weight.copy_((var + m.n.eps).sqrt()); m.n.bias.copy_(mean)
+        print('starting from', path, 'differs by', float((torch.sigmoid(net(windows[0][:, :, None])[0]) - was).abs().max()), flush=True)
+
+
 def f1(p, y, w, th):
     q = p > th
     ok = w > .9
@@ -469,6 +543,7 @@ def main():
     ap.add_argument('--resume', action='store_true')
     ap.add_argument('--seed', type=int, default=1)
     ap.add_argument('--export')
+    ap.add_argument('--init', help='go on from this exported model')
     a = ap.parse_args()
     os.makedirs(a.out, exist_ok=True)
     net = NoteNet()
@@ -487,6 +562,9 @@ def main():
         return
     pack(a.lib)
     dev = 'mps' if torch.backends.mps.is_available() else 'cuda' if torch.cuda.is_available() else 'cpu'
+    if a.init:
+        first = iter(torch.utils.data.DataLoader(Material(a.lib, 555), batch_size=16, num_workers=0))
+        init_from(net, a.init, [next(first)[0] for _ in range(6)])
     net.to(dev)
     print('weights', sum(p.numel() for p in net.parameters()), 'on', dev, flush=True)
     ema = {k: v.detach().clone() for k, v in net.state_dict().items()}
