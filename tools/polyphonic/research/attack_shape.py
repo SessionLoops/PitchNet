@@ -1,8 +1,13 @@
+"""The averaged shape of a recording's attacks, before and after a move: how far each band jumps, how steeply, and how much sounds
+in the first 9 ms (dB against the recording; 0 is the same). shape(x, y, semitones, hits(x)); `hits` runs a small program around
+polyphonic::findHits that prints "sample strength" per hit: set HITS to it. It found what evaluate_strums.py's mean error had not: the owner
+heard dull attacks, and the basses had lost 7 dB of steepness above 2 kHz.
+"""
 import numpy as np, soundfile as sf, subprocess, os
 from scipy.signal import butter, sosfiltfilt
 FS=44100
 def hits(x,thr=7):
-    f=f'/tmp/att/h{os.urandom(6).hex()}.f32'; x.astype('<f4').tofile(f); o=[l.split() for l in subprocess.run(['/tmp/att/hits',f],capture_output=True,text=True).stdout.split('\n') if l]; os.remove(f)
+    f=f'/tmp/h{os.urandom(6).hex()}.f32'; x.astype('<f4').tofile(f); o=[l.split() for l in subprocess.run([os.environ['HITS'],f],capture_output=True,text=True).stdout.split('\n') if l]; os.remove(f)
     h=[(int(a),float(b)) for a,b in o if float(b)>=thr and int(a)>1500]; k=[]
     for a,b in h:
         if k and a-k[-1]<2200: continue

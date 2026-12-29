@@ -91,9 +91,9 @@ void average(std::vector<float>& x, int width)
  * Gives every stroke the punch it was recorded with. Moving a spectrum in pieces tears an attack, which has all of them at once: its
  * first milliseconds come out soft and late (real basses lost 7 dB of the steepness above 2 kHz). So around each stroke the
  * level of each of six bands follows the recording's own course there, counted from the band's level nearby, which
- * leaves the tone and any body or formant move as they are. `out` starts at `from`; `cuts` as in shiftWhole.
+ * leaves the tone and any body or formant move as they are. `out` starts at `from`; `cuts` as in shiftWhole (the first is no stroke).
  */
-void restoreAttacks(const std::vector<std::vector<float>>& x, int from, const std::vector<int>& cuts, double ratio, double rate,
+void restoreBlock(const std::vector<std::vector<float>>& x, int from, const std::vector<int>& cuts, double ratio, double rate,
                     std::vector<std::vector<float>>& out, const std::atomic<bool>* cancel)
 {
     static constexpr double edges[] = { 160.0, 500.0, 1200.0, 3000.0, 7000.0 };
@@ -169,6 +169,31 @@ void restoreAttacks(const std::vector<std::vector<float>>& x, int from, const st
         for (int i = 0; i < n; ++i)
             if (weight[static_cast<size_t>(i)] > 0.0f)
                 out[c][static_cast<size_t>(i)] = sum[c][static_cast<size_t>(i)];
+}
+
+/** The same in blocks of 20 s, so that a whole song needs little memory. */
+void restoreAttacks(const std::vector<std::vector<float>>& x, int from, const std::vector<int>& cuts, double ratio, double rate,
+                    std::vector<std::vector<float>>& out, const std::atomic<bool>* cancel)
+{
+    const int n = static_cast<int>(out[0].size()), block = static_cast<int>(20.0 * rate), margin = static_cast<int>(0.5 * rate);
+    if (n <= block + margin)
+        return restoreBlock(x, from, cuts, ratio, rate, out, cancel);
+    auto done = out;
+    for (int a = 0; a < n; a += block)
+    {
+        const int lo = std::max(0, a - margin), hi = std::min(n, a + block + margin), end = std::min(n, a + block);
+        std::vector<std::vector<float>> part(out.size());
+        for (size_t c = 0; c < out.size(); ++c)
+            part[c].assign(out[c].begin() + lo, out[c].begin() + hi);
+        std::vector<int> inside{ from + lo };
+        for (size_t s = 1; s < cuts.size(); ++s)
+            if (cuts[s] >= from + lo - margin && cuts[s] < from + hi + margin)
+                inside.push_back(cuts[s]);
+        restoreBlock(x, from + lo, inside, ratio, rate, part, cancel);
+        for (size_t c = 0; c < out.size(); ++c)
+            std::copy(part[c].begin() + (a - lo), part[c].begin() + (end - lo), done[c].begin() + a);
+    }
+    out.swap(done);
 }
 
 struct Partial
