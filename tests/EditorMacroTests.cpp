@@ -200,7 +200,7 @@ struct Editor
         const auto folder = juce::SystemStats::getEnvironmentVariable("PITCHNET_SNAPSHOTS", {});
         if (name.isNotEmpty() && folder.isNotEmpty())
         {
-            juce::File file = juce::File(folder).getChildFile(name + ".png");
+            juce::File file = juce::File(folder).getChildFile(name.replaceCharacter(' ', '_') + ".png");
             file.deleteFile();
             juce::FileOutputStream out(file);
             juce::PNGImageFormat().writeImageToStream(image, out);
@@ -365,6 +365,7 @@ void vocalTiming()
     std::vector<std::pair<int, int>> before;
     for (const auto& note : project.getNotes())
         before.push_back({note.getStartFrame(), note.getEndFrame()});
+    editor.roll->setTimelineGridDivision(TimelineGridDivision::Sixteenth);
     editor.view->showTimeQuantizePopup();
     editor.popupSliders()[0]->setValue(100.0, juce::sendNotificationSync);
     editor.settle("6 vocal time macro");
