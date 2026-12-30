@@ -25,6 +25,8 @@ public:
     std::function<void(std::optional<int>)> onScaleRootPreviewChanged;
     std::function<void(std::optional<ScaleMode>)> onScaleModePreviewChanged;
     std::function<void()> onPreferredWidthChanged;
+    /** Spoken after the scale's name: what the scale affects. */
+    std::function<juce::String()> getSpeechHint;
 
     void previewScaleRoot(std::optional<int> rootNote);
     void previewScaleMode(std::optional<ScaleMode> mode);

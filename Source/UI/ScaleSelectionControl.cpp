@@ -142,7 +142,10 @@ void ScaleSelectionControl::showPopup()
                 const auto label = safeThis->getTitle().isNotEmpty()
                                        ? safeThis->getTitle()
                                        : safeThis->getButtonText();
-                const auto msg = cancelled ? (TR("dialog.cancel") + ", " + label) : label;
+                auto msg = cancelled ? (TR("dialog.cancel") + ", " + label) : label;
+                if (!cancelled && safeThis->getSpeechHint)
+                    if (const auto hint = safeThis->getSpeechHint(); hint.isNotEmpty())
+                        msg += ". " + hint;
                 AccessibilityUI::ScreenReaderAnnouncer::announce(*safeThis, msg);
             };
 

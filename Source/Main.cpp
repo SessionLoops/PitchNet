@@ -283,6 +283,19 @@ public:
       JUCEApplication::getInstance()->systemRequestedQuit();
     }
 
+    // JUCE focuses the window itself when it opens. Keys pressed there never
+    // reach the main view, and a screen reader finds nothing to navigate, so
+    // hand the focus to the piano roll.
+    void focusGained(FocusChangeType) override {
+      juce::Component::SafePointer<MainWindow> safeThis(this);
+      juce::MessageManager::callAsync([safeThis]() {
+        if (safeThis != nullptr && safeThis->mainComponent != nullptr &&
+            safeThis->hasKeyboardFocus(false) &&
+            !safeThis->isCurrentlyBlockedByAnotherModalComponent())
+          safeThis->mainComponent->focusInitialAccessibilityTarget();
+      });
+    }
+
     void requestClose(std::function<void()> onClose) {
       if (mainComponent != nullptr)
         mainComponent->requestClose(std::move(onClose));

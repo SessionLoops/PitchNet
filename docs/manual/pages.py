@@ -1063,7 +1063,8 @@ While active, <kbd>,</kbd> and <kbd>.</kbd> (or <kbd>Option</kbd>+<kbd>1</kbd>&n
 <kbd>Cmd</kbd>+<kbd>Up</kbd> and <kbd>Cmd</kbd>+<kbd>Down</kbd> edit, and every change is spoken aloud. The commands below that have a name in
 <a href="preferences.html#keyboard">Preferences</a> are listed there under <b>Accessibility</b> while a screen reader is running, and their keys can be changed.</p>
 <table><tr><th>Shortcut</th><th>Command</th></tr>
-<tr><td><kbd>F6</kbd> / <kbd>Shift</kbd>+<kbd>F6</kbd></td><td>Cycle focus between Toolbar, Piano Roll, Parameters Panel and Tracks Panel</td></tr>
+<tr><td><kbd>F6</kbd> / <kbd>Shift</kbd>+<kbd>F6</kbd></td><td>Cycle focus between Toolbar, Piano Roll, Parameters Panel and Tracks Panel (and the menu bar in the standalone app on Windows and Linux)</td></tr>
+<tr><td><kbd>F10</kbd> or <kbd>Alt</kbd>+<kbd>F</kbd> / <kbd>Alt</kbd>+<kbd>E</kbd></td><td>Open the File / Edit menu (standalone app on Windows and Linux; works without a screen reader too)</td></tr>
 <tr><td><kbd>Shift</kbd>+<kbd>Cmd</kbd>+<kbd>P</kbd></td><td>Show or hide the Parameters panel</td></tr>
 <tr><td><kbd>Left</kbd> / <kbd>Right</kbd></td><td>Select previous / next note (hold <kbd>Shift</kbd> to extend selection). In polyphonic takes, steps through each note inside a chord before moving to the next chord</td></tr>
 <tr><td><kbd>Cmd</kbd>+<kbd>Home</kbd> / <kbd>Cmd</kbd>+<kbd>End</kbd></td><td>Jump to first / last note</td></tr>

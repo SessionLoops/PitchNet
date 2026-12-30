@@ -65,6 +65,12 @@ public:
     /** Speaks a message associated with the piano roll. */
     void announce(const juce::String& message, bool interrupt = true) const;
 
+    /** What the selected scale does to keyboard editing, spoken when it changes. */
+    juce::String getScaleHint() const;
+
+    /** Names the modifier keys as they are on this platform (Cmd, Option on macOS). */
+    static juce::String localizeModifierNames(juce::String text);
+
     /** Concise live status string read when NVDA queries current focus (NVDA+Tab). */
     juce::String getFocusSummaryString() const;
 

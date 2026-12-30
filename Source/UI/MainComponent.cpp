@@ -914,6 +914,7 @@ MainComponent::MainComponent(bool enableAudioDevice)
   {
     menuBar.setModel(menuHandler.get());
     menuBar.setLookAndFeel(&menuBarLookAndFeel);
+    menuBar.onEscape = [this] { pianoRoll.grabKeyboardFocus(); };
     addAndMakeVisible(menuBar);
   }
 #endif
@@ -1084,6 +1085,11 @@ MainComponent::MainComponent(bool enableAudioDevice)
   { setEditMode(mode); };
   toolbar.onEditModeChanged = [this](EditMode mode)
   { setEditMode(mode); };
+  toolbar.setScaleSpeechHint([this]
+  {
+    const auto *a11y = pianoRoll.getAccessibilityController();
+    return a11y != nullptr ? a11y->getScaleHint() : juce::String();
+  });
   toolbar.onScaleRootChanged = [this](int)
   {
     pianoRoll.refreshScaleFromProject();
@@ -2147,6 +2153,28 @@ bool MainComponent::focusInitialAccessibilityTarget()
 
 bool MainComponent::keyPressed(const juce::KeyPress &key)
 {
+  // F10 or Alt+F opens the File menu and Alt+E the Edit menu, as elsewhere on
+  // Windows and Linux. macOS has its own menu bar and a plug-in has none.
+  if (menuBar.isShowing() && !(settingsOverlay != nullptr && settingsOverlay->isVisible()) &&
+      !(shortcutsOverlay != nullptr && shortcutsOverlay->isVisible()))
+  {
+    const auto mods = key.getModifiers();
+    const auto letter = juce::CharacterFunctions::toLowerCase(
+        static_cast<juce::juce_wchar>(key.getKeyCode()));
+    const bool altOnly = mods.isAltDown() && !mods.isCtrlDown() &&
+                         !mods.isCommandDown() && !mods.isShiftDown();
+    int menu = -1;
+    if (key == juce::KeyPress::F10Key || (altOnly && letter == 'f'))
+      menu = 0;
+    else if (altOnly && letter == 'e')
+      menu = 1;
+    if (menu >= 0)
+    {
+      menuBar.showMenu(menu);
+      return true;
+    }
+  }
+
   if (pianoRoll.getAccessibilityController() == nullptr ||
       !AccessibilityUI::ScreenReaderAnnouncer::isScreenReaderActive())
     return false;
@@ -2185,6 +2213,8 @@ void MainComponent::cycleLandmarkFocus(bool reverse)
   };
 
   std::vector<Landmark> landmarks;
+  if (menuBar.isShowing())
+    landmarks.push_back({&menuBar, TR("a11y.menu_bar"), false});
   landmarks.push_back({&pianoRoll, TR("titlebar.pitch_editor"), true});
   landmarks.push_back({&toolbar, TR("a11y.toolbar"), false});
   if (workspace.isLeftPanelVisible() && trackListPanel.isShowing())
@@ -2209,8 +2239,10 @@ void MainComponent::cycleLandmarkFocus(bool reverse)
 
   const int count = static_cast<int>(landmarks.size());
   const int step = reverse ? -1 : 1;
+  // With focus nowhere in particular, start at the piano roll.
+  const int pianoRollIdx = menuBar.isShowing() ? 1 : 0;
   const int nextIdx = currentIdx < 0
-                          ? 0
+                          ? pianoRollIdx
                           : ((currentIdx + step) % count + count) % count;
 
   const auto &target = landmarks[static_cast<size_t>(nextIdx)];
@@ -2220,6 +2252,11 @@ void MainComponent::cycleLandmarkFocus(bool reverse)
     // The piano roll exposes its live state in its accessible title on focus,
     // so an extra announcement is unnecessary and would interrupt focus speech.
     target.container->grabKeyboardFocus();
+  }
+  else if (target.container == &menuBar)
+  {
+    menuBar.focusItem(0);
+    AccessibilityUI::ScreenReaderAnnouncer::announce(pianoRoll, target.label, false);
   }
   else
   {
@@ -4635,7 +4672,38 @@ void MainComponent::setEditMode(EditMode mode)
     case EditMode::Timing:       modeLabel = TR("command.timing_tool"); break;
   }
   if (AccessibilityUI::ScreenReaderAnnouncer::isScreenReaderActive() && modeLabel.isNotEmpty())
-    AccessibilityUI::ScreenReaderAnnouncer::announce(pianoRoll, modeLabel);
+  {
+    const auto hint = getEditModeHint(mode);
+    AccessibilityUI::ScreenReaderAnnouncer::announce(
+        pianoRoll, hint.isEmpty() ? modeLabel : modeLabel + ". " + hint);
+  }
+}
+
+juce::String MainComponent::getEditModeHint(EditMode mode) const
+{
+  using AccessibilityUI::PianoRollAccessibilityController;
+  switch (mode)
+  {
+    case EditMode::Split:
+    {
+      // Splitting from the keyboard works on vocal takes only, and its key
+      // can be changed in Preferences.
+      if (pianoRoll.isPolyphonicActive() || commandManager == nullptr)
+        return {};
+      const auto keys = commandManager->getKeyMappings()->getKeyPressesAssignedToCommand(
+          CommandIDs::a11ySplitNote);
+      return keys.isEmpty() ? juce::String()
+                            : TR("a11y.tool_split_hint")
+                                  .replace("{key}", keys.getReference(0).getTextDescription());
+    }
+    case EditMode::PitchDrawing:
+      return PianoRollAccessibilityController::localizeModifierNames(TR("a11y.tool_draw_hint"));
+    case EditMode::Timing:
+      return PianoRollAccessibilityController::localizeModifierNames(TR("a11y.tool_timing_hint"));
+    case EditMode::Select:
+      break;
+  }
+  return {};
 }
 
 void MainComponent::setToolGroupEnabled(bool enabled)
@@ -4688,6 +4756,10 @@ void MainComponent::segmentIntoNotes(Project &targetProject)
 
 void MainComponent::showAnalysisProgress(double progress)
 {
+  // The plug-in announces its own analysis; see setStatusMessage().
+  if (!isPluginMode() && !analysisProgressPopup.isVisible())
+    toolbar.setStatusMessage(TR("progress.analyzing"));
+
   pianoRollView.dismissPitchCenterPopup();
   analysisProgressPopup.setProgress(progress);
   if (!analysisBackdrop.isVisible())
@@ -4702,6 +4774,8 @@ void MainComponent::showAnalysisProgress(double progress)
 void MainComponent::hideAnalysisProgress()
 {
   const bool wasShowing = analysisProgressPopup.isVisible();
+  if (wasShowing)
+    toolbar.setStatusMessage({}); // so the next analysis is announced again
   if (analysisProgressPopup.isVisible())
     analysisProgressPopup.setVisible(false);
   if (analysisBackdrop.isVisible())

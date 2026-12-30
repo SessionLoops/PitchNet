@@ -16,6 +16,7 @@
 #include "CustomTitleBar.h"
 #include "Commands.h"
 #include "Components/AppFont.h"
+#include "Main/KeyboardMenuBar.h"
 #include "Main/MenuHandler.h"
 #include "Main/SettingsManager.h"
 #include "ParameterPanel.h"
@@ -547,6 +548,7 @@ private:
   // history change identically.
   void afterHistoryChange(bool requiresResynthesis);
   void setEditMode(EditMode mode);
+  juce::String getEditModeHint(EditMode mode) const;
   void setToolGroupEnabled(bool enabled);
   void cycleLandmarkFocus(bool reverse);
 
@@ -585,7 +587,7 @@ private:
   const bool enableAudioDeviceFlag;
 
   CustomMenuBarLookAndFeel menuBarLookAndFeel;
-  juce::MenuBarComponent menuBar;
+  KeyboardMenuBar menuBar;
 #if JUCE_MAC
   juce::PopupMenu macExtraAppleMenuItems;
 #endif

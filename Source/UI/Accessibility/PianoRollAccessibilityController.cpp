@@ -25,16 +25,6 @@ namespace AccessibilityUI
 
 namespace
 {
-juce::String localizeModifierNames(juce::String text)
-{
-#if JUCE_MAC
-    text = text.replace("Ctrl+Alt", "Cmd+Option")
-               .replace("Ctrl", "Cmd")
-               .replace("Alt", "Option");
-#endif
-    return text;
-}
-
 class PianoRollAccessibilityHandler final : public juce::AccessibilityHandler
 {
 public:
@@ -60,7 +50,7 @@ public:
 
     juce::String getHelp() const override
     {
-        return localizeModifierNames(TR("a11y.help_short"));
+        return PianoRollAccessibilityController::localizeModifierNames(TR("a11y.help_short"));
     }
 
 private:
@@ -111,6 +101,32 @@ std::unique_ptr<juce::AccessibilityHandler>
 PianoRollAccessibilityController::createAccessibilityHandler()
 {
     return std::make_unique<PianoRollAccessibilityHandler>(owner_, *this);
+}
+
+juce::String PianoRollAccessibilityController::localizeModifierNames(juce::String text)
+{
+#if JUCE_MAC
+    text = text.replace("Ctrl+Alt", "Cmd+Option")
+               .replace("Ctrl", "Cmd")
+               .replace("Alt", "Option");
+#endif
+    return text;
+}
+
+juce::String PianoRollAccessibilityController::getScaleHint() const
+{
+    // In a polyphonic take the keyboard always moves notes by semitones.
+    const bool followsScale = !owner_.isPolyphonicActive() &&
+                              owner_.snapToSemitoneDrag &&
+                              owner_.dragSnapMode == DragSnapMode::Scale;
+    juce::String hint;
+    if (followsScale)
+        hint = TR("a11y.scale_followed");
+    else if (!owner_.isPolyphonicActive())
+        hint = TR("a11y.scale_not_followed");
+    if (hint.isNotEmpty())
+        hint += " ";
+    return localizeModifierNames(hint + TR("a11y.scale_macro"));
 }
 
 void PianoRollAccessibilityController::announce(const juce::String& message, bool interrupt) const

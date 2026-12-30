@@ -326,6 +326,26 @@ SettingsComponent::SettingsComponent(
     updateAudioDeviceTypes();
   }
 
+  // A screen reader reads each control's own title, not the label beside it.
+  const std::pair<juce::Component *, juce::Label *> labelledControls[] = {
+      {&deviceComboBox, &deviceLabel},
+      {&gpuDeviceComboBox, &gpuDeviceLabel},
+      {&pitchDetectorComboBox, &pitchDetectorLabel},
+      {&segmentsDebugToggle, &gameChunksDebugLabel},
+      {&gameValuesDebugToggle, &gameValuesDebugLabel},
+      {&noteFramesDebugToggle, &noteFramesDebugLabel},
+      {&uvInterpolationDebugToggle, &uvInterpolationDebugLabel},
+      {&actualF0DebugToggle, &actualF0DebugLabel},
+      {&cleanedF0DebugToggle, &cleanedF0DebugLabel},
+      {&vocoderF0DebugToggle, &vocoderF0DebugLabel},
+      {&audioDeviceTypeComboBox, &audioDeviceTypeLabel},
+      {&audioOutputComboBox, &audioOutputLabel},
+      {&sampleRateComboBox, &sampleRateLabel},
+      {&bufferSizeComboBox, &bufferSizeLabel},
+      {&outputChannelsComboBox, &outputChannelsLabel}};
+  for (const auto &[control, label] : labelledControls)
+    control->setTitle(label->getText());
+
   activeTab = pluginMode ? SettingsTab::General : SettingsTab::Audio;
 
   // Load saved settings

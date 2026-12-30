@@ -117,6 +117,11 @@ public:
     void setProgress(float progress); // 0.0 to 1.0, or -1 for indeterminate
 
     void setStatusMessage(const juce::String &message);
+    /** Spoken after the scale's name when a screen reader user changes it. */
+    void setScaleSpeechHint(std::function<juce::String()> hint)
+    {
+        scaleSelectionButton.getSpeechHint = std::move(hint);
+    }
 
     std::function<void()> onPlay;
     std::function<void()> onPause;
