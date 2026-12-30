@@ -6,9 +6,8 @@
 // sub-octave) for a stretch of a sustained note: the curve leaps exactly an
 // octave in a single frame, sits there with high confidence, then leaps back.
 // The singer's pitch never moved - the fundamental is still in the audio.
-// F0Smoother::removeOutliers only patches the frame where the leap happens, so
-// a plateau of more than one frame survives and shows up in the piano roll as
-// a block an octave above (or below) the note.
+// Left alone, the plateau shows up in the piano roll as a block an octave
+// above (or below) the note.
 //
 // A real singer cannot move an octave within one 10-16 ms hop and come back
 // the same way a fraction of a second later, so within one voiced run:

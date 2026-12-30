@@ -19,6 +19,7 @@ set(PITCHNET_TEST_SOURCES
     AraRegionSliceTests.cpp
     AraChordTrackTests.cpp
     AraTempoMapTests.cpp
+    AstraF0PitchDetectorTests.cpp
     BreathSibilanceTests.cpp
     CanvasRenderQueueTests.cpp
     CommitPhaseAlignTests.cpp
@@ -63,6 +64,9 @@ foreach(test_source IN LISTS PITCHNET_TEST_SOURCES)
     # forcing a full rebuild of JUCE per test. Tests should use a check macro
     # that does not depend on NDEBUG instead; see TestAssert.h.
 endforeach()
+
+target_compile_definitions(AstraF0PitchDetectorTests PRIVATE
+    PITCHNET_MODELS_DIR="${CMAKE_SOURCE_DIR}/Resources/models")
 
 # Splitting and merging notes live in the piano roll, outside pitchnet_core.
 target_sources(PitchCurveEdgeTests PRIVATE

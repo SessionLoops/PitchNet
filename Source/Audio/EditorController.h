@@ -4,6 +4,7 @@
 #include "AudioEngine.h"
 #include "Engine/PlaybackController.h"
 #include "FCPEPitchDetector.h"
+#include "AstraF0PitchDetector.h"
 #include "SwiftF0PitchDetector.h"
 #include "PitchDetectorType.h"
 #include "RMVPEPitchDetector.h"
@@ -113,7 +114,7 @@ public:
   void reloadInferenceModels(bool async);
   bool isSelectedPitchDetectorLoaded() const;
   // The selected detector, except FCPE without fcpe.onnx installed runs as
-  // SwiftF0: release installers since 0.7.4 neither ship nor keep the model.
+  // AstraF0: release installers since 0.7.4 neither ship nor keep the model.
   PitchDetectorType getEffectivePitchDetector() const;
   bool isInferenceBusy() const;
   bool isLoading() const { return isLoadingAudio.load(); }
@@ -272,6 +273,7 @@ private:
   std::shared_ptr<FCPEPitchDetector> fcpePitchDetector;
   std::shared_ptr<RMVPEPitchDetector> rmvpePitchDetector;
   std::shared_ptr<SwiftF0PitchDetector> swiftF0PitchDetector;
+  std::shared_ptr<AstraF0PitchDetector> astraF0PitchDetector;
   std::shared_ptr<GAMEDetector> gameDetector;
   // Input-type classifier models (CPU, optional, one instance per process).
   std::shared_ptr<ClassifierModels> classifierModels;
@@ -303,10 +305,11 @@ private:
   juce::File centTablePath;
   juce::File rmvpeModelPath;
   juce::File swiftF0ModelPath;
+  juce::File astraF0ModelPath;
   juce::File basicPitchModelPath;
   juce::File yamnetModelPath;
   juce::File gameModelDir;
-  PitchDetectorType pitchDetectorType = PitchDetectorType::SwiftF0;
+  PitchDetectorType pitchDetectorType = PitchDetectorType::AstraF0;
   SynthesisEngineType synthesisEngineType = defaultSynthesisEngineType();
   juce::String device = "CPU";
   int deviceId = 0;

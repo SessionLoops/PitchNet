@@ -3717,7 +3717,7 @@
 					<key>PROXY_NAME</key>
 					<string>Remove FCPE models</string>
 					<key>PROXY_TOOLTIP</key>
-					<string>FCPE is debug-only; release builds use SwiftF0.</string>
+					<string>FCPE is debug-only; release builds use AstraF0.</string>
 					<key>STATE</key>
 					<true/>
 				</dict>

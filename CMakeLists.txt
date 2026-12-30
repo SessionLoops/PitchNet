@@ -932,12 +932,11 @@ target_compile_definitions(PitchNetPlugin PRIVATE
 
 # Check required models
 set(MODELS_DIR "${CMAKE_CURRENT_SOURCE_DIR}/Resources/models")
-# fcpe.onnx is not required: FCPE is a debug-only detector and the model is not
-# in git. Debug builds that select FCPE report the missing model at analysis.
+# Not required: swift_f0.onnx, and fcpe.onnx with its cent_table.bin and
+# mel_filterbank.bin. SwiftF0 and FCPE are debug-only detectors, and AstraF0 has
+# its own tables inside astra_f0.onnx.
 set(REQUIRED_MODELS
-    swift_f0.onnx
-    cent_table.bin
-    mel_filterbank.bin
+    astra_f0.onnx
 )
 if(APPLE)
     list(APPEND REQUIRED_MODELS pc_nsf_hifigan.mlmodelc)

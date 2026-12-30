@@ -574,7 +574,7 @@ page("analysis", "How Analysis Works", """
 <ol>
 <li><b>Input type.</b> A classifier decides whether the recording is a solo voice or several instruments (polyphonic).
 You can override it with <b>Input</b> in <a href="parameters.html#analysis">Parameters &rsaquo; Rendering</a>: <i>Automatic</i>, <i>Vocal</i> or <i>Polyphonic</i>.</li>
-<li><b>Pitch detection.</b> A neural pitch detector, SwiftF0, estimates the pitch (F0) of every 512-sample frame.
+<li><b>Pitch detection.</b> A neural pitch detector, AstraF0, estimates the pitch (F0) of every 512-sample frame.
 Where the detector briefly jumps exactly an octave up or down inside a held note and then jumps back (up to 0.75&nbsp;s), or at a note's
 first or last moment (up to 0.15&nbsp;s), PitchNet moves those frames back to the note's octave. This also works during a fast glide.
 A very short voiced fragment (80&nbsp;ms or less) between consonants that sits an octave from the notes on both sides of it is moved onto their octave too.
@@ -1239,11 +1239,11 @@ cmake --build build --config Release</code></pre>
 
 <h2>Models</h2>
 <p>The build expects these files in <code>Resources/models</code> and stops if one is missing:
-<code>swift_f0.onnx</code>, <code>pc_nsf_hifigan.onnx</code> (on macOS <code>pc_nsf_hifigan.mlmodelc</code>, the CoreML build, from the repository's
-<code>models</code> release), the <code>GAME/</code> folder (downloaded by CMake when missing), <code>cent_table.bin</code> and <code>mel_filterbank.bin</code>.
+<code>astra_f0.onnx</code>, <code>pc_nsf_hifigan.onnx</code> (on macOS <code>pc_nsf_hifigan.mlmodelc</code>, the CoreML build, from the repository's
+<code>models</code> release) and the <code>GAME/</code> folder (downloaded by CMake when missing).
 The optional <code>basic_pitch_nmp.onnx</code> and <code>yamnet.onnx</code> are downloaded by CMake when missing.</p>
-<p><code>fcpe.onnx</code> and <code>rmvpe.onnx</code> are not in the repository and not needed: FCPE and RMVPE are alternative pitch detectors
-that only debug builds can select. Release builds always use SwiftF0.</p>
+<p><code>swift_f0.onnx</code>, <code>fcpe.onnx</code> (with its <code>cent_table.bin</code> and <code>mel_filterbank.bin</code>) and <code>rmvpe.onnx</code> are not needed: SwiftF0, FCPE and RMVPE are alternative pitch detectors
+that only debug builds can select. Release builds always use AstraF0.</p>
 """)
 
 # ---------------------------------------------------------------- Credits
@@ -1261,7 +1261,8 @@ with later changes by Session Loops and other contributors.</p>
 <li><a href="https://github.com/openvpi/GAME">GAME</a> &ndash; note segmentation, by OpenVPI.</li>
 <li><a href="https://github.com/openvpi/vocoders">PC-NSF-HiFiGAN</a> &ndash; neural vocoder, by OpenVPI.</li>
 <li><a href="https://github.com/yxlllc/RMVPE">RMVPE</a> &ndash; pitch estimation, by yxlllc.</li>
-<li>FCPE and SwiftF0 &ndash; pitch estimation.</li>
+<li><a href="https://github.com/KdaiP/AstraF0">AstraF0</a> &ndash; pitch estimation, by KdaiP (MIT).</li>
+<li>FCPE and SwiftF0 &ndash; pitch estimation; alternatives in debug builds.</li>
 <li><a href="https://github.com/spotify/basic-pitch">Basic Pitch</a> &ndash; note evidence for polyphonic analysis, by Spotify (Apache-2.0).</li>
 <li>YAMNet &ndash; input-type classification.</li>
 <li><a href="https://github.com/avaneev/r8brain-free-src">r8brain-free-src</a> &ndash; sample-rate conversion, by Aleksey Vaneev (MIT).</li>

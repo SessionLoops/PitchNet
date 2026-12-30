@@ -48,7 +48,7 @@ struct AudioData
     std::vector<std::vector<float>> melSpectrogram;      // [T, NUM_MELS]
     // Pitch analysis stages, all aligned to the vocoder/mel frame grid.
     std::vector<float> rawF0;                            // [T] detector observations (0 = unvoiced)
-    std::vector<float> cleanedF0;                        // [T] rawF0 after isolated-jump repair
+    std::vector<float> cleanedF0;                        // [T] rawF0 (older projects: after outlier removal)
     std::vector<float> denseF0;                          // [T] cleanedF0 with log-domain UV interpolation
     std::vector<float> f0;                               // [T] current composed/edited dense F0
     std::vector<float> baseF0;                           // [T] (cached base pitch in Hz)

@@ -200,6 +200,27 @@ Not done yet: calling `classify()` from analysis, showing the mode with a
 per-track override, caching the decision with the audio source, and moving
 `yamnet.onnx` to `Resources/models` with its notice.
 
+## Pitch cues from AstraF0 (2026-12-30)
+
+PitchNet no longer ships SwiftF0, so the cues now read AstraF0's pitch track:
+10 ms frames instead of 16 ms, a frame voiced above confidence 0.5 instead of
+0.9, and the glide limits scaled to the shorter frame (9.4-187.5 cents, the
+same speed). `offgrid` >= 11 cents and `glide` >= 0.05 are unchanged. Measured in
+Python, files called voice-like by the cues alone:
+
+| Class | n | SwiftF0 | AstraF0 |
+|---|---|---|---|
+| Solo singing (vocadito) | 40 | 40 | 40 |
+| `tools/polyphonic/test-audio` (instruments) | 138 | 0 | 0 |
+| Single notes with vibrato, joined (VSCO 2: violin, cellos, contrabass, trumpet, trombones, flute, oboe, bassoon) | 28 | 0 | 0 |
+| JUCE `cello.wav`, `guitar_amp.wav` | 2 | 0 | 0 |
+
+The lowest singing `glide` rose from 0.075 to 0.134. AstraF0 leaves many
+instruments mostly unvoiced, so on 104 of the 138 files the cues abstain
+(SwiftF0: 46); abstaining also routes to polyphonic. Above confidence 0.3 rather
+than 0.5, the Brahms recording passes as a voice on 0.5 s of pitch. Real solo
+performances with slides are still missing from the corpus.
+
 ## Next steps
 
 - ~~Export EfficientAT and YAMNet to ONNX~~: done 2026-11-17, in

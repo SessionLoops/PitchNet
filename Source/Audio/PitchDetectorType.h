@@ -9,7 +9,8 @@ enum class PitchDetectorType
 {
     RMVPE = 0,  // Robust Model for Vocal Pitch Estimation
     FCPE,       // Fast Context-aware Pitch Estimation
-    SwiftF0     // Default - SwiftF0 (lars76/swift-f0), CPU-only, 16 ms hop
+    SwiftF0,    // SwiftF0 (lars76/swift-f0), CPU-only, 16 ms hop
+    AstraF0     // Default - AstraF0 (KdaiP/AstraF0), CPU-only, 10 ms hop
 };
 
 /**
@@ -22,7 +23,8 @@ inline const char* pitchDetectorTypeToString(PitchDetectorType type)
         case PitchDetectorType::RMVPE: return "RMVPE";
         case PitchDetectorType::FCPE:  return "FCPE";
         case PitchDetectorType::SwiftF0: return "SwiftF0";
-        default: return "SwiftF0";
+        case PitchDetectorType::AstraF0: return "AstraF0";
+        default: return "AstraF0";
     }
 }
 
@@ -33,5 +35,5 @@ inline PitchDetectorType stringToPitchDetectorType(const juce::String& str)
 {
     if (str == "FCPE")  return PitchDetectorType::FCPE;
     if (str == "SwiftF0") return PitchDetectorType::SwiftF0;
-    return PitchDetectorType::SwiftF0;  // Default
+    return PitchDetectorType::AstraF0;  // Default
 }

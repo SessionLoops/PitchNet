@@ -112,7 +112,7 @@ In `EditorController::analyzeAudioImpl`, which both the standalone loader and
 the host paths (`setHostAudioAsync`, ARA and non-ARA capture) reach:
 
 1. If `AnalysisModeState::userChosen`, use that mode. Otherwise classify:
-   `selectExcerpt()` on the mono mix, SwiftF0 on the excerpt (the pitch track
+   `selectExcerpt()` on the mono mix, AstraF0 on the excerpt (the pitch track
    must cover the excerpt, as `classify()` requires), `classify()` with the
    shared Basic Pitch and YAMNet instances. About 0.2 s for 30 s of audio.
 2. **Vocal**: today's path, unchanged.
@@ -127,7 +127,7 @@ the host paths (`setHostAudioAsync`, ARA and non-ARA capture) reach:
    vocoder.
 
 Basic Pitch and YAMNet join `SharedInferenceModels` (CPU only, each behind its
-own mutex like SwiftF0), so one instance serves the classifier, every analysis
+own mutex like AstraF0), so one instance serves the classifier, every analysis
 and every editor. A missing model degrades as designed: no YAMNet → pitch cues
 decide; no Basic Pitch → no polyphony gate and DSP-only note filtering.
 

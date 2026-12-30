@@ -1,5 +1,6 @@
 // Input-type classifier: vocal pipeline or polyphonic engine. See InputTypeClassifier.h.
-// Feature definitions follow tools/polyphonic/research/vocal_probe.py, where the thresholds were measured.
+// Feature definitions follow tools/polyphonic/research/vocal_probe.py; the pitch cue thresholds were
+// re-measured on AstraF0 (docs/testing/vocal-detection-research.md).
 
 #include "InputTypeClassifier.h"
 
@@ -15,9 +16,9 @@ namespace
 {
 constexpr double kPi = 3.14159265358979323846;
 constexpr int kKeys = 88;
-// SwiftF0 geometry (SwiftF0PitchDetector.h), restated to keep this file free of JUCE.
-constexpr double kSwiftRate = 16000.0;
-constexpr double kSwiftHop = 256.0;
+// AstraF0 geometry (AstraF0PitchDetector.h), restated to keep this file free of JUCE.
+constexpr double kTrackRate = 16000.0;
+constexpr double kTrackHop = 160.0;
 constexpr double kLevelWindow = 1024.0;   // 64 ms at 16 kHz
 
 float median(std::vector<float> v)
@@ -164,8 +165,8 @@ PitchCues pitchCues(const PitchTrack& track, const float* mono, int numSamples, 
         || numSamples <= 0 || sampleRate <= 0)
         return pitchCuesFromVoiced({}, {}, config);
     const auto frames = static_cast<size_t>(track.numFrames);
-    const double hop = kSwiftHop * sampleRate / kSwiftRate;
-    const int window = std::max(1, static_cast<int>(std::lround(kLevelWindow * sampleRate / kSwiftRate)));
+    const double hop = kTrackHop * sampleRate / kTrackRate;
+    const int window = std::max(1, static_cast<int>(std::lround(kLevelWindow * sampleRate / kTrackRate)));
     std::vector<double> db(frames, -240.0);
     double loudest = -240.0;
     for (size_t i = 0; i < frames; ++i)

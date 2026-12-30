@@ -61,9 +61,9 @@ Source: "build\PitchNetPlugin_artefacts\Release\VST3\PitchNet.vst3\Contents\x86_
 Source: "build\PitchNetPlugin_artefacts\Release\AAX\PitchNet.aaxplugin\*"; DestDir: "{code:getPreAAXPath}"; Components: aax; Flags: ignoreversion recursesubdirs createallsubdirs
 ; The models a release build loads, listed by name so nothing else in
 ; Resources\models is packaged; a missing file stops the compile. Not shipped:
-; FCPE and its tables and RMVPE (debug-only detectors; release builds use
-; SwiftF0) and pc_nsf_hifigan.mlmodelc (the macOS CoreML vocoder).
-Source: "Resources\models\swift_f0.onnx"; DestDir: "{commonappdata}\{#MyAppPublisher}\{#MyAppName}\models"; Components: main; Flags: ignoreversion
+; SwiftF0, FCPE and its tables and RMVPE (debug-only detectors; release builds use
+; AstraF0) and pc_nsf_hifigan.mlmodelc (the macOS CoreML vocoder).
+Source: "Resources\models\astra_f0.onnx"; DestDir: "{commonappdata}\{#MyAppPublisher}\{#MyAppName}\models"; Components: main; Flags: ignoreversion
 Source: "Resources\models\pc_nsf_hifigan.onnx"; DestDir: "{commonappdata}\{#MyAppPublisher}\{#MyAppName}\models"; Components: main; Flags: ignoreversion
 Source: "Resources\models\basic_pitch_nmp.onnx"; DestDir: "{commonappdata}\{#MyAppPublisher}\{#MyAppName}\models"; Components: main; Flags: ignoreversion
 Source: "Resources\models\yamnet.onnx"; DestDir: "{commonappdata}\{#MyAppPublisher}\{#MyAppName}\models"; Components: main; Flags: ignoreversion
@@ -83,7 +83,8 @@ Source: "packaging\windows\vc_redist.x64.exe"; DestDir: "{tmp}"; Components: mai
 ; NOTE: Don't use "Flags: ignoreversion" on any shared system files.
 
 [InstallDelete]
-; Models shipped by versions before the switch to SwiftF0.
+; Models shipped by versions before the switch to AstraF0.
+Type: files; Name: "{commonappdata}\{#MyAppPublisher}\{#MyAppName}\models\swift_f0.onnx"
 Type: files; Name: "{commonappdata}\{#MyAppPublisher}\{#MyAppName}\models\fcpe.onnx"
 Type: files; Name: "{commonappdata}\{#MyAppPublisher}\{#MyAppName}\models\mel_filterbank.bin"
 Type: files; Name: "{commonappdata}\{#MyAppPublisher}\{#MyAppName}\models\cent_table.bin"

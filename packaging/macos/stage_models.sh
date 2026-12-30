@@ -5,8 +5,8 @@
 # packagesbuild. Copying by name keeps anything else in Resources/models out of
 # the installer, and a missing model stops here instead of shipping without it.
 #
-# Not shipped: FCPE and its tables and RMVPE (debug-only detectors; release
-# builds use SwiftF0) and pc_nsf_hifigan.onnx (macOS uses the CoreML vocoder).
+# Not shipped: SwiftF0, FCPE and its tables and RMVPE (debug-only detectors; release
+# builds use AstraF0) and pc_nsf_hifigan.onnx (macOS uses the CoreML vocoder).
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -14,7 +14,7 @@ MODELS_SRC="$ROOT_DIR/Resources/models"
 DEST="$ROOT_DIR/build/installer-models/models"
 
 RELEASE_MODELS=(
-    swift_f0.onnx             # pitch detector
+    astra_f0.onnx             # pitch detector, also used by the input-type classifier
     pc_nsf_hifigan.mlmodelc   # vocoder (CoreML; a directory)
     basic_pitch_nmp.onnx      # polyphonic note evidence / input-type classifier
     yamnet.onnx               # input-type classifier (voice check)

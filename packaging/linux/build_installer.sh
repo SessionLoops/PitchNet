@@ -49,11 +49,11 @@ cp "$ONNX_LIB_DIR/libonnxruntime_providers_shared.so" "$APP_DIR/lib/"
 
 echo "==> Staging models and resources"
 # The models a release build loads, copied by name so nothing else that happens
-# to be in Resources/models ends up in the installer. Not shipped: FCPE and its
-# tables and RMVPE (debug-only detectors; release builds use SwiftF0) and
+# to be in Resources/models ends up in the installer. Not shipped: SwiftF0, FCPE and its
+# tables and RMVPE (debug-only detectors; release builds use AstraF0) and
 # pc_nsf_hifigan.mlmodelc (the macOS CoreML vocoder).
 RELEASE_MODELS=(
-    swift_f0.onnx          # pitch detector
+    astra_f0.onnx          # pitch detector, also used by the input-type classifier
     pc_nsf_hifigan.onnx    # vocoder
     basic_pitch_nmp.onnx   # polyphonic note evidence / input-type classifier
     yamnet.onnx            # input-type classifier (voice check)

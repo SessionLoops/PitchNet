@@ -339,4 +339,6 @@ The detector therefore uses SwiftF0's voicing and does not need the model.
   factor, which is larger than the note's now that the consonants take none
   of it; the scoop into the vowel and its release are stretched too.
 - Labels assume the pitch detector's voicing; FCPE/RMVPE (Debug builds) work,
-  but the thresholds were checked with SwiftF0.
+  but the thresholds were checked with SwiftF0. With AstraF0, the default since
+  the SwiftF0 evaluation above, the labels on vocadito are nearly the same:
+  90.6% of clear sibilant frames (SwiftF0 90.5%) and 3,053 breath frames (3,070).

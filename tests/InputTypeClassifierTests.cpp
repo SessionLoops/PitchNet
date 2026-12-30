@@ -5,7 +5,7 @@
 //   InputTypeClassifierTests <yamnet.onnx> [<basic_pitch_nmp.onnx> [vocal=<file.wav> | polyphonic=<file.wav> ...]]
 //
 // With labelled WAV files, each one must be routed to its label using Basic Pitch and YAMNet
-// (no SwiftF0 here: the pitch cues abstain).
+// (no AstraF0 here: the pitch cues abstain).
 #include "../Source/Audio/Analysis/InputTypeClassifier.h"
 #include "../Source/Audio/Analysis/YamnetVoiceTagger.h"
 #include "../Source/Audio/Polyphonic/BasicPitchEvidence.h"
@@ -28,7 +28,7 @@ namespace
 using namespace inputtype;
 constexpr double kPi = 3.14159265358979323846;
 constexpr int kKeys = 88;
-constexpr double kFrameSeconds = 256.0 / 16000.0;
+constexpr double kFrameSeconds = 160.0 / 16000.0;
 
 bool near(double a, double b, double tol) { return std::fabs(a - b) <= tol; }
 
@@ -100,7 +100,7 @@ void testPolyphony()
     CHECK(polyphony(shortRows).activeFrames == 1);
 }
 
-// Pitch tracks at SwiftF0's frame rate.
+// Pitch tracks at AstraF0's frame rate.
 std::vector<float> steppedNotes(int frames, double detuneCents, double jitterCents, unsigned seed)
 {
     std::mt19937 rng(seed);
@@ -184,16 +184,16 @@ void testPitchCues()
     CHECK(g.glide < 0.03f);
 
     // Too little pitch abstains.
-    const std::vector<bool> few(29, true);
-    CHECK(pitchCuesFromVoiced(sungPhrase(29), few).verdict == CueVerdict::TooLittlePitch);
+    const std::vector<bool> few(47, true);
+    CHECK(pitchCuesFromVoiced(sungPhrase(47), few).verdict == CueVerdict::TooLittlePitch);
     CHECK(pitchCuesFromVoiced({}, {}).verdict == CueVerdict::TooLittlePitch);
     CHECK(pitchCuesFromVoiced({}, {}).offgridCents == 0.0f);
 }
 
 void testPitchCuesFromTrack()
 {
-    // 4 s at 44.1 kHz: a sung tone for 2 s, then -60 dB hiss that SwiftF0 calls voiced.
-    constexpr int rate = 44100, frames = 250;
+    // 4 s at 44.1 kHz: a sung tone for 2 s, then -60 dB hiss that the track calls voiced.
+    constexpr int rate = 44100, frames = 400;
     std::vector<float> audio(static_cast<size_t>(4 * rate));
     std::mt19937 rng(7);
     std::normal_distribution<float> noise(0.0f, 0.001f);
@@ -201,25 +201,25 @@ void testPitchCuesFromTrack()
         audio[i] = i < static_cast<size_t>(2 * rate) ? 0.3f * static_cast<float>(std::sin(2 * kPi * 220.0 * i / rate)) : noise(rng);
 
     auto f0 = sungPhrase(frames);
-    for (int i = 125; i < frames; ++i)
+    for (int i = 200; i < frames; ++i)
         f0[static_cast<size_t>(i)] = 440.0f;    // the hiss's "pitch": exactly on the grid
     std::vector<float> conf(frames, 0.95f);
-    conf[10] = 0.5f;                            // below voicedConfidence
+    conf[10] = 0.4f;                            // below voicedConfidence
 
     const PitchTrack track{f0.data(), conf.data(), frames};
     const auto cues = pitchCues(track, audio.data(), static_cast<int>(audio.size()), rate);
-    // 125 loud frames minus the low-confidence one; the quiet second half is not voiced.
-    CHECK(cues.voicedFrames == 124);
+    // 200 loud frames minus the low-confidence one; the quiet second half is not voiced.
+    CHECK(cues.voicedFrames == 199);
     CHECK(cues.verdict == CueVerdict::VoiceLike);
 
     Config wide;
     wide.loudRangeDb = 120.0f;                  // count the hiss too
-    CHECK(pitchCues(track, audio.data(), static_cast<int>(audio.size()), rate, wide).voicedFrames == 249);
+    CHECK(pitchCues(track, audio.data(), static_cast<int>(audio.size()), rate, wide).voicedFrames == 399);
 
     // A track longer than the audio: frames past the end are not voiced.
     std::vector<float> longF0 = sungPhrase(frames * 2), longConf(frames * 2, 0.95f);
     const PitchTrack longTrack{longF0.data(), longConf.data(), frames * 2};
-    CHECK(pitchCues(longTrack, audio.data(), 2 * rate, rate).voicedFrames <= 126);
+    CHECK(pitchCues(longTrack, audio.data(), 2 * rate, rate).voicedFrames <= 201);
 
     // Missing pieces abstain rather than crash.
     CHECK(pitchCues(PitchTrack{}, audio.data(), 100, rate).verdict == CueVerdict::TooLittlePitch);
@@ -385,7 +385,7 @@ void testClassifyWithoutModels()
 {
     constexpr int rate = 16000;
     const int frames = 400;
-    std::vector<float> audio(static_cast<size_t>(frames * 256 + 1024));
+    std::vector<float> audio(static_cast<size_t>(frames * 160 + 1024));
     for (size_t i = 0; i < audio.size(); ++i)
         audio[i] = 0.3f * static_cast<float>(std::sin(2 * kPi * 220.0 * i / rate));
     auto f0 = sungPhrase(frames);

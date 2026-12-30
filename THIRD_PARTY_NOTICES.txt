@@ -265,7 +265,14 @@ Holm (CC BY 3.0, https://creativecommons.org/licenses/by/3.0/) and VSCO 2
 Community Edition by Versilian Studios and Ivy Audio (CC0 1.0). No audio from
 these libraries is distributed.
 
-SwiftF0 pitch model (Resources/models/swift_f0.onnx)
+AstraF0 pitch model (Resources/models/astra_f0.onnx)
+Source: https://github.com/KdaiP/AstraF0
+Copyright (c) 2026 AstraF0 contributors
+Licensed under the MIT License.
+Modified: tools/astraf0/export_onnx.py converts the astraf0 0.1.0 weights, mel
+front end and pitch decoder to one ONNX graph. The weights are unchanged.
+
+SwiftF0 pitch model (Resources/models/swift_f0.onnx), debug builds only
 Source: https://github.com/lars76/swift-f0
 Copyright (c) 2025-2026 Lars Nieradzik
 Licensed under the MIT License.

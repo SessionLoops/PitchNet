@@ -13,7 +13,7 @@ class BasicPitchEvidence;
 
 /**
  * Chooses the analysis pipeline for a track or audio source: the vocal pipeline
- * (SwiftF0/FCPE + GAME + PC-NSF-HiFiGAN) for a single voice, the polyphonic
+ * (AstraF0 + GAME + PC-NSF-HiFiGAN) for a single voice, the polyphonic
  * engine for everything else - chords, stacked or doubled vocals, choirs and
  * monophonic instruments, whose edits the voice-only vocoder cannot resynthesise.
  *
@@ -24,7 +24,7 @@ class BasicPitchEvidence;
  *      polyphonic, voice or not.
  *   2. Voice identity. YAMNet's maximum score over the speech and singing classes
  *      (YamnetVoiceTagger). At or above voiceThreshold it is a voice.
- *   3. Pitch cues. SwiftF0's off-semitone spread and glide share. They decide
+ *   3. Pitch cues. AstraF0's off-semitone spread and glide share. They decide
  *      on their own when no tagger is available. In the tagger's unsure band
  *      around voiceThreshold they can only confirm a voice the tagger already
  *      leans towards (score >= voiceThreshold): they are a weak cue, which
@@ -84,15 +84,16 @@ struct Config
     float unsureLow = 0.025f;
     float unsureHigh = 0.10f;
 
-    // Pitch cues (SwiftF0). Measured on solo singing: offgrid >= 12.5 cents and
-    // glide >= 0.075; instruments offgrid <= 9.7 and glide <= 0.023.
-    float voicedConfidence = 0.9f;
+    // Pitch cues (AstraF0, 10 ms frames). Solo singing measured offgrid >= 13.9
+    // cents and glide >= 0.134; of 168 instrument files, none passed both
+    // thresholds (docs/testing/vocal-detection-research.md).
+    float voicedConfidence = 0.5f;
     float loudRangeDb = 40.0f;          // frames within this of the loudest count
     float offgridVoiceCents = 11.0f;
     float glideVoiceShare = 0.05f;
-    float glideMinCents = 15.0f;
-    float glideMaxCents = 300.0f;
-    int minVoicedFrames = 30;           // ~0.5 s of pitch; fewer and the cues abstain
+    float glideMinCents = 9.375f;       // per 10 ms frame (~940 cents/s)
+    float glideMaxCents = 187.5f;
+    int minVoicedFrames = 48;           // ~0.5 s of pitch; fewer and the cues abstain
 
     // Less audible audio than this (after excerpt selection) is not classified.
     double minAudibleSeconds = 3.0;
@@ -118,11 +119,11 @@ struct Polyphony
  */
 Polyphony polyphony(const polyphonic::NoteEvidence& evidence, const Config& config = {});
 
-/** A SwiftF0 track: one frame per SwiftF0PitchDetector::HOP_SIZE at 16 kHz. */
+/** An AstraF0 track: one frame per AstraF0PitchDetector::HOP_SIZE at 16 kHz. */
 struct PitchTrack
 {
     const float* f0Hz = nullptr;        // Hz; any value where confidence is low
-    const float* confidence = nullptr;  // SwiftF0PitchDetector::getLastConfidence()
+    const float* confidence = nullptr;  // AstraF0PitchDetector::getLastConfidence()
     int numFrames = 0;
 };
 
@@ -136,13 +137,13 @@ enum class CueVerdict : std::uint8_t
 struct PitchCues
 {
     float offgridCents = 0.0f;  // median distance from the take's own semitone grid
-    float glide = 0.0f;         // share of adjacent voiced frame pairs moving 15-300 cents
+    float glide = 0.0f;         // share of adjacent voiced frame pairs moving glideMin-glideMaxCents
     int voicedFrames = 0;
     CueVerdict verdict = CueVerdict::TooLittlePitch;
 };
 
 /**
- * Pitch cues from a SwiftF0 track of `mono` (any sample rate). Frame i is voiced
+ * Pitch cues from an AstraF0 track of `mono` (any sample rate). Frame i is voiced
  * when its confidence exceeds voicedConfidence and the RMS of the 64 ms starting
  * at its hop is within loudRangeDb of the loudest frame.
  */
@@ -187,7 +188,7 @@ std::vector<float> selectExcerpt(const float* mono, int numSamples, double sampl
 class YamnetVoiceTagger;
 
 /**
- * Runs the checks on an excerpt (from selectExcerpt()) and its SwiftF0 track.
+ * Runs the checks on an excerpt (from selectExcerpt()) and its AstraF0 track.
  * `basicPitch` and `tagger` may be null or unloaded; the check they serve is
  * then skipped. Returns NoAudio for an empty excerpt, TooShort (without running
  * the models) for one under minAudibleSeconds, and a default Polyphonic decision

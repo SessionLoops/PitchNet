@@ -13,7 +13,7 @@ PitchNet is distributed under the [GNU Affero General Public License, version 3]
 
 ## Overview
 
-PitchNet is a standalone app and audio plugin for editing pitch in a piano roll. For vocals it detects pitch with a neural pitch detector (SwiftF0 by default), segments notes with the GAME model, and resynthesizes edits through a neural vocoder (PC-NSF-HiFiGAN) or a classic PSOLA engine. For polyphonic recordings (chords, strums, ensembles) it separates the audio into individual notes that can be edited one at a time. Edits are previewed instantly and exported as audio or MIDI. The plugin supports ARA hosts and a capture workflow for hosts without ARA.
+PitchNet is a standalone app and audio plugin for editing pitch in a piano roll. For vocals it detects pitch with a neural pitch detector (AstraF0 by default), segments notes with the GAME model, and resynthesizes edits through a neural vocoder (PC-NSF-HiFiGAN) or a classic PSOLA engine. For polyphonic recordings (chords, strums, ensembles) it separates the audio into individual notes that can be edited one at a time. Edits are previewed instantly and exported as audio or MIDI. The plugin supports ARA hosts and a capture workflow for hosts without ARA.
 
 The user manual is at **[sessionloops.github.io/PitchNet](https://sessionloops.github.io/PitchNet/)** (source in [`docs/manual`](docs/manual)); the **?** button in the app's toolbar opens it.
 
@@ -22,7 +22,7 @@ The user manual is at **[sessionloops.github.io/PitchNet](https://sessionloops.g
 ### Vocals
 
 - Piano roll editing with Main, Note Separation, Pitch Drawing and Timing tools
-- Neural pitch detection (SwiftF0 default; FCPE and RMVPE also supported)
+- Neural pitch detection (AstraF0 default; SwiftF0, FCPE and RMVPE also supported)
 - GAME-based note segmentation
 - Per-note handles: fine pitch, pitch drift, pitch modulation (vibrato), left/right slope, amplitude, formant shift and Sibilant Balance
 - Correct Pitch macro (pitch center and drift), scales, Fourier pitch filter, and per-note Restore Original
@@ -79,11 +79,9 @@ The user manual is at **[sessionloops.github.io/PitchNet](https://sessionloops.g
 
 The build expects these files in `Resources/models` and fails if any are missing:
 
-- `swift_f0.onnx` (pitch detection)
+- `astra_f0.onnx` (pitch detection and pitch cues for the input-type classifier; exported by `tools/astraf0/export_onnx.py`)
 - `pc_nsf_hifigan.onnx` (vocoder). On macOS the build uses `pc_nsf_hifigan.mlmodelc`, the CoreML build, instead; it is not in git, so CMake downloads `pc_nsf_hifigan.mlmodelc.zip` from this repository's `models` release when missing (pinned by SHA-256). To install it by hand, unzip that file into `Resources/models`.
 - `GAME/` (note segmentation: `encoder.onnx`, `estimator.onnx`, `segmenter.onnx`, `dur2bd.onnx`, `bd2dur.onnx`, `config.json`); downloaded by CMake from the [GAME releases](https://github.com/openvpi/GAME/releases) when missing
-- `cent_table.bin`
-- `mel_filterbank.bin`
 
 Optional models, downloaded by CMake from this repository's `models` release
 when missing (pinned by SHA-256; the features that use them fall back without
@@ -92,7 +90,9 @@ them):
 - `basic_pitch_nmp.onnx` (polyphonic note evidence)
 - `yamnet.onnx` (input-type classifier: is the input a voice?)
 
-`rmvpe.onnx` (the RMVPE pitch detector) is used when present but is not required.
+The alternative pitch detectors, which only Debug builds can select, are not
+required: `swift_f0.onnx` (SwiftF0), `fcpe.onnx` with `cent_table.bin` and
+`mel_filterbank.bin` (FCPE), and `rmvpe.onnx` (RMVPE).
 
 Other runtime assets live in `Resources/lang`, `Resources/fonts` and `Resources/images`.
 
@@ -185,7 +185,8 @@ PitchNet builds on [HachiTune](https://github.com/KCKT0112/HachiTune) by the Hac
 
 ### Models
 
-- [SwiftF0](https://github.com/lars76/swift-f0) — default pitch detector, by Lars Nieradzik (MIT)
+- [AstraF0](https://github.com/KdaiP/AstraF0) — default pitch detector, by KdaiP (MIT)
+- [SwiftF0](https://github.com/lars76/swift-f0) — optional pitch detector (Debug builds), by Lars Nieradzik (MIT)
 - [FCPE](https://github.com/CNChTu/FCPE) — pitch detector, by CN_ChiTu (MIT)
 - [RMVPE](https://github.com/yxlllc/RMVPE) — optional pitch detector, by [yxlllc](https://github.com/yxlllc)
 - [GAME](https://github.com/openvpi/GAME) — note segmentation, by [OpenVPI](https://github.com/openvpi) (MIT)

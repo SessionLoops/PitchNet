@@ -7,7 +7,6 @@
 #include "../Utils/SHA256Utils.h"
 #include "../Utils/ScaleUtils.h"
 #include "../Utils/Constants.h"
-#include "../Utils/F0Smoother.h"
 #include "../Utils/Localization.h"
 #include "../Utils/MelSpectrogram.h"
 #include "../Utils/PitchCurveProcessor.h"
@@ -64,11 +63,15 @@ struct SharedInferenceModels
   std::mutex fcpeMutex;
   std::mutex rmvpeMutex;
   std::mutex swiftF0Mutex;
+  std::mutex astraF0Mutex;
   std::mutex gameMutex;
   std::shared_ptr<FCPEPitchDetector> fcpe = std::make_shared<FCPEPitchDetector>();
   std::shared_ptr<RMVPEPitchDetector> rmvpe = std::make_shared<RMVPEPitchDetector>();
-  // SwiftF0 always runs on the CPU (it is tiny), whatever the set's device.
+  // SwiftF0 and AstraF0 always run on the CPU, whatever the set's device.
+  // AstraF0 also feeds the input-type classifier. swift_f0.onnx is not shipped;
+  // Debug builds use it when it is in Resources/models.
   std::shared_ptr<SwiftF0PitchDetector> swiftF0 = std::make_shared<SwiftF0PitchDetector>();
+  std::shared_ptr<AstraF0PitchDetector> astraF0 = std::make_shared<AstraF0PitchDetector>();
   std::shared_ptr<GAMEDetector> game = std::make_shared<GAMEDetector>();
   // Process-wide, shared by every set (see ClassifierModels).
   std::shared_ptr<ClassifierModels> classifier = acquireClassifierModels();
@@ -174,6 +177,7 @@ EditorController::EditorController(bool enableAudioDevice)
   fcpePitchDetector = std::make_shared<FCPEPitchDetector>();
   rmvpePitchDetector = std::make_shared<RMVPEPitchDetector>();
   swiftF0PitchDetector = std::make_shared<SwiftF0PitchDetector>();
+  astraF0PitchDetector = std::make_shared<AstraF0PitchDetector>();
   gameDetector = std::make_shared<GAMEDetector>();
   vocoder = std::make_unique<Vocoder>();
   incrementalSynth = std::make_unique<IncrementalSynthesizer>();
@@ -184,6 +188,7 @@ EditorController::EditorController(bool enableAudioDevice)
   centTablePath = PlatformPaths::getModelFile("cent_table.bin");
   rmvpeModelPath = PlatformPaths::getModelFile("rmvpe.onnx");
   swiftF0ModelPath = PlatformPaths::getModelFile("swift_f0.onnx");
+  astraF0ModelPath = PlatformPaths::getModelFile("astra_f0.onnx");
   basicPitchModelPath = PlatformPaths::getModelFile("basic_pitch_nmp.onnx");
   yamnetModelPath = PlatformPaths::getModelFile("yamnet.onnx");
   gameModelDir = PlatformPaths::getModelSubDir("GAME", "encoder.onnx");
@@ -269,6 +274,7 @@ void EditorController::reloadInferenceModels(bool async)
   auto centPath = centTablePath;
   auto rmvpePath = rmvpeModelPath;
   auto swiftF0Path = swiftF0ModelPath;
+  auto astraF0Path = astraF0ModelPath;
   auto basicPitchPath = basicPitchModelPath;
   auto yamnetPath = yamnetModelPath;
   auto gamePath = gameModelDir;
@@ -280,6 +286,7 @@ void EditorController::reloadInferenceModels(bool async)
                      centPath,
                      rmvpePath,
                      swiftF0Path,
+                     astraF0Path,
                      basicPitchPath,
                      yamnetPath,
                      gamePath,
@@ -294,8 +301,8 @@ void EditorController::reloadInferenceModels(bool async)
       return;
     }
 
-    // SwiftF0 is a ~135 KB CPU model that loads in milliseconds; load it
-    // inline before the GPU models.
+    // SwiftF0 (Debug only) is a ~135 KB CPU model that loads in milliseconds;
+    // load it inline before the GPU models. Release builds do not ship it.
     if (models->swiftF0 && !models->swiftF0->isLoaded())
     {
       if (swiftF0Path.existsAsFile())
@@ -308,6 +315,22 @@ void EditorController::reloadInferenceModels(bool async)
       else
       {
         LOG("SwiftF0 model not found at: " + swiftF0Path.getFullPathName());
+      }
+    }
+
+    // AstraF0, the default detector: 4.7 MB on the CPU, inline as well.
+    if (models->astraF0 && !models->astraF0->isLoaded())
+    {
+      if (astraF0Path.existsAsFile())
+      {
+        if (models->astraF0->loadModel(astraF0Path))
+          LOG("AstraF0 pitch detector loaded successfully");
+        else
+          LOG("Failed to load AstraF0 model");
+      }
+      else
+      {
+        LOG("AstraF0 model not found at: " + astraF0Path.getFullPathName());
       }
     }
 
@@ -508,6 +531,7 @@ void EditorController::reloadInferenceModels(bool async)
     self->fcpePitchDetector = models->fcpe;
     self->rmvpePitchDetector = models->rmvpe;
     self->swiftF0PitchDetector = models->swiftF0;
+    self->astraF0PitchDetector = models->astraF0;
     self->gameDetector = models->game;
     self->classifierModels = models->classifier;
   };
@@ -564,7 +588,7 @@ PitchDetectorType EditorController::getEffectivePitchDetector() const
 {
   if (pitchDetectorType == PitchDetectorType::FCPE &&
       !fcpeModelPath.existsAsFile())
-    return PitchDetectorType::SwiftF0;
+    return PitchDetectorType::AstraF0;
   return pitchDetectorType;
 }
 
@@ -578,6 +602,8 @@ bool EditorController::isSelectedPitchDetectorLoaded() const
     return rmvpePitchDetector && rmvpePitchDetector->isLoaded();
   if (detector == PitchDetectorType::SwiftF0)
     return swiftF0PitchDetector && swiftF0PitchDetector->isLoaded();
+  if (detector == PitchDetectorType::AstraF0)
+    return astraF0PitchDetector && astraF0PitchDetector->isLoaded();
   return false;
 }
 
@@ -1167,30 +1193,30 @@ void EditorController::classifyInputType(Project &targetProject)
       audioData.waveform.getReadPointer(0), numSamples, sampleRate);
 
   std::shared_ptr<SharedInferenceModels> models;
-  std::shared_ptr<SwiftF0PitchDetector> swiftF0Model;
+  std::shared_ptr<AstraF0PitchDetector> astraF0Model;
   std::shared_ptr<ClassifierModels> classifier;
   {
     const std::lock_guard<std::mutex> lock(modelPtrMutex);
     models = sharedModels;
-    swiftF0Model = swiftF0PitchDetector;
+    astraF0Model = astraF0PitchDetector;
     classifier = classifierModels;
   }
 
-  // SwiftF0 on the excerpt itself: classify() reads the pitch track against
+  // AstraF0 on the excerpt itself: classify() reads the pitch track against
   // the excerpt's samples, frame for frame. Too short to classify: skip it.
   std::vector<float> f0, confidence;
   const bool longEnough = static_cast<double>(excerpt.size()) / sampleRate + 1e-3 >=
                           inputtype::Config{}.minAudibleSeconds;
-  if (longEnough && swiftF0Model && swiftF0Model->isLoaded())
+  if (longEnough && astraF0Model && astraF0Model->isLoaded())
   {
     const auto modelLock =
-        lockModel(models, swiftF0Model, &SharedInferenceModels::swiftF0,
-                  &SharedInferenceModels::swiftF0Mutex, shuttingDown);
+        lockModel(models, astraF0Model, &SharedInferenceModels::astraF0,
+                  &SharedInferenceModels::astraF0Mutex, shuttingDown);
     if (shuttingDown.load())
       return;
-    f0 = swiftF0Model->extractF0(excerpt.data(), static_cast<int>(excerpt.size()),
+    f0 = astraF0Model->extractF0(excerpt.data(), static_cast<int>(excerpt.size()),
                                  audioData.sampleRate);
-    confidence = swiftF0Model->getLastConfidence();
+    confidence = astraF0Model->getLastConfidence();
   }
   inputtype::PitchTrack track;
   if (!f0.empty() && f0.size() == confidence.size())
@@ -1475,20 +1501,22 @@ void EditorController::analyzeAudioImpl(
   std::shared_ptr<FCPEPitchDetector> fcpeModel;
   std::shared_ptr<RMVPEPitchDetector> rmvpeModel;
   std::shared_ptr<SwiftF0PitchDetector> swiftF0Model;
+  std::shared_ptr<AstraF0PitchDetector> astraF0Model;
   {
     const std::lock_guard<std::mutex> lock(modelPtrMutex);
     models = sharedModels;
     fcpeModel = fcpePitchDetector;
     rmvpeModel = rmvpePitchDetector;
     swiftF0Model = swiftF0PitchDetector;
+    astraF0Model = astraF0PitchDetector;
   }
 
-  // FCPE without its model (not installed since 0.7.4) runs as SwiftF0
+  // FCPE without its model (not installed since 0.7.4) runs as AstraF0
   // instead of stopping the analysis with a missing-model error.
   const PitchDetectorType detector = getEffectivePitchDetector();
   if (detector != pitchDetectorType)
     LOG("fcpe.onnx not found at " + fcpeModelPath.getFullPathName() +
-        "; using SwiftF0");
+        "; using AstraF0");
 
   if (detector == PitchDetectorType::RMVPE)
   {
@@ -1536,6 +1564,19 @@ void EditorController::analyzeAudioImpl(
     if (!swiftF0Model || !swiftF0Model->isLoaded())
     {
       showModelLoadFailedAndAbort("swift_f0.onnx", swiftF0ModelPath);
+      return;
+    }
+  }
+  else if (detector == PitchDetectorType::AstraF0)
+  {
+    if (!astraF0ModelPath.existsAsFile())
+    {
+      showMissingModelAndAbort("astra_f0.onnx", astraF0ModelPath);
+      return;
+    }
+    if (!astraF0Model || !astraF0Model->isLoaded())
+    {
+      showModelLoadFailedAndAbort("astra_f0.onnx", astraF0ModelPath);
       return;
     }
   }
@@ -1593,6 +1634,25 @@ void EditorController::analyzeAudioImpl(
                      1) +
         " ms");
   }
+  else if (detector == PitchDetectorType::AstraF0)
+  {
+    const auto modelLock =
+        lockModel(models, astraF0Model, &SharedInferenceModels::astraF0,
+                  &SharedInferenceModels::astraF0Mutex, shuttingDown);
+    if (shuttingDown.load())
+      return;
+    const auto t0 = std::chrono::steady_clock::now();
+    extractedF0 =
+        astraF0Model->extractF0(samples, numSamples, audioData.sampleRate);
+    pitchInferenceError = astraF0Model->getLastError();
+    LOG("AstraF0: " + juce::String(static_cast<int>(extractedF0.size())) +
+        " frames in " +
+        juce::String(std::chrono::duration<double, std::milli>(
+                         std::chrono::steady_clock::now() - t0)
+                         .count(),
+                     1) +
+        " ms");
+  }
 
   if (shuttingDown.load())
     return;
@@ -1603,6 +1663,7 @@ void EditorController::analyzeAudioImpl(
   // error. Keep the successful CPU detector for subsequent analyses.
   if (extractedF0.empty() &&
       detector != PitchDetectorType::SwiftF0 &&
+      detector != PitchDetectorType::AstraF0 &&
       getProviderFromDevice(device) == GPUProvider::DirectML)
   {
     const auto detectorName =
@@ -1727,11 +1788,12 @@ void EditorController::analyzeAudioImpl(
     audioData.rawF0.assign(static_cast<size_t>(targetFrames), 0.0f);
     audioData.voicedMask.assign(static_cast<size_t>(targetFrames), false);
 
-    // FCPE/RMVPE: 160-sample hop at 16 kHz (10 ms); SwiftF0: 256 (16 ms).
+    // AstraF0/FCPE/RMVPE: 160-sample hop at 16 kHz (10 ms); SwiftF0: 256
+    // (16 ms).
     const double neuralFrameTime =
         detector == PitchDetectorType::SwiftF0
             ? SwiftF0PitchDetector::FRAME_TIME
-            : 160.0 / 16000.0;
+            : AstraF0PitchDetector::FRAME_TIME;
 
     // Fold back stretches where the detector locked onto the 2nd harmonic
     // (or the sub-octave) for part of a note. Done on the detector's own
@@ -1812,8 +1874,12 @@ void EditorController::analyzeAudioImpl(
     breathsibilance::analyse(audioData, audioData.waveform);
 
     onProgress(0.325, TR("progress.preparing_pitch"));
-    audioData.cleanedF0 =
-        F0Smoother::removeOutliers(audioData.rawF0, 1.5f);
+    // The octave repair above already undid the detector's jumps. A jump that
+    // is left is a real change of note; averaging across it (as
+    // F0Smoother::removeOutliers did here) only bends its first frame. On
+    // vocadito that pass corrected no frame and spoiled some
+    // (tools/f0_compare/astra_results.md).
+    audioData.cleanedF0 = audioData.rawF0;
     audioData.denseF0 = PitchCurveProcessor::interpolateWithUvMask(
         audioData.cleanedF0, audioData.voicedMask);
     audioData.f0 = audioData.denseF0;
