@@ -6404,7 +6404,8 @@ bool MainComponent::perform(const ApplicationCommandTarget::InvocationInfo &info
       AccessibilityUI::ScreenReaderAnnouncer::announce(
           pianoRoll,
           TR(nextVisible ? "a11y.panel_opened" : "a11y.panel_closed")
-              .replace("{panel}", TR("panel.parameters")));
+              .replace("{panel}", TR("panel.parameters")),
+          false);
     }
     return true;
 

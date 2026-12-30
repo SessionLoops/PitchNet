@@ -22,7 +22,7 @@ FourierFilterDialog::FourierFilterDialog(
   }
 
   setTitle(TR("fourier.title"));
-  setFocusContainerType(juce::Component::FocusContainerType::focusContainer);
+  setFocusContainerType(juce::Component::FocusContainerType::keyboardFocusContainer);
   setWantsKeyboardFocus(false);
 
   // Configure sliders
