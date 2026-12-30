@@ -1,5 +1,5 @@
 #include "NavigationShortcutsOverlay.h"
-#include "Accessibility/ScreenReaderAnnouncer.h"
+#include "Accessibility/AccessibleControlHelpers.h"
 #include "../Utils/UI/Theme.h"
 #include <utility>
 
@@ -827,12 +827,15 @@ void NavigationShortcutsPanel::finishNaming(bool save)
     NavigationShortcuts::setActiveSetName(name);
   }
 
-  for (juce::Component *component : std::initializer_list<juce::Component *>{&setNameEditor,
-                          &confirmNameButton, &cancelNameButton})
-    component->setVisible(false);
   for (juce::Component *component : std::initializer_list<juce::Component *>{&setBox,
                           &saveSetButton, &setMenuButton})
     component->setVisible(true);
+  if (setNameEditor.hasKeyboardFocus(true) || confirmNameButton.hasKeyboardFocus(true) ||
+      cancelNameButton.hasKeyboardFocus(true))
+    setBox.grabKeyboardFocus();
+  for (juce::Component *component : std::initializer_list<juce::Component *>{&setNameEditor,
+                          &confirmNameButton, &cancelNameButton})
+    component->setVisible(false);
   resized();
 
   if (save && name.isNotEmpty())
@@ -859,10 +862,8 @@ void NavigationShortcutsPanel::showSetMenu()
                          return;
                        if (result == 0)
                        {
-                         if (AccessibilityUI::ScreenReaderAnnouncer::isScreenReaderActive())
-                           AccessibilityUI::ScreenReaderAnnouncer::announce(
-                               safeThis->setMenuButton,
-                               TR("dialog.cancel") + ", " + safeThis->setMenuButton.getTooltip());
+                         AccessibilityUI::restoreAccessibilityFocusAfterPopup(
+                             safeThis->setMenuButton, TR("dialog.cancel"));
                          return;
                        }
                        if (result == 1)
@@ -874,6 +875,9 @@ void NavigationShortcutsPanel::showSetMenu()
                          NavigationShortcuts::deleteSet(
                              NavigationShortcuts::getActiveSetName());
                          safeThis->notifyChanged();
+                         if (safeThis != nullptr)
+                           AccessibilityUI::restoreAccessibilityFocusAfterPopup(
+                               safeThis->setMenuButton);
                        }
                        else if (result == 3)
                          safeThis->importSet();
@@ -897,22 +901,29 @@ void NavigationShortcutsPanel::importSet()
         if (safeThis == nullptr)
           return;
         const auto file = chooser.getResult();
-        if (!file.existsAsFile())
-          return;
-
-        auto set = NavigationShortcuts::setFromFileText(
-            file.loadFileAsString(), file.getFileNameWithoutExtension());
-        if (!set)
+        safeThis->fileChooser.reset();
+        const bool cancelled = file == juce::File{};
+        if (file.existsAsFile())
         {
-          juce::AlertWindow::showMessageBoxAsync(
-              juce::MessageBoxIconType::WarningIcon, TR("shortcuts.import"),
-              TR("shortcuts.import_failed"));
-          return;
+          auto set = NavigationShortcuts::setFromFileText(
+              file.loadFileAsString(), file.getFileNameWithoutExtension());
+          if (set)
+          {
+            // An imported set never writes over one already saved.
+            set->name = NavigationShortcuts::makeUniqueName(set->name);
+            NavigationShortcuts::saveSet(*set);
+            safeThis->loadSet(*set);
+          }
+          else
+          {
+            juce::AlertWindow::showMessageBoxAsync(
+                juce::MessageBoxIconType::WarningIcon, TR("shortcuts.import"),
+                TR("shortcuts.import_failed"));
+          }
         }
-        // An imported set never writes over one already saved.
-        set->name = NavigationShortcuts::makeUniqueName(set->name);
-        NavigationShortcuts::saveSet(*set);
-        safeThis->loadSet(*set);
+        if (safeThis != nullptr)
+          AccessibilityUI::restoreAccessibilityFocusAfterPopup(
+              safeThis->setMenuButton, cancelled ? TR("dialog.cancel") : juce::String{});
       });
 }
 
@@ -928,21 +939,29 @@ void NavigationShortcutsPanel::exportSet()
           .getChildFile(juce::File::createLegalFileName(name) + kSetFileExtension),
       juce::String("*") + kSetFileExtension);
 
+  juce::Component::SafePointer<NavigationShortcutsPanel> safeThis(this);
   fileChooser->launchAsync(
       juce::FileBrowserComponent::saveMode |
           juce::FileBrowserComponent::canSelectFiles |
           juce::FileBrowserComponent::warnAboutOverwriting,
-      [set](const juce::FileChooser &chooser)
+      [safeThis, set](const juce::FileChooser &chooser)
       {
-        auto file = chooser.getResult();
-        if (file == juce::File())
+        if (safeThis == nullptr)
           return;
-        if (!file.hasFileExtension(kSetFileExtension))
-          file = file.withFileExtension(kSetFileExtension);
-        if (!file.replaceWithText(NavigationShortcuts::setToFileText(set)))
-          juce::AlertWindow::showMessageBoxAsync(
-              juce::MessageBoxIconType::WarningIcon, TR("shortcuts.export"),
-              TR("shortcuts.export_failed"));
+        auto file = chooser.getResult();
+        safeThis->fileChooser.reset();
+        const bool cancelled = file == juce::File{};
+        if (!cancelled)
+        {
+          if (!file.hasFileExtension(kSetFileExtension))
+            file = file.withFileExtension(kSetFileExtension);
+          if (!file.replaceWithText(NavigationShortcuts::setToFileText(set)))
+            juce::AlertWindow::showMessageBoxAsync(
+                juce::MessageBoxIconType::WarningIcon, TR("shortcuts.export"),
+                TR("shortcuts.export_failed"));
+        }
+        AccessibilityUI::restoreAccessibilityFocusAfterPopup(
+            safeThis->setMenuButton, cancelled ? TR("dialog.cancel") : juce::String{});
       });
 }
 
@@ -1074,7 +1093,7 @@ NavigationShortcutsOverlay::NavigationShortcutsOverlay()
   setOpaque(false);
   setInterceptsMouseClicks(true, true);
   setTitle(TR("shortcuts.title"));
-  setFocusContainerType(juce::Component::FocusContainerType::focusContainer);
+  setFocusContainerType(juce::Component::FocusContainerType::keyboardFocusContainer);
   setWantsKeyboardFocus(false);
 
   addAndMakeVisible(panel);

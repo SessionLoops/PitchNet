@@ -4,6 +4,7 @@
 #include "../Utils/Localization.h"
 #include "../Utils/NavigationShortcuts.h"
 #include "Components/StyledWidgets.h"
+#include "Workspace/DraggablePanel.h"
 #include <array>
 #include <functional>
 #include <map>
@@ -139,7 +140,7 @@ private:
   std::unique_ptr<juce::FileChooser> fileChooser;
 
   // The scrolling page: Mouse, then Keyboard.
-  juce::Viewport viewport;
+  FocusScrollingViewport viewport;
   juce::Component page;
   juce::Label mouseHeading;
   juce::Label playbackHeading;

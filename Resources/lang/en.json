@@ -484,6 +484,7 @@
   "a11y.restored_formant": "Restored formant, 0.0 st",
   "a11y.restored_amplitude": "Restored amplitude, 0.0 dB",
   "a11y.restored_pitch": "Restored pitch, {pitch}",
+  "a11y.no_edits_to_restore": "No edits to restore",
   "a11y.poly_take_none_selected": "Polyphonic take, {count} notes, none selected",
   "a11y.vocal_take_none_selected": "Vocal take, {count} notes, none selected",
   "a11y.inspector_original": "original {pitch}",

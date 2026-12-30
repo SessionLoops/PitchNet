@@ -23,6 +23,12 @@ public:
                   APP_COLOR_TEXT_PRIMARY);
     }
 
+    void preparePopupMenuWindow(juce::Component& newWindow) override
+    {
+        if (newWindow.getTitle().isEmpty())
+            newWindow.setTitle("Menu");
+    }
+
     void drawPopupMenuBackground(juce::Graphics& g, int width,
                                  int height) override
     {

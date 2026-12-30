@@ -1,5 +1,5 @@
 #include "ParameterPanel.h"
-#include "Accessibility/ScreenReaderAnnouncer.h"
+#include "Accessibility/AccessibleControlHelpers.h"
 #include "../Audio/IO/MidiExporter.h"
 #include "../Utils/Localization.h"
 #include <array>
@@ -1205,23 +1205,25 @@ void ParameterPanel::showMidiReferenceTrackMenu()
                 return;
             if (revision != safeThis->midiReferenceRevision || result <= 0)
             {
-                if (result == 0 && AccessibilityUI::ScreenReaderAnnouncer::isScreenReaderActive())
-                    AccessibilityUI::ScreenReaderAnnouncer::announce(
-                        safeThis->midiReferenceTrackButton,
-                        TR("dialog.cancel") + ", " + safeThis->midiReferenceTrackButton.getTitle());
+                AccessibilityUI::restoreAccessibilityFocusAfterPopup(
+                    safeThis->midiReferenceTrackButton,
+                    result == 0 ? TR("dialog.cancel") : juce::String{});
                 return;
             }
 
             auto selection = safeThis->project->getMidiReference();
             const auto trackIndex = static_cast<size_t>(result - 1);
             if (!selection.guide || trackIndex >= selection.guide->tracks.size())
+            {
+                AccessibilityUI::restoreAccessibilityFocusAfterPopup(
+                    safeThis->midiReferenceTrackButton);
                 return;
+            }
 
             selection.selectedTrack = trackIndex;
             safeThis->editMidiReference(std::move(selection));
-            if (AccessibilityUI::ScreenReaderAnnouncer::isScreenReaderActive())
-                AccessibilityUI::ScreenReaderAnnouncer::announce(
-                    safeThis->midiReferenceTrackButton, safeThis->midiReferenceTrackButton.getTitle());
+            AccessibilityUI::restoreAccessibilityFocusAfterPopup(
+                safeThis->midiReferenceTrackButton);
         });
 }
 
@@ -1286,19 +1288,16 @@ void ParameterPanel::showLanguageMenu()
                 return;
             if (result == 0)
             {
-                if (AccessibilityUI::ScreenReaderAnnouncer::isScreenReaderActive())
-                    AccessibilityUI::ScreenReaderAnnouncer::announce(
-                        safeThis->languageSelectorButton,
-                        TR("dialog.cancel") + ", " + safeThis->languageSelectorButton.getTitle());
+                AccessibilityUI::restoreAccessibilityFocusAfterPopup(
+                    safeThis->languageSelectorButton, TR("dialog.cancel"));
                 return;
             }
 
             if (result == kLanguageMenuAutoId)
             {
                 safeThis->applyLanguageSelection("auto");
-                if (AccessibilityUI::ScreenReaderAnnouncer::isScreenReaderActive())
-                    AccessibilityUI::ScreenReaderAnnouncer::announce(
-                        safeThis->languageSelectorButton, safeThis->languageSelectorButton.getTitle());
+                AccessibilityUI::restoreAccessibilityFocusAfterPopup(
+                    safeThis->languageSelectorButton);
                 return;
             }
 
@@ -1306,12 +1305,9 @@ void ParameterPanel::showLanguageMenu()
             const auto& available =
                 Localization::getInstance().getAvailableLanguages();
             if (index < available.size())
-            {
                 safeThis->applyLanguageSelection(available[index].code);
-                if (AccessibilityUI::ScreenReaderAnnouncer::isScreenReaderActive())
-                    AccessibilityUI::ScreenReaderAnnouncer::announce(
-                        safeThis->languageSelectorButton, safeThis->languageSelectorButton.getTitle());
-            }
+            AccessibilityUI::restoreAccessibilityFocusAfterPopup(
+                safeThis->languageSelectorButton);
         });
 }
 
@@ -1588,14 +1584,13 @@ void ParameterPanel::showAnalysisModeMenu()
             .withItemThatMustBeVisible(selectedId),
         [safeThis = juce::Component::SafePointer<ParameterPanel>(this)](int result)
         {
-            if (safeThis == nullptr || safeThis->project == nullptr)
+            if (safeThis == nullptr)
                 return;
-            if (result == 0)
+            if (safeThis->project == nullptr || result == 0)
             {
-                if (AccessibilityUI::ScreenReaderAnnouncer::isScreenReaderActive())
-                    AccessibilityUI::ScreenReaderAnnouncer::announce(
-                        safeThis->analysisModeButton,
-                        TR("dialog.cancel") + ", " + safeThis->analysisModeButton.getTitle());
+                AccessibilityUI::restoreAccessibilityFocusAfterPopup(
+                    safeThis->analysisModeButton,
+                    result == 0 ? TR("dialog.cancel") : juce::String{});
                 return;
             }
             auto next = safeThis->project->getAnalysisMode();
@@ -1613,12 +1608,13 @@ void ParameterPanel::showAnalysisModeMenu()
             }
             else
             {
+                AccessibilityUI::restoreAccessibilityFocusAfterPopup(
+                    safeThis->analysisModeButton);
                 return;
             }
             safeThis->requestAnalysisMode(next);
-            if (AccessibilityUI::ScreenReaderAnnouncer::isScreenReaderActive())
-                AccessibilityUI::ScreenReaderAnnouncer::announce(
-                    safeThis->analysisModeButton, safeThis->analysisModeButton.getTitle());
+            AccessibilityUI::restoreAccessibilityFocusAfterPopup(
+                safeThis->analysisModeButton);
         });
 }
 
@@ -1734,18 +1730,24 @@ void ParameterPanel::showRenderDeviceMenu()
                 return;
             if (result == 0)
             {
-                if (AccessibilityUI::ScreenReaderAnnouncer::isScreenReaderActive())
-                    AccessibilityUI::ScreenReaderAnnouncer::announce(
-                        safeThis->renderDeviceButton,
-                        TR("dialog.cancel") + ", " + safeThis->renderDeviceButton.getTitle());
+                AccessibilityUI::restoreAccessibilityFocusAfterPopup(
+                    safeThis->renderDeviceButton, TR("dialog.cancel"));
                 return;
             }
             if (result < kRenderDeviceMenuBaseId)
+            {
+                AccessibilityUI::restoreAccessibilityFocusAfterPopup(
+                    safeThis->renderDeviceButton);
                 return;
+            }
 
             const int index = result - kRenderDeviceMenuBaseId;
             if (!juce::isPositiveAndBelow(index, safeThis->renderDeviceNames.size()))
+            {
+                AccessibilityUI::restoreAccessibilityFocusAfterPopup(
+                    safeThis->renderDeviceButton);
                 return;
+            }
             if (index != safeThis->renderDeviceIndex)
             {
                 safeThis->renderDeviceIndex = index;
@@ -1753,9 +1755,8 @@ void ParameterPanel::showRenderDeviceMenu()
                 if (safeThis->onRenderDeviceChanged)
                     safeThis->onRenderDeviceChanged(index);
             }
-            if (AccessibilityUI::ScreenReaderAnnouncer::isScreenReaderActive())
-                AccessibilityUI::ScreenReaderAnnouncer::announce(
-                    safeThis->renderDeviceButton, safeThis->renderDeviceButton.getTitle());
+            AccessibilityUI::restoreAccessibilityFocusAfterPopup(
+                safeThis->renderDeviceButton);
         });
 }
 
@@ -1959,10 +1960,8 @@ void ParameterPanel::showDragSnapModeMenu()
                 return;
             if (result == 0)
             {
-                if (AccessibilityUI::ScreenReaderAnnouncer::isScreenReaderActive())
-                    AccessibilityUI::ScreenReaderAnnouncer::announce(
-                        safeThis->dragSnapModeButton,
-                        TR("dialog.cancel") + ", " + safeThis->dragSnapModeButton.getTitle());
+                AccessibilityUI::restoreAccessibilityFocusAfterPopup(
+                    safeThis->dragSnapModeButton, TR("dialog.cancel"));
                 return;
             }
             if (result == 7301)
@@ -1970,9 +1969,8 @@ void ParameterPanel::showDragSnapModeMenu()
                     DragSnapMode::Chromatic, true);
             else if (result == 7302)
                 safeThis->setDragSnapModeInternal(DragSnapMode::Scale, true);
-            if (AccessibilityUI::ScreenReaderAnnouncer::isScreenReaderActive())
-                AccessibilityUI::ScreenReaderAnnouncer::announce(
-                    safeThis->dragSnapModeButton, safeThis->dragSnapModeButton.getTitle());
+            AccessibilityUI::restoreAccessibilityFocusAfterPopup(
+                safeThis->dragSnapModeButton);
         });
 }
 
@@ -2013,15 +2011,17 @@ void ParameterPanel::showDoubleClickSnapModeMenu()
                 return;
             if (result == 0)
             {
-                if (AccessibilityUI::ScreenReaderAnnouncer::isScreenReaderActive())
-                    AccessibilityUI::ScreenReaderAnnouncer::announce(
-                        safeThis->doubleClickSnapBox,
-                        TR("dialog.cancel") + ", " + safeThis->doubleClickSnapBox.getTitle());
+                AccessibilityUI::restoreAccessibilityFocusAfterPopup(
+                    safeThis->doubleClickSnapBox, TR("dialog.cancel"));
                 return;
             }
             if (safeThis->project != openedProject ||
                 !juce::isPositiveAndBelow(result - 1, static_cast<int>(modes.size())))
+            {
+                AccessibilityUI::restoreAccessibilityFocusAfterPopup(
+                    safeThis->doubleClickSnapBox);
                 return;
+            }
 
             const auto mode = modes[static_cast<size_t>(result - 1)];
             if (openedProject->getDoubleClickSnapMode() != mode)
@@ -2033,9 +2033,8 @@ void ParameterPanel::showDoubleClickSnapModeMenu()
                 if (safeThis->onDoubleClickSnapModeChanged)
                     safeThis->onDoubleClickSnapModeChanged();
             }
-            if (AccessibilityUI::ScreenReaderAnnouncer::isScreenReaderActive())
-                AccessibilityUI::ScreenReaderAnnouncer::announce(
-                    safeThis->doubleClickSnapBox, safeThis->doubleClickSnapBox.getTitle());
+            AccessibilityUI::restoreAccessibilityFocusAfterPopup(
+                safeThis->doubleClickSnapBox);
         });
 }
 
@@ -2074,10 +2073,8 @@ void ParameterPanel::showTimelineBeatMenu()
                                return;
                            if (result == 0)
                            {
-                               if (AccessibilityUI::ScreenReaderAnnouncer::isScreenReaderActive())
-                                   AccessibilityUI::ScreenReaderAnnouncer::announce(
-                                       safeThis->timelineBeatButton,
-                                       TR("dialog.cancel") + ", " + safeThis->timelineBeatButton.getTitle());
+                               AccessibilityUI::restoreAccessibilityFocusAfterPopup(
+                                   safeThis->timelineBeatButton, TR("dialog.cancel"));
                                return;
                            }
 
@@ -2088,10 +2085,9 @@ void ParameterPanel::showTimelineBeatMenu()
                                const auto& option = kTimelineBeatOptions[static_cast<size_t>(idx)];
                                safeThis->setTimelineBeatSignatureInternal(
                                    option.numerator, option.denominator, true);
-                               if (AccessibilityUI::ScreenReaderAnnouncer::isScreenReaderActive())
-                                   AccessibilityUI::ScreenReaderAnnouncer::announce(
-                                       safeThis->timelineBeatButton, safeThis->timelineBeatButton.getTitle());
                            }
+                           AccessibilityUI::restoreAccessibilityFocusAfterPopup(
+                               safeThis->timelineBeatButton);
                        });
 }
 
@@ -2129,10 +2125,8 @@ void ParameterPanel::showTimelineGridMenu()
                                return;
                            if (result == 0)
                            {
-                               if (AccessibilityUI::ScreenReaderAnnouncer::isScreenReaderActive())
-                                   AccessibilityUI::ScreenReaderAnnouncer::announce(
-                                       safeThis->timelineGridButton,
-                                       TR("dialog.cancel") + ", " + safeThis->timelineGridButton.getTitle());
+                               AccessibilityUI::restoreAccessibilityFocusAfterPopup(
+                                   safeThis->timelineGridButton, TR("dialog.cancel"));
                                return;
                            }
 
@@ -2142,10 +2136,9 @@ void ParameterPanel::showTimelineGridMenu()
                            {
                                safeThis->setTimelineGridDivisionInternal(
                                    kTimelineGridOptions[static_cast<size_t>(idx)].division, true);
-                               if (AccessibilityUI::ScreenReaderAnnouncer::isScreenReaderActive())
-                                   AccessibilityUI::ScreenReaderAnnouncer::announce(
-                                       safeThis->timelineGridButton, safeThis->timelineGridButton.getTitle());
                            }
+                           AccessibilityUI::restoreAccessibilityFocusAfterPopup(
+                               safeThis->timelineGridButton);
                        });
 }
 

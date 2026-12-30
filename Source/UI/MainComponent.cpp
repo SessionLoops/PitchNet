@@ -1,4 +1,5 @@
 #include "MainComponent.h"
+#include "Accessibility/AccessibleControlHelpers.h"
 #include "Accessibility/PianoRollAccessibilityController.h"
 #include "Accessibility/ScreenReaderAnnouncer.h"
 #include "GpuDeviceList.h"
@@ -165,6 +166,28 @@ void styleUpdateButton(juce::TextButton &button)
   button.setMouseCursor(juce::MouseCursor::PointingHandCursor);
 }
 
+bool canRestoreKeyboardFocus(const juce::Component *component)
+{
+  return component != nullptr && component->isShowing() && component->isEnabled() &&
+         component->getWantsKeyboardFocus();
+}
+
+void restoreDialogFocus(juce::Component *previous, juce::Component *fallback)
+{
+  if (canRestoreKeyboardFocus(previous))
+    previous->grabKeyboardFocus();
+  else if (canRestoreKeyboardFocus(fallback))
+    fallback->grabKeyboardFocus();
+}
+
+bool isEditorOverlayVisible(const SettingsOverlay *settings,
+                            const NavigationShortcutsOverlay *shortcuts,
+                            const juce::Component &progress)
+{
+  return (settings != nullptr && settings->isVisible()) ||
+         (shortcuts != nullptr && shortcuts->isVisible()) || progress.isVisible();
+}
+
 // Match the analysis overlay: dimmed editor and a compact, rounded grey card.
 // The in-window question popup used where macOS shows a native sheet (the
 // unsaved-project prompt, the re-analysis confirmation): a message and a row
@@ -174,13 +197,13 @@ class ChoicePopup final : public juce::Component,
 {
 public:
   ChoicePopup(juce::Component &parent, juce::String messageText,
-              std::vector<std::pair<juce::String, int>> choices)
-      : owner(&parent), message(std::move(messageText)),
-        preFocus(juce::Component::getCurrentlyFocusedComponent())
+              std::vector<std::pair<juce::String, int>> choices,
+              juce::Component *fallback)
+      : preFocus(juce::Component::getCurrentlyFocusedComponent()),
+        fallbackFocus(fallback), owner(&parent), message(std::move(messageText))
   {
-    // Put the prompt message in the dialog title so screen readers speak it on open.
-    setTitle(message.isNotEmpty() ? message : TR("app.title"));
-    setFocusContainerType(juce::Component::FocusContainerType::focusContainer);
+    setTitle(message.isNotEmpty() ? message : "PitchNet");
+    setFocusContainerType(juce::Component::FocusContainerType::keyboardFocusContainer);
     setWantsKeyboardFocus(false);
     for (const auto &[text, result] : choices)
     {
@@ -199,7 +222,12 @@ public:
     {
       if (auto *p = safeThis.getComponent())
         if (p->isShowing() && !p->buttons.empty())
-          p->buttons.front()->grabKeyboardFocus();
+        {
+          auto &firstButton = *p->buttons.front();
+          firstButton.grabKeyboardFocus();
+          if (AccessibilityUI::ScreenReaderAnnouncer::isScreenReaderActive() && p->message.isNotEmpty())
+            AccessibilityUI::ScreenReaderAnnouncer::announce(firstButton, p->message, false);
+        }
     });
   }
 
@@ -207,9 +235,7 @@ public:
 
   ~ChoicePopup() override
   {
-    if (auto *prev = preFocus.getComponent())
-      if (prev->isShowing() && prev->getWantsKeyboardFocus())
-        prev->grabKeyboardFocus();
+    restoreDialogFocus(preFocus.getComponent(), fallbackFocus.getComponent());
     if (owner != nullptr)
       owner->removeComponentListener(this);
     for (auto &button : buttons)
@@ -262,6 +288,7 @@ public:
 
 private:
   juce::Component::SafePointer<juce::Component> preFocus;
+  juce::Component::SafePointer<juce::Component> fallbackFocus;
   static constexpr int padding = 24;
   static constexpr int lineHeight = 22;
   static constexpr int buttonHeight = 30;
@@ -325,6 +352,8 @@ public:
         skipButton(TR("update.skip_version")),
         downloadButton(TR("update.download_now"))
   {
+    setWantsKeyboardFocus(false);
+    setFocusContainerType(juce::Component::FocusContainerType::keyboardFocusContainer);
     releaseNotesEditor.setMultiLine(true);
     releaseNotesEditor.setReadOnly(true);
     releaseNotesEditor.setScrollbarsShown(true);
@@ -432,16 +461,18 @@ private:
 class UpdateAvailableDialog : public juce::DialogWindow
 {
 public:
-  UpdateAvailableDialog(juce::Component *parent,
+  UpdateAvailableDialog(juce::Component *parent, juce::Component *fallback,
                         const juce::String &latestVersion,
                         const juce::String &releaseNotes,
                         std::function<void()> onSkipVersion,
                         std::function<void()> onDownloadUpdate)
       : juce::DialogWindow(TR("update.title"), APP_COLOR_BACKGROUND, true),
         preFocus(juce::Component::getCurrentlyFocusedComponent()),
+        fallbackFocus(fallback),
         skipCallback(std::move(onSkipVersion)),
         downloadCallback(std::move(onDownloadUpdate))
   {
+    setWantsKeyboardFocus(false);
     setOpaque(false);
     setUsingNativeTitleBar(false);
     setTitleBarHeight(0);
@@ -488,9 +519,7 @@ public:
 
   ~UpdateAvailableDialog() override
   {
-    if (auto *prev = preFocus.getComponent())
-      if (prev->isShowing() && prev->getWantsKeyboardFocus())
-        prev->grabKeyboardFocus();
+    restoreDialogFocus(preFocus.getComponent(), fallbackFocus.getComponent());
   }
 
   void closeButtonPressed() override
@@ -505,6 +534,7 @@ public:
 
 private:
   juce::Component::SafePointer<juce::Component> preFocus;
+  juce::Component::SafePointer<juce::Component> fallbackFocus;
   std::function<void()> skipCallback;
   std::function<void()> downloadCallback;
 };
@@ -541,13 +571,15 @@ public:
   AboutContent()
       : closeButton(TR("dialog.close"))
   {
+    setWantsKeyboardFocus(false);
+    setFocusContainerType(juce::Component::FocusContainerType::keyboardFocusContainer);
     noticesEditor.setMultiLine(true);
     noticesEditor.setReadOnly(true);
     noticesEditor.setScrollbarsShown(true);
     noticesEditor.setScrollBarThickness(APP_SCROLLBAR_THICKNESS);
     // Keep the caret visible so NVDA can read license text line by line.
     noticesEditor.setCaretVisible(true);
-    noticesEditor.setTitle(TR("app.title"));
+    noticesEditor.setTitle(TR("command.about.desp"));
     noticesEditor.setPopupMenuEnabled(false);
     noticesEditor.setText(
         juce::String::fromUTF8(BinaryData::THIRD_PARTY_NOTICES_txt,
@@ -617,10 +649,12 @@ private:
 class AboutDialog : public juce::DialogWindow
 {
 public:
-  explicit AboutDialog(juce::Component *parent)
-      : juce::DialogWindow(TR("app.title"), APP_COLOR_BACKGROUND, true),
-        preFocus(juce::Component::getCurrentlyFocusedComponent())
+  AboutDialog(juce::Component *parent, juce::Component *fallback)
+      : juce::DialogWindow(TR("command.about"), APP_COLOR_BACKGROUND, true),
+        preFocus(juce::Component::getCurrentlyFocusedComponent()),
+        fallbackFocus(fallback)
   {
+    setWantsKeyboardFocus(false);
     setOpaque(false);
     setUsingNativeTitleBar(false);
     setTitleBarHeight(0);
@@ -628,7 +662,7 @@ public:
     setTitleBarButtonsRequired(0, false);
 
     auto *content = new AboutContent();
-    content->setTitle(TR("app.title"));
+    content->setTitle(TR("command.about"));
     content->onClose = [this] { closeButtonPressed(); };
     content->closeButton.onClick = content->onClose;
 
@@ -651,9 +685,7 @@ public:
 
   ~AboutDialog() override
   {
-    if (auto *prev = preFocus.getComponent())
-      if (prev->isShowing() && prev->getWantsKeyboardFocus())
-        prev->grabKeyboardFocus();
+    restoreDialogFocus(preFocus.getComponent(), fallbackFocus.getComponent());
   }
 
   void closeButtonPressed() override
@@ -668,6 +700,7 @@ public:
 
 private:
   juce::Component::SafePointer<juce::Component> preFocus;
+  juce::Component::SafePointer<juce::Component> fallbackFocus;
 };
 } // namespace
 
@@ -1135,23 +1168,22 @@ MainComponent::MainComponent(bool enableAudioDevice)
   };
   toolbar.onToggleParameters = [this](bool visible)
   {
+    const bool manageFocus = AccessibilityUI::ScreenReaderAnnouncer::isScreenReaderActive();
+    if (manageFocus && !visible && parameterPanel.hasKeyboardFocus(true))
+      pianoRoll.grabKeyboardFocus();
+
     workspace.showPanel("parameters", visible);
-    if (!AccessibilityUI::ScreenReaderAnnouncer::isScreenReaderActive())
+    if (!manageFocus || !visible)
       return;
     auto safeThis = juce::Component::SafePointer<MainComponent>(this);
-    juce::MessageManager::callAsync([safeThis, visible]
+    juce::MessageManager::callAsync([safeThis]
     {
-      auto *self = safeThis.getComponent();
-      if (self == nullptr)
+      if (!AccessibilityUI::ScreenReaderAnnouncer::isScreenReaderActive())
         return;
-      if (visible)
-      {
-        self->parameterPanel.focusFirstControl();
-      }
-      else if (self->parameterPanel.hasKeyboardFocus(true))
-      {
-        self->pianoRoll.grabKeyboardFocus();
-      }
+
+      if (auto *self = safeThis.getComponent())
+        if (self->workspace.isPanelVisible("parameters"))
+          self->parameterPanel.focusFirstControl();
     });
   };
   toolbar.onToggleLeftPanel = [this](bool visible)
@@ -1634,7 +1666,7 @@ void MainComponent::showUpdateAvailablePopup(const juce::String &latestVersion,
 {
   juce::Component::SafePointer<MainComponent> safeThis(this);
   auto *dialog = new UpdateAvailableDialog(
-      this,
+      this, &pianoRoll,
       latestVersion,
       releaseNotes,
       [safeThis, latestVersion]
@@ -1648,16 +1680,16 @@ void MainComponent::showUpdateAvailablePopup(const juce::String &latestVersion,
       });
 
   dialog->setVisible(true);
-  dialog->toFront(true);
-  dialog->enterModalState(true, nullptr, true);
+  dialog->toFront(false);
+  dialog->enterModalState(false, nullptr, true);
 }
 
 void MainComponent::showAboutPopup()
 {
-  auto *dialog = new AboutDialog(this);
+  auto *dialog = new AboutDialog(this, &pianoRoll);
   dialog->setVisible(true);
-  dialog->toFront(true);
-  dialog->enterModalState(true, nullptr, true);
+  dialog->toFront(false);
+  dialog->enterModalState(false, nullptr, true);
 }
 
 void MainComponent::skipUpdateVersion(const juce::String &version)
@@ -2127,8 +2159,9 @@ void MainComponent::timerCallback()
 
 bool MainComponent::focusInitialAccessibilityTarget()
 {
-  if ((settingsOverlay != nullptr && settingsOverlay->isVisible()) ||
-      (shortcutsOverlay != nullptr && shortcutsOverlay->isVisible()))
+  if (juce::Component::getNumCurrentlyModalComponents() > 0 ||
+      fileChooser != nullptr ||
+      isEditorOverlayVisible(settingsOverlay.get(), shortcutsOverlay.get(), analysisProgressPopup))
     return false;
 
   // Register a11y commands only while a screen reader is active, but always
@@ -2147,12 +2180,13 @@ bool MainComponent::focusInitialAccessibilityTarget()
 
 bool MainComponent::keyPressed(const juce::KeyPress &key)
 {
-  if (pianoRoll.getAccessibilityController() == nullptr ||
-      !AccessibilityUI::ScreenReaderAnnouncer::isScreenReaderActive())
+  if (juce::Component::getNumCurrentlyModalComponents() > 0 ||
+      fileChooser != nullptr ||
+      isEditorOverlayVisible(settingsOverlay.get(), shortcutsOverlay.get(), analysisProgressPopup))
     return false;
 
-  if ((settingsOverlay != nullptr && settingsOverlay->isVisible()) ||
-      (shortcutsOverlay != nullptr && shortcutsOverlay->isVisible()))
+  if (pianoRoll.getAccessibilityController() == nullptr ||
+      !AccessibilityUI::ScreenReaderAnnouncer::isScreenReaderActive())
     return false;
 
   auto *focused = juce::Component::getCurrentlyFocusedComponent();
@@ -2188,7 +2222,7 @@ void MainComponent::cycleLandmarkFocus(bool reverse)
   landmarks.push_back({&pianoRoll, TR("titlebar.pitch_editor"), true});
   landmarks.push_back({&toolbar, TR("a11y.toolbar"), false});
   if (workspace.isLeftPanelVisible() && trackListPanel.isShowing())
-    landmarks.push_back({&trackListPanel, TR("panel.tracks"), false});
+    landmarks.push_back({&trackListPanel, TR("panel.tracks"), true});
   if (workspace.isPanelVisible("parameters") && parameterPanel.isShowing())
     landmarks.push_back({&parameterPanel, TR("panel.parameters"), false});
 
@@ -2214,17 +2248,21 @@ void MainComponent::cycleLandmarkFocus(bool reverse)
                           : ((currentIdx + step) % count + count) % count;
 
   const auto &target = landmarks[static_cast<size_t>(nextIdx)];
-  target.container->setTitle(target.label);
   if (target.focusSelf)
   {
-    // The piano roll exposes its live state in its accessible title on focus,
-    // so an extra announcement is unnecessary and would interrupt focus speech.
+    // Keep the live accessible title on self-focusing landmarks.
     target.container->grabKeyboardFocus();
   }
   else
   {
+    target.container->setTitle(target.label);
     bool moved = false;
-    if (auto traverser = target.container->createFocusTraverser())
+    if (target.container == &parameterPanel)
+    {
+      parameterPanel.focusFirstControl();
+      moved = parameterPanel.hasKeyboardFocus(true);
+    }
+    else if (auto traverser = target.container->createFocusTraverser())
     {
       if (auto *firstChild = traverser->getDefaultComponent(target.container))
       {
@@ -2236,7 +2274,8 @@ void MainComponent::cycleLandmarkFocus(bool reverse)
       target.container->grabKeyboardFocus();
 
     // Queue the panel name so it does not interrupt the newly focused control.
-    AccessibilityUI::ScreenReaderAnnouncer::announce(pianoRoll, target.label, false);
+    if (AccessibilityUI::ScreenReaderAnnouncer::isScreenReaderActive())
+      AccessibilityUI::ScreenReaderAnnouncer::announce(pianoRoll, target.label, false);
   }
 }
 
@@ -2309,9 +2348,9 @@ void MainComponent::requestClose(std::function<void()> onClose)
   auto *popup = new ChoicePopup(*this, TR("dialog.unsaved_message"),
                                 {{TR("dialog.save"), 1},
                                  {TR("dialog.dont_save"), 2},
-                                 {TR("dialog.cancel"), 0}});
+                                 {TR("dialog.cancel"), 0}}, &pianoRoll);
   popup->enterModalState(
-      true, juce::ModalCallbackFunction::create(std::move(handleResult)), true);
+      false, juce::ModalCallbackFunction::create(std::move(handleResult)), true);
 #endif
 }
 
@@ -2366,15 +2405,10 @@ void MainComponent::saveProject(bool saveAs, std::function<void(bool)> onComplet
 #if JUCE_WINDOWS && JUCE_MODAL_LOOPS_PERMITTED
     juce::FileChooser chooser(TR("dialog.save_project"), target, "*.pitchnet",
                               true, false, this);
-    if (!chooser.browseForFileToSave(true))
-    {
-      if (onComplete) onComplete(false);
-      return;
-    }
-
-    auto file = chooser.getResult();
+    auto file = chooser.browseForFileToSave(true) ? chooser.getResult() : juce::File{};
     if (file == juce::File{})
     {
+      AccessibilityUI::restoreAccessibilityFocusAfterPopup(pianoRoll, TR("dialog.cancel"));
       if (onComplete) onComplete(false);
       return;
     }
@@ -2394,6 +2428,8 @@ void MainComponent::saveProject(bool saveAs, std::function<void(bool)> onComplet
     toolbar.hideProgress();
     if (!ok)
       StyledMessageBox::show(this, TR("dialog.save_failed"), TR("dialog.project_save_failed"), StyledMessageBox::WarningIcon);
+    else if (!isEditorOverlayVisible(settingsOverlay.get(), shortcutsOverlay.get(), analysisProgressPopup))
+      AccessibilityUI::restoreAccessibilityFocusAfterPopup(pianoRoll);
     if (onComplete) onComplete(ok);
     return;
 #else
@@ -2416,6 +2452,7 @@ void MainComponent::saveProject(bool saveAs, std::function<void(bool)> onComplet
           .reset(); // Allow next dialog to open (must be after getResult)
 
       if (file == juce::File{}) {
+        AccessibilityUI::restoreAccessibilityFocusAfterPopup(safeThis->pianoRoll, TR("dialog.cancel"));
         if (onComplete) onComplete(false);
         return;
       }
@@ -2429,6 +2466,9 @@ void MainComponent::saveProject(bool saveAs, std::function<void(bool)> onComplet
       auto *project = safeThis ? safeThis->getProject() : nullptr;
       if (!project) {
         safeThis->toolbar.hideProgress();
+        if (!isEditorOverlayVisible(safeThis->settingsOverlay.get(), safeThis->shortcutsOverlay.get(),
+                                    safeThis->analysisProgressPopup))
+          AccessibilityUI::restoreAccessibilityFocusAfterPopup(safeThis->pianoRoll);
         if (onComplete) onComplete(false);
         return;
       }
@@ -2445,6 +2485,9 @@ void MainComponent::saveProject(bool saveAs, std::function<void(bool)> onComplet
       if (!ok)
         StyledMessageBox::show(safeThis.getComponent(), TR("dialog.save_failed"),
                                TR("dialog.project_save_failed"), StyledMessageBox::WarningIcon);
+      else if (!isEditorOverlayVisible(safeThis->settingsOverlay.get(), safeThis->shortcutsOverlay.get(),
+                                       safeThis->analysisProgressPopup))
+        AccessibilityUI::restoreAccessibilityFocusAfterPopup(safeThis->pianoRoll);
       if (onComplete) onComplete(ok); });
 
     return;
@@ -2496,13 +2539,20 @@ void MainComponent::openFile()
 
         auto file = fc.getResult();
         safeThis->fileChooser.reset(); // Allow next dialog to open
+        const bool cancelled = file == juce::File{};
         if (file.existsAsFile()) {
           safeThis->addRecentFile(file);
           if (file.hasFileExtension("pitchnet") || file.hasFileExtension(".pitchnet"))
             safeThis->openProjectFile(file);
           else
             safeThis->loadAudioFile(file);
-        } });
+        }
+        if (safeThis != nullptr && safeThis->fileChooser == nullptr &&
+            (cancelled || !isEditorOverlayVisible(safeThis->settingsOverlay.get(), safeThis->shortcutsOverlay.get(),
+                                                  safeThis->analysisProgressPopup)))
+          AccessibilityUI::restoreAccessibilityFocusAfterPopup(
+              safeThis->pianoRoll, cancelled ? TR("dialog.cancel") : juce::String{});
+      });
 }
 
 void MainComponent::openMidiReference()
@@ -2523,7 +2573,10 @@ void MainComponent::openMidiReference()
         const auto file = chooser.getResult();
         safeThis->fileChooser.reset();
         if (file == juce::File{})
+        {
+          AccessibilityUI::restoreAccessibilityFocusAfterPopup(safeThis->pianoRoll, TR("dialog.cancel"));
           return;
+        }
 
         juce::FileInputStream input(file);
         auto tracks = input.openedOk() ? MidiReference::readTracks(input)
@@ -2536,6 +2589,10 @@ void MainComponent::openMidiReference()
         }
 
         safeThis->parameterPanel.setMidiReference(file.getFileName(), std::move(tracks));
+        if (safeThis != nullptr &&
+            !isEditorOverlayVisible(safeThis->settingsOverlay.get(), safeThis->shortcutsOverlay.get(),
+                                    safeThis->analysisProgressPopup))
+          AccessibilityUI::restoreAccessibilityFocusAfterPopup(safeThis->pianoRoll);
       });
 }
 
@@ -2768,9 +2825,9 @@ void MainComponent::confirmReanalysis(const juce::String &message,
 #else
   auto *popup = new ChoicePopup(
       *this, TR("dialog.reanalyze_mode_title") + "\n" + message,
-      {{TR("dialog.reanalyze"), 1}, {TR("dialog.cancel"), 0}});
+      {{TR("dialog.reanalyze"), 1}, {TR("dialog.cancel"), 0}}, &pianoRoll);
   popup->enterModalState(
-      true,
+      false,
       juce::ModalCallbackFunction::create(
           [onAnswer = std::move(onAnswer)](int result) { onAnswer(result == 1); }),
       true);
@@ -3036,9 +3093,15 @@ void MainComponent::exportFile()
                 return;
               const auto file = fc.getResult();
               safeThis->fileChooser.reset();
-              if (file == juce::File{})
-                return;
-              performExport(file); });
+              const bool cancelled = file == juce::File{};
+              if (!cancelled)
+                performExport(file);
+              if (safeThis != nullptr &&
+                  (cancelled || !isEditorOverlayVisible(safeThis->settingsOverlay.get(), safeThis->shortcutsOverlay.get(),
+                                                        safeThis->analysisProgressPopup)))
+                AccessibilityUI::restoreAccessibilityFocusAfterPopup(
+                    safeThis->pianoRoll, cancelled ? TR("dialog.cancel") : juce::String{});
+            });
       });
 }
 
@@ -3084,12 +3147,12 @@ void MainComponent::exportMidiFile()
 #if JUCE_WINDOWS && JUCE_MODAL_LOOPS_PERMITTED
   juce::FileChooser chooser(TR("dialog.export_midi"), defaultFile,
                             "*.mid;*.midi", true, false, this);
-  if (!chooser.browseForFileToSave(true))
-    return;
-
-  auto file = chooser.getResult();
+  auto file = chooser.browseForFileToSave(true) ? chooser.getResult() : juce::File{};
   if (file == juce::File{})
+  {
+    AccessibilityUI::restoreAccessibilityFocusAfterPopup(pianoRoll, TR("dialog.cancel"));
     return;
+  }
 
   // Ensure .mid extension
   if (file.getFileExtension().isEmpty())
@@ -3121,6 +3184,10 @@ void MainComponent::exportMidiFile()
         TR("dialog.failed_write_midi") + "\n" + file.getFullPathName(),
         StyledMessageBox::WarningIcon);
   }
+  else if (!isEditorOverlayVisible(settingsOverlay.get(), shortcutsOverlay.get(), analysisProgressPopup))
+  {
+    AccessibilityUI::restoreAccessibilityFocusAfterPopup(pianoRoll);
+  }
 #else
   fileChooser = std::make_unique<juce::FileChooser>(
       TR("dialog.export_midi"), defaultFile, "*.mid;*.midi");
@@ -3141,7 +3208,19 @@ void MainComponent::exportMidiFile()
             .reset(); // Allow next dialog to open (must be after getResult)
 
         if (file == juce::File{})
+        {
+          AccessibilityUI::restoreAccessibilityFocusAfterPopup(safeThis->pianoRoll, TR("dialog.cancel"));
           return;
+        }
+
+        auto *project = safeThis->getProject();
+        if (!project)
+        {
+          if (!isEditorOverlayVisible(safeThis->settingsOverlay.get(), safeThis->shortcutsOverlay.get(),
+                                      safeThis->analysisProgressPopup))
+            AccessibilityUI::restoreAccessibilityFocusAfterPopup(safeThis->pianoRoll);
+          return;
+        }
 
         // Ensure .mid extension
         if (file.getFileExtension().isEmpty())
@@ -3150,10 +3229,6 @@ void MainComponent::exportMidiFile()
         // Show progress
         safeThis->toolbar.showProgress(TR("progress.exporting_midi"));
         safeThis->toolbar.setProgress(0.3f);
-
-        auto *project = safeThis ? safeThis->getProject() : nullptr;
-        if (!project)
-          return;
 
         // Configure export options
         MidiExporter::ExportOptions options;
@@ -3176,7 +3251,11 @@ void MainComponent::exportMidiFile()
               safeThis.getComponent(), TR("dialog.export_failed"),
               TR("dialog.failed_write_midi") + "\n" + file.getFullPathName(),
               StyledMessageBox::WarningIcon);
-        } });
+        } else if (!isEditorOverlayVisible(safeThis->settingsOverlay.get(), safeThis->shortcutsOverlay.get(),
+                                           safeThis->analysisProgressPopup)) {
+          AccessibilityUI::restoreAccessibilityFocusAfterPopup(safeThis->pianoRoll);
+        }
+      });
 #endif
 }
 
@@ -4776,11 +4855,13 @@ void MainComponent::showSettings()
     settingsOverlay->setVisible(false);
     settingsOverlay->onClose = [this]()
     {
-      // Restore focus before hiding the overlay so it does not drop out of the editor.
-      if (preOverlayFocus != nullptr && preOverlayFocus->isShowing())
-        preOverlayFocus->grabKeyboardFocus();
-      else
-        pianoRoll.grabKeyboardFocus();
+      // Restore focus before hiding the overlay so it stays in the editor.
+      auto *previous = preOverlayFocus.getComponent();
+#if !JUCE_MAC
+      if (previous == &menuBar || (previous != nullptr && menuBar.isParentOf(previous)))
+        previous = nullptr;
+#endif
+      restoreDialogFocus(previous, &pianoRoll);
       preOverlayFocus = nullptr;
       if (settingsOverlay)
         settingsOverlay->setVisible(false);
@@ -4888,8 +4969,14 @@ void MainComponent::showSettings()
   preOverlayFocus = juce::Component::getCurrentlyFocusedComponent();
   settingsOverlay->setBounds(getLocalBounds());
   settingsOverlay->setVisible(true);
-  settingsOverlay->toFront(true);
-  settingsOverlay->focusFirstControl();
+  settingsOverlay->toFront(false);
+  juce::Component::SafePointer<SettingsOverlay> safeOverlay(settingsOverlay.get());
+  juce::MessageManager::callAsync([safeOverlay]
+  {
+    if (auto *overlay = safeOverlay.getComponent();
+        overlay != nullptr && overlay->isVisible() && overlay->isShowing())
+      overlay->focusFirstControl();
+  });
 }
 
 void MainComponent::applyStoredKeyMappings()
@@ -4932,10 +5019,12 @@ void MainComponent::showNavigationShortcuts()
     addChildComponent(shortcutsOverlay.get());
     shortcutsOverlay->onClose = [this]
     {
-      if (preOverlayFocus != nullptr && preOverlayFocus->isShowing())
-        preOverlayFocus->grabKeyboardFocus();
-      else
-        pianoRoll.grabKeyboardFocus();
+      auto *previous = preOverlayFocus.getComponent();
+#if !JUCE_MAC
+      if (previous == &menuBar || (previous != nullptr && menuBar.isParentOf(previous)))
+        previous = nullptr;
+#endif
+      restoreDialogFocus(previous, &pianoRoll);
       preOverlayFocus = nullptr;
       if (shortcutsOverlay)
         shortcutsOverlay->setVisible(false);
@@ -4963,7 +5052,7 @@ void MainComponent::showNavigationShortcuts()
   preOverlayFocus = juce::Component::getCurrentlyFocusedComponent();
   shortcutsOverlay->setBounds(getLocalBounds());
   shortcutsOverlay->setVisible(true);
-  shortcutsOverlay->toFront(true);
+  shortcutsOverlay->toFront(false);
   shortcutsOverlay->focusFirstControl();
 }
 
@@ -6400,12 +6489,13 @@ bool MainComponent::perform(const ApplicationCommandTarget::InvocationInfo &info
       return false;
     {
       const bool nextVisible = !workspace.isPanelVisible("parameters");
-      workspace.showPanel("parameters", nextVisible);
+      toolbar.onToggleParameters(nextVisible);
       toolbar.setParametersVisible(nextVisible);
       AccessibilityUI::ScreenReaderAnnouncer::announce(
           pianoRoll,
           TR(nextVisible ? "a11y.panel_opened" : "a11y.panel_closed")
-              .replace("{panel}", TR("panel.parameters")));
+              .replace("{panel}", TR("panel.parameters")),
+          false);
     }
     return true;
 
