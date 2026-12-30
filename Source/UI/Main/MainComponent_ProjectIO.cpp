@@ -16,8 +16,16 @@
 #include "../../Utils/SHA256Utils.h"
 
 void MainComponent::openProjectFile(const juce::File &file) {
-  if (isInferenceBusy())
+  if (isHardFileOperationBlocked())
     return;
+  if (isRenderBusy()) {
+    juce::Component::SafePointer<MainComponent> safeThis(this);
+    queueOrRunFileOperation([safeThis, file]() {
+      if (safeThis != nullptr)
+        safeThis->openProjectFile(file);
+    });
+    return;
+  }
   addRecentFile(file);
 
   juce::Component::SafePointer<MainComponent> safeThis(this);
@@ -396,8 +404,16 @@ void MainComponent::finishOpenProjectFile(
 
 void MainComponent::loadAudioFile(const juce::File &file,
                                   std::optional<MidiReference::State> reference) {
-  if (isInferenceBusy())
+  if (isHardFileOperationBlocked())
     return;
+  if (isRenderBusy()) {
+    juce::Component::SafePointer<MainComponent> safeThis(this);
+    queueOrRunFileOperation([safeThis, file, ref = std::move(reference)]() mutable {
+      if (safeThis != nullptr)
+        safeThis->loadAudioFile(file, std::move(ref));
+    });
+    return;
+  }
   addRecentFile(file);
 
   isLoadingAudio = true;

@@ -133,6 +133,11 @@ public:
   // Opens a project or audio file chosen outside the UI (command line, file
   // manager). Ignored in plugin mode and for files that no longer exist.
   void openFileFromPath(const juce::File &file);
+  bool isFileOperationActive() const {
+    return fileOperationActive.load() || pendingFileOperation != nullptr;
+  }
+  bool hasUnsavedEdits() override;
+  juce::String getCommandBusyReason() override;
 
   // Moves initial keyboard focus to the pitch editor when the standalone
   // window finishes opening.
@@ -501,7 +506,9 @@ private:
 
   void showProgressOverlay(const juce::String &title, double progress);
   void hideProgressOverlay();
-  bool isFileOperationActive() const { return fileOperationActive.load(); }
+  bool isHardFileOperationBlocked() const;
+  bool isRenderBusy() const;
+  void queueOrRunFileOperation(std::function<void()> operation);
   void startFileOperation(const juce::String &title,
                           std::function<void()> work);
   void setFileOperationProgress(double progress);
@@ -512,6 +519,7 @@ private:
   void performSaveProject(const juce::File &file, std::function<void(bool)> onComplete);
   void finishOpenProjectFile(const juce::File &file,
                              std::shared_ptr<Project> loadedProject);
+  static juce::String projectSaveSnapshot(const Project &project);
   juce::String projectSaveSnapshot() const;
   juce::String savedProjectSnapshot;
   bool closePromptActive = false;
@@ -524,7 +532,6 @@ private:
   // (Main/MainComponent_Commands.cpp).
   Project *getCommandProject() override { return getProject(); }
   PitchUndoManager *getCommandHistory() override { return undoManager; }
-  juce::String getCommandBusyReason() override;
   bool didLastRenderSucceed() const override { return lastRenderSucceeded; }
   void applyCommandAction(std::unique_ptr<UndoableAction> action) override;
   std::function<void()> getLevelsChangedCallback() override;
@@ -541,7 +548,6 @@ private:
   bool usesClassicEngine() const override;
   void useClassicEngine(bool classic) override;
   void reanalyzeFromCommand(const AnalysisModeState &next) override { reanalyzeTake(next); }
-  bool hasUnsavedEdits() override;
   juce::String openFromCommand(const juce::File &file) override;
   juce::String saveAsFromCommand(const juce::File &file) override;
   juce::String exportAudioFromCommand(const juce::File &file, const AudioExport &settings) override;
@@ -731,6 +737,7 @@ private:
   std::atomic<double> fileOperationProgress{0.0};
   juce::String fileOperationTitle;
   std::thread fileOperationThread;
+  std::function<void()> pendingFileOperation;
   std::function<void()> pendingCloseCallback;
 
   // Async render state (plugin mode) is managed by EditorController

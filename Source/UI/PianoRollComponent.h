@@ -263,6 +263,7 @@ public:
 
   // Callbacks
   std::function<bool(const juce::KeyPress &)> isCommandKeyMapped;
+  std::function<bool()> isKeyInputBlocked;
   std::function<void(EditMode)> onEditModeRequested;
   std::function<void()> onUndoRequested;
   std::function<void()> onRedoRequested;
