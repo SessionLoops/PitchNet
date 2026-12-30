@@ -139,9 +139,11 @@ class ExportSettingsContent final : public juce::Component, private juce::Button
 public:
   ExportSettingsContent(int inputSampleRate,
                         const std::optional<ExportSettings> &savedSettings,
-                        std::function<void(std::optional<ExportSettings>)> done)
+                        std::function<void(std::optional<ExportSettings>)> done,
+                        juce::Component *fallbackFocusTarget = nullptr)
       : onDone(std::move(done)),
-        preFocus(juce::Component::getCurrentlyFocusedComponent()) {
+        preFocus(juce::Component::getCurrentlyFocusedComponent()),
+        fallbackTarget(fallbackFocusTarget) {
     setOpaque(false);
     setTitle(TR("export.title"));
     setFocusContainerType(juce::Component::FocusContainerType::keyboardFocusContainer);
@@ -216,9 +218,27 @@ public:
   ~ExportSettingsContent() override {
     if (!completed && onDone)
       onDone(std::nullopt);
-    if (auto *prev = preFocus.getComponent())
-      if (prev->isShowing() && prev->getWantsKeyboardFocus())
-        prev->grabKeyboardFocus();
+    if (!accepted) {
+      const auto isFocusable = [](const juce::Component *target) {
+        return target != nullptr && target->isShowing() && target->isEnabled()
+               && target->getWantsKeyboardFocus();
+      };
+      juce::Component *target = preFocus.getComponent();
+      if (!isFocusable(target)) {
+        target = fallbackTarget.getComponent();
+        if (target != nullptr && target->isShowing() && target->isEnabled()
+            && !target->getWantsKeyboardFocus()) {
+          juce::KeyboardFocusTraverser traverser;
+          target = traverser.getDefaultComponent(target);
+        }
+      }
+      if (isFocusable(target)) {
+        juce::Component::SafePointer<juce::Component> safeTarget(target);
+        target->grabKeyboardFocus();
+        if (safeTarget != nullptr && AccessibilityUI::ScreenReaderAnnouncer::isScreenReaderActive())
+          AccessibilityUI::ScreenReaderAnnouncer::announce(*safeTarget, TR("dialog.cancel"), false);
+      }
+    }
     cancelButton.removeListener(this);
     exportButton.removeListener(this);
     cancelButton.setLookAndFeel(nullptr);
@@ -337,6 +357,7 @@ private:
     if (completed)
       return;
     completed = true;
+    accepted = result.has_value();
     if (onDone)
       onDone(std::move(result));
     if (auto *dw = findParentComponentOfClass<juce::DialogWindow>())
@@ -352,7 +373,9 @@ private:
 
   std::function<void(std::optional<ExportSettings>)> onDone;
   juce::Component::SafePointer<juce::Component> preFocus;
+  juce::Component::SafePointer<juce::Component> fallbackTarget;
   bool completed = false;
+  bool accepted = false;
   juce::Rectangle<int> cardBounds;
   juce::Label title;
   juce::Label formatLabel, sampleRateLabel, bitDepthLabel, channelsLabel;
@@ -366,7 +389,7 @@ void showExportSettingsDialogAsync(
     std::function<void(std::optional<ExportSettings>)> onDone) {
   constexpr int dialogWidth = 420;
   constexpr int dialogHeight = 284;
-  auto *content = new ExportSettingsContent(inputSampleRate, savedSettings, std::move(onDone));
+  auto *content = new ExportSettingsContent(inputSampleRate, savedSettings, std::move(onDone), parent);
   content->setSize(dialogWidth, dialogHeight);
 
   juce::DialogWindow::LaunchOptions opts;
@@ -378,12 +401,16 @@ void showExportSettingsDialogAsync(
   opts.useNativeTitleBar = false;
   opts.resizable = false;
   opts.useBottomRightCornerResizer = false;
-  if (auto *window = opts.launchAsync()) {
+  if (auto *window = opts.create()) {
+    window->setWantsKeyboardFocus(false);
     window->setTitleBarHeight(0);
     if (parent != nullptr)
       window->centreAroundComponent(parent, dialogWidth, dialogHeight);
     else
       window->centreWithSize(dialogWidth, dialogHeight);
+    window->setVisible(true);
+    window->toFront(false);
+    window->enterModalState(false, nullptr, true);
     content->focusFormatForScreenReader();
   }
 }
