@@ -41,6 +41,18 @@ def score(sets):
             if any(q is not r and over(q, main) >= need for q in ref): t['joined'] += 1; bad += 1
             elif abs(main[2] - r[2]) > 0.5: t['pitch'] += 1; bad += 1
         worst.append((bad / max(1, len(ref)), name))
+    # what it costs a harmony: marked time whose found note is another semitone; joins by how far apart the two marked notes are; start times
+    whole = wrong = 0.0; far = near = 0; late = []
+    for name, ref, est in sets:
+        for i, q in enumerate(ref):
+            whole += q[1] - q[0]; wrong += sum(over(q, e) for e in est if abs(e[2] - q[2]) > 0.6)
+            if i + 1 < len(ref) and any(over(q, e) >= 0.06 and over(ref[i + 1], e) >= 0.06 for e in est):
+                if abs(ref[i + 1][2] - q[2]) >= 0.8: far += 1
+                else: near += 1
+            c = [e[0] - q[0] for e in est if abs(e[0] - q[0]) < 0.15 and abs(e[2] - q[2]) < 0.6]
+            if c: late.append(min(c, key=abs))
+    late.sort(); L = len(late)
+    print('  sung time on another semitone %.1f %% | joins: %d of notes a semitone or more apart, %d on the same pitch | starts %+.0f ms (median), middle 80 %% from %+.0f to %+.0f; same note at 100 ms %.0f %%' % (100 * wrong / max(whole, 1e-9), far, near, 1000 * late[L // 2], 1000 * late[L // 10], 1000 * late[-L // 10], 200 * sum(match(r2, e2, 50, 0.1) for _, r2, e2 in sets) / max(1, t['ref'] + t['est'])))
     f = lambda k: 200 * t[k] / max(1, t['ref'] + t['est'])
     p = lambda k: 100 * t[k] / max(1, t['ref'])
     print('  %d marked, %d found | same note (start, pitch) %.0f %% | same start %.0f %% | of the marked notes: split %.1f %%, joined %.1f %%, wrong pitch %.1f %%, missed %.1f %%' % (t['ref'], t['est'], f('full'), f('start'), p('split'), p('joined'), p('pitch'), p('missed')))
