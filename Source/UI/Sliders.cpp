@@ -95,8 +95,12 @@ double SliderBox::snapValue(double attemptedValue, DragMode dragMode)
 
 bool SliderBox::keyPressed(const juce::KeyPress& key)
 {
-    if (AccessibilityUI::ScreenReaderAnnouncer::isScreenReaderActive() &&
-        AccessibilityUI::handleAccessibleSliderKeyPress(*this, key))
+    // The box keeps focus after a value is typed. Without a screen reader the
+    // arrow keys must not change it then, so leave every key to the parents.
+    if (!AccessibilityUI::ScreenReaderAnnouncer::isScreenReaderActive())
+        return false;
+
+    if (AccessibilityUI::handleAccessibleSliderKeyPress(*this, key))
         return true;
     return juce::Slider::keyPressed(key);
 }
