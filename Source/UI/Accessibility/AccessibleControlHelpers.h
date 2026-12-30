@@ -166,6 +166,9 @@ inline void restoreAccessibilityFocusAfterPopup(juce::Component& target,
     juce::Component::SafePointer<juce::Component> safeTarget(&target);
     juce::MessageManager::callAsync([safeTarget, msg = std::move(announcement)]()
     {
+        if (!ScreenReaderAnnouncer::isScreenReaderActive())
+            return;
+
         auto* comp = safeTarget.getComponent();
         if (comp == nullptr || !comp->isShowing() || !comp->isEnabled())
             return;

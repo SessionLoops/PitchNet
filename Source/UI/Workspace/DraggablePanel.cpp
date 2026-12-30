@@ -1,5 +1,6 @@
 #include "DraggablePanel.h"
 #include "PanelContainer.h"
+#include "../Accessibility/ScreenReaderAnnouncer.h"
 
 FocusScrollingViewport::FocusScrollingViewport()
 {
@@ -13,6 +14,9 @@ FocusScrollingViewport::~FocusScrollingViewport()
 
 void FocusScrollingViewport::globalFocusChanged(juce::Component* focused)
 {
+    if (!AccessibilityUI::ScreenReaderAnnouncer::isScreenReaderActive())
+        return;
+
     auto* content = getViewedComponent();
     if (focused == nullptr || content == nullptr || !content->isParentOf(focused))
         return;

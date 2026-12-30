@@ -1145,6 +1145,9 @@ MainComponent::MainComponent(bool enableAudioDevice)
     auto safeThis = juce::Component::SafePointer<MainComponent>(this);
     juce::MessageManager::callAsync([safeThis]
     {
+      if (!AccessibilityUI::ScreenReaderAnnouncer::isScreenReaderActive())
+        return;
+
       if (auto *self = safeThis.getComponent())
         if (self->workspace.isPanelVisible("parameters"))
           self->parameterPanel.focusFirstControl();
