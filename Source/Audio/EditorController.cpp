@@ -268,9 +268,12 @@ void EditorController::reloadInferenceModels(bool async)
     currentModels = sharedModels;
   }
   const auto generation = reloadGeneration.fetch_add(1) + 1;
+  // One set for every controller in the process, on the CPU too: a set takes about
+  // 0.5 GB, and a host opens one controller per track. Passes on different tracks
+  // take turns (each pass already uses several cores).
   auto models = acquireSharedModels(
       device + ":" + juce::String(resolvedDeviceId),
-      provider != GPUProvider::CPU, std::move(currentModels));
+      true, std::move(currentModels));
 
   auto fcpePath = fcpeModelPath;
   auto melPath = melFilterbankPath;
