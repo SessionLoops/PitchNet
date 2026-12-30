@@ -124,6 +124,10 @@ public:
   // manager). Ignored in plugin mode and for files that no longer exist.
   void openFileFromPath(const juce::File &file);
 
+  // Moves initial keyboard focus to the pitch editor when the standalone
+  // window finishes opening.
+  void focusInitialControl();
+
   // Plugin mode
   bool isPluginMode() const { return !enableAudioDeviceFlag; }
   // Settings only holds debug options in the plug-in, so release plug-ins
@@ -588,6 +592,8 @@ private:
   juce::MenuBarComponent menuBar;
 #if JUCE_MAC
   juce::PopupMenu macExtraAppleMenuItems;
+#else
+  juce::Component::SafePointer<juce::Component> preMenuFocusComponent;
 #endif
   ToolbarComponent toolbar;
   WorkspaceComponent workspace;

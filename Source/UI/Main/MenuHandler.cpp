@@ -14,7 +14,10 @@ juce::StringArray MenuHandler::getMenuBarNames() {
 #endif
 }
 
-juce::PopupMenu MenuHandler::getMenuForIndex(int menuIndex, const juce::String& /*menuName*/) {
+juce::PopupMenu MenuHandler::getMenuForIndex(int menuIndex, const juce::String& menuName) {
+    if (onMenuOpening)
+        onMenuOpening(menuName);
+
     juce::PopupMenu menu;
 
     if (pluginMode) {
@@ -105,6 +108,11 @@ juce::PopupMenu MenuHandler::getMacExtraAppleMenu() const {
     return menu;
 }
 #endif
+
+void MenuHandler::menuBarActivated(bool isActive) {
+    if (onMenuBarActivated)
+        onMenuBarActivated(isActive);
+}
 
 void MenuHandler::menuItemSelected(int menuItemID, int /*topLevelMenuIndex*/) {
     // Command items are handled automatically by ApplicationCommandManager
