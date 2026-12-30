@@ -459,5 +459,7 @@
   "a11y.ref.ms_short": "{sign}{ms} ms",
   "a11y.help_short": "Esquerda e Direita selecionam notas. Ctrl+Cima e Baixo ajustam a propriedade ativa, Ctrl+Shift para cents finos, Ctrl+Alt para cromático. Vírgula e Ponto alternam a propriedade. H lê a ajuda.",
   "a11y.help_full": "Atalhos do piano roll: Esquerda e Direita selecionam notas. Ctrl+Home e Ctrl+End vão para a primeira ou última nota. Ctrl+Cima e Baixo ajustam a propriedade ativa. Ctrl+Shift+Cima e Baixo ajustam em 1 cent. Ctrl+Alt+Cima e Baixo movem cromaticamente ignorando a escala. Ctrl+Esquerda e Direita movem o fim da nota, Ctrl+Shift+Esquerda e Direita movem o início. Vírgula e Ponto alternam a propriedade. S lê altura e cents. I lê todas as informações da nota. T lê a linha do tempo. N e Shift+N pulam para notas desafinadas. P reproduz prévia. Q ajusta a afinação. K divide a nota de forma inteligente, Shift+I compara com a faixa de referência. R redefine a propriedade. F6 alterna o painel.",
-  "a11y.no_edits_to_restore": "Nenhuma edição para restaurar"
+  "a11y.no_edits_to_restore": "Nenhuma edição para restaurar",
+  "a11y.on": "Ativado",
+  "a11y.off": "Desativado"
 }

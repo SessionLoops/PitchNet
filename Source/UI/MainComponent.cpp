@@ -2292,6 +2292,7 @@ bool MainComponent::focusInitialAccessibilityTarget()
 {
   if (juce::Component::getNumCurrentlyModalComponents() > 0 ||
       fileChooser != nullptr || QuantizePitchDialog::isPopupOpen() ||
+      pianoRollView.isAiAccessPanelOpen() ||
       isEditorOverlayVisible(settingsOverlay.get(), shortcutsOverlay.get(), progressPopup))
     return false;
 
@@ -2313,6 +2314,7 @@ bool MainComponent::keyPressed(const juce::KeyPress &key)
 {
   if (juce::Component::getNumCurrentlyModalComponents() > 0 ||
       fileChooser != nullptr || QuantizePitchDialog::isPopupOpen() ||
+      pianoRollView.isAiAccessPanelOpen() ||
       isEditorOverlayVisible(settingsOverlay.get(), shortcutsOverlay.get(), progressPopup) ||
       isFileOperationActive())
     return false;
@@ -2379,6 +2381,8 @@ void MainComponent::focusInitialControl()
 void MainComponent::cycleLandmarkFocus(bool reverse)
 {
   pianoRoll.flushPendingAccessibilityCommit();
+  auto *focused = juce::Component::getCurrentlyFocusedComponent();
+  const bool wasInAiAccessPanel = pianoRollView.isAiAccessPanelOpen();
 
   struct Landmark
   {
@@ -2396,8 +2400,14 @@ void MainComponent::cycleLandmarkFocus(bool reverse)
     landmarks.push_back({&trackListPanel, TR("panel.tracks"), true});
   if (workspace.isPanelVisible("parameters") && parameterPanel.isShowing())
     landmarks.push_back({&parameterPanel, TR("panel.parameters"), false});
+  if (!isPluginMode() && pianoRollView.isAiAccessVisible())
+  {
+    auto *aiAccessButton = &pianoRollView.getAiAccessButton();
+    landmarks.push_back({aiAccessButton, TR("ai.title"), true});
+    if (wasInAiAccessPanel)
+      focused = aiAccessButton;
+  }
 
-  auto *focused = juce::Component::getCurrentlyFocusedComponent();
   int currentIdx = -1;
   if (focused != nullptr)
   {
@@ -2455,6 +2465,9 @@ void MainComponent::cycleLandmarkFocus(bool reverse)
     if (AccessibilityUI::ScreenReaderAnnouncer::isScreenReaderActive())
       AccessibilityUI::ScreenReaderAnnouncer::announce(pianoRoll, target.label, false);
   }
+
+  if (wasInAiAccessPanel)
+    pianoRollView.closeAiAccessPanel();
 }
 
 juce::String MainComponent::projectSaveSnapshot(const Project &project)

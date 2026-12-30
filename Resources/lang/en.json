@@ -584,5 +584,7 @@
   "a11y.ref.interval_m7": "minor 7th",
   "a11y.ref.interval_M7": "major 7th",
   "a11y.ref.interval_octave": "octave",
-  "a11y.ref.ms_short": "{sign}{ms} ms"
+  "a11y.ref.ms_short": "{sign}{ms} ms",
+  "a11y.on": "On",
+  "a11y.off": "Off"
 }

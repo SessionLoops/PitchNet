@@ -18,6 +18,7 @@ class AiAccessButton : public juce::Button, private juce::Timer
 {
 public:
     AiAccessButton();
+    void refreshLocalisedText();
 
     void setAllowed(bool shouldBeAllowed);
     // Says what an AI app just did for a few seconds, in place of "AI".
@@ -47,6 +48,7 @@ public:
 
     void setAllowed(bool shouldBeAllowed);
     bool isAllowed() const { return allowed; }
+    void focusFirstControl();
 
     std::function<void(bool allow)> onAllowChanged;
     std::function<void()> onClose;
@@ -61,6 +63,7 @@ public:
     bool keyPressed(const juce::KeyPress& key) override;
 
 private:
+    void visibilityChanged() override;
     class CloseButton;
     class Switch;
     class AppButton;
