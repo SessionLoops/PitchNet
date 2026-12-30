@@ -71,7 +71,7 @@ Buffer readTake(const juce::File& file, double seconds)
     juce::AudioBuffer<float> all(1, (int)reader->lengthInSamples);
     reader->read(&all, 0, all.getNumSamples(), 0, true, false);
     const double rate = reader->sampleRate;
-    const int n = std::min(all.getNumSamples(), (int)(seconds * rate));
+    const int n = std::min(all.getNumSamples(), (int)std::min(seconds * rate, 2.0e9));
     int best = 0; float loud = -1;
     for (int a = 0; a + n <= all.getNumSamples(); a += (int)rate)
         if (const float l = all.getRMSLevel(0, a, n); l > loud) { loud = l; best = a; }
@@ -460,12 +460,12 @@ int phraseMode(Editor& editor, const std::vector<std::pair<juce::String, Buffer>
 int main(int argc, char** argv)
 {
     juce::ScopedJuceInitialiser_GUI gui;
-    juce::StringArray files, engines{"psola", "neural"}, shifts{"-12", "-5", "5", "12"}; double seconds = 12; bool roundTrip = false, synthetic = false, phrase = false, few = false, classify = false; juce::File keep;
+    juce::StringArray files, engines{"psola", "neural"}, shifts{"-12", "-5", "5", "12"}; double seconds = 12; bool roundTrip = false, synthetic = false, phrase = false, few = false, classify = false, notes = false; juce::File keep;
     for (int i = 1; i < argc; ++i)
     {
         const juce::String a(argv[i]); const auto next = [&] { return juce::String(i + 1 < argc ? argv[++i] : ""); };
         if (a == "--engines") engines = juce::StringArray::fromTokens(next(), ",", ""); else if (a == "--shifts") shifts = juce::StringArray::fromTokens(next(), ",", "");
-        else if (a == "--seconds") seconds = next().getDoubleValue(); else if (a == "--roundtrip") roundTrip = true; else if (a == "--synthetic") synthetic = true; else if (a == "--phrase") phrase = true; else if (a == "--classify") classify = true; else if (a == "--few") phrase = few = true;
+        else if (a == "--seconds") seconds = next().getDoubleValue(); else if (a == "--roundtrip") roundTrip = true; else if (a == "--synthetic") synthetic = true; else if (a == "--phrase") phrase = true; else if (a == "--classify") classify = true; else if (a == "--notes") { notes = true; seconds = 1.0e6; } else if (a == "--few") phrase = few = true;
         else if (a == "--keep") { keep = juce::File(next()); keep.createDirectory(); } else files.add(a);
     }
     juce::String error;
@@ -475,6 +475,17 @@ int main(int argc, char** argv)
     std::vector<Take> takes;
     if (synthetic) for (auto& s : kSingers) { auto x = sing(s, 1.0, 0); Take t; t.name = s.name; t.gain = x.back(); x.pop_back(); t.x = std::move(x); t.singer = &s; takes.push_back(std::move(t)); }
     for (auto& f : files) { Take t; const juce::File file(f); t.name = file.getParentDirectory().getFileName().substring(0, 12) + "/" + file.getFileNameWithoutExtension(); t.x = readTake(file, seconds); if (t.x.empty()) std::printf("can't read %s\n", f.toRawUTF8()); else takes.push_back(std::move(t)); }
+    if (notes)
+    {
+        // the notes of each whole file, for tools/quality/note_splits.py: name|start s|end s|MIDI note
+        for (auto& t : takes)
+        {
+            const auto p = editor.analyse(t.x); std::printf("%s|take\n", t.name.toRawUTF8());
+            if (p) for (auto& note : p->getNotes()) if (!note.isRest())
+                std::printf("%s|%.4f|%.4f|%.3f\n", t.name.toRawUTF8(), note.getStartFrame() * kHop / (double)kRate, note.getEndFrame() * kHop / (double)kRate, note.getMidiNote());
+        }
+        return 0;
+    }
     if (classify)
     {
         // which engine the app picks for a track by itself; with --keep the excerpt is written for tools/polyphonic/research/evaluate_tracks.py
