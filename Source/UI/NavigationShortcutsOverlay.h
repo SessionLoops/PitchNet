@@ -92,6 +92,7 @@ public:
 
   void paint(juce::Graphics &g) override;
   void resized() override;
+  void focusFirstControl();
 
   // The editor's command manager, whose keys the Keyboard tab edits.
   void setCommandManager(juce::ApplicationCommandManager *manager);
@@ -182,6 +183,8 @@ public:
   void resized() override;
   void mouseDown(const juce::MouseEvent &e) override;
   bool keyPressed(const juce::KeyPress &key) override;
+  bool keyStateChanged(bool isKeyDown) override;
+  void focusFirstControl();
 
   NavigationShortcutsPanel &getPanel() { return panel; }
 

@@ -9,6 +9,7 @@
 */
 
 #include "Buttons.h"
+#include "Accessibility/AccessibleControlHelpers.h"
 
 std::vector<juce::Image> splitSpriteFrames(const juce::Image &strip, int count)
 {
@@ -77,6 +78,18 @@ ToggleButton::ToggleButton()
 ToggleButton::~ToggleButton()
 {
     
+}
+
+std::unique_ptr<juce::AccessibilityHandler> ToggleButton::createAccessibilityHandler()
+{
+    return AccessibilityUI::createCleanToggleHandler(*this, juce::AccessibilityRole::toggleButton);
+}
+
+void ToggleButton::clicked()
+{
+    juce::ToggleButton::clicked();
+    if (auto* handler = getAccessibilityHandler())
+        handler->notifyAccessibilityEvent(juce::AccessibilityEvent::valueChanged);
 }
 
 void ToggleButton::setEnabled (bool shouldBeEnabled)

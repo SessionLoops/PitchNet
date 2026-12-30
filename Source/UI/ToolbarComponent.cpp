@@ -1,4 +1,5 @@
 #include "ToolbarComponent.h"
+#include "Accessibility/ScreenReaderAnnouncer.h"
 #include "PianoRollComponent.h" // For EditMode enum
 #include "StyledComponents.h"
 #include "../Utils/Localization.h"
@@ -71,6 +72,12 @@ ToolbarComponent::ToolbarComponent()
     splitModeButton.addListener(this);
     pitchDrawingModeButton.addListener(this);
     timingModeButton.addListener(this);
+    // Tool buttons act as a radio group via setEditMode(), so disable automatic
+    // click-toggling to prevent repeat Space presses from announcing "not checked".
+    selectModeButton.setClickingTogglesState(false);
+    splitModeButton.setClickingTogglesState(false);
+    pitchDrawingModeButton.setClickingTogglesState(false);
+    timingModeButton.setClickingTogglesState(false);
     followButton.addListener(this);
     quantizeButton.addListener(this);
     noteAssignButton.addListener(this);
@@ -787,9 +794,11 @@ void ToolbarComponent::setTrackViewMode(bool track)
 
 void ToolbarComponent::refreshTrackViewTooltip()
 {
-    trackViewButton.setTooltip(TR(trackViewButton.getToggleState()
-                                      ? "tooltip.region_view_track"
-                                      : "tooltip.region_view_clip"));
+    const auto text = TR(trackViewButton.getToggleState()
+                             ? "tooltip.region_view_track"
+                             : "tooltip.region_view_clip");
+    trackViewButton.setTooltip(text);
+    trackViewButton.setTitle(text);
 }
 
 void ToolbarComponent::setUndoRedoEnabled(bool undoEnabled, bool redoEnabled)
@@ -800,7 +809,7 @@ void ToolbarComponent::setUndoRedoEnabled(bool undoEnabled, bool redoEnabled)
 
 void ToolbarComponent::showProgress(const juce::String &message)
 {
-    juce::ignoreUnused(message);
+    progressBar.setTitle(message.isNotEmpty() ? message : TR("progress.analyzing"));
     showingProgress = true;
     progressLabel.setVisible(false);
     progressBar.setVisible(true);
@@ -828,7 +837,24 @@ void ToolbarComponent::setProgress(float progress)
 
 void ToolbarComponent::setStatusMessage(const juce::String &message)
 {
-    juce::ignoreUnused(message);
+    const auto trimmed = message.trim();
+    if (trimmed.isEmpty())
+    {
+        lastAnnouncedStatusMessage.clear();
+        return;
+    }
+
+    // Skip routine resynthesis messages fired on every edit and deduplicate
+    // repeated progress ticks with identical text.
+    if (trimmed == TR("progress.synthesizing") ||
+        trimmed == TR("progress.loading_vocoder") ||
+        trimmed == TR("progress.rendering") ||
+        trimmed == lastAnnouncedStatusMessage)
+        return;
+
+    lastAnnouncedStatusMessage = trimmed;
+    if (AccessibilityUI::ScreenReaderAnnouncer::isScreenReaderActive())
+        AccessibilityUI::ScreenReaderAnnouncer::announce(*this, trimmed, false);
 }
 
 void ToolbarComponent::updateTimeDisplay()

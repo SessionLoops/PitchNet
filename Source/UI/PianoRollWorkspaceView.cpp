@@ -78,6 +78,10 @@ PianoRollWorkspaceView::PianoRollWorkspaceView(PianoRollComponent &piano)
   zoomXSlider.setTextBoxStyle(juce::Slider::NoTextBox, false, 0, 0);
   zoomXSlider.setLookAndFeel(&floatingZoomSliderLookAndFeel);
   zoomXSlider.setRange(MIN_PIXELS_PER_SECOND, MAX_PIXELS_PER_SECOND, 0.1);
+  zoomXSlider.textFromValueFunction = [](double v)
+  {
+    return juce::String(juce::roundToInt(v)) + " px/s";
+  };
   zoomXSlider.setValue(pianoRoll.getPixelsPerSecond(),
                        juce::dontSendNotification);
   zoomXSlider.onValueChange = [this]()
@@ -92,6 +96,10 @@ PianoRollWorkspaceView::PianoRollWorkspaceView(PianoRollComponent &piano)
   zoomYSlider.setTextBoxStyle(juce::Slider::NoTextBox, false, 0, 0);
   zoomYSlider.setLookAndFeel(&floatingZoomSliderLookAndFeel);
   zoomYSlider.setRange(MIN_PIXELS_PER_SEMITONE, MAX_PIXELS_PER_SEMITONE, 0.1);
+  zoomYSlider.textFromValueFunction = [](double v)
+  {
+    return juce::String(juce::roundToInt(v)) + " px/st";
+  };
   zoomYSlider.setValue(pianoRoll.getPixelsPerSemitone(),
                        juce::dontSendNotification);
   zoomYSlider.onValueChange = [this]()
@@ -108,6 +116,10 @@ PianoRollWorkspaceView::PianoRollWorkspaceView(PianoRollComponent &piano)
                             CoordinateMapper::maxBlobHeightScale, 0.01);
   blobHeightSlider.setSkewFactorFromMidPoint(1.0);
   blobHeightSlider.setDoubleClickReturnValue(true, 1.0);
+  blobHeightSlider.textFromValueFunction = [](double v)
+  {
+    return juce::String(juce::roundToInt(v * 100.0)) + "%";
+  };
   blobHeightSlider.setValue(pianoRoll.getBlobHeightScale(),
                             juce::dontSendNotification);
   blobHeightSlider.setTooltip(TR("tooltip.blob_height"));
