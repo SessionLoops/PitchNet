@@ -68,7 +68,7 @@ juce::File findFileArgument(juce::String &unreadablePath) {
 }
 } // namespace
 
-constexpr auto kVersion = "1.1.0";
+constexpr auto kVersion = "1.1.1";
 
 class SplashComponent : public juce::Component, private juce::Timer {
 public:

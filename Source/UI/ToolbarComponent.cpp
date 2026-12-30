@@ -194,7 +194,7 @@ juce::String ToolbarComponent::getTooltip()
 #elif defined(PITCHNET_VERSION_STRING)
     const juce::String version = PITCHNET_VERSION_STRING;
 #else
-    const juce::String version = "1.1.0";
+    const juce::String version = "1.1.1";
 #endif
     return "PitchNet v" + version;
 }
