@@ -275,7 +275,14 @@ void EditorController::reloadInferenceModels(bool async)
   auto basicPitchPath = basicPitchModelPath;
   auto yamnetPath = yamnetModelPath;
   auto gamePath = gameModelDir;
+  // RMVPE takes about 0.5 GB: only the pitch model that is chosen is loaded here;
+  // one chosen later is loaded when an analysis first asks for it.
+  const auto chosen = getEffectivePitchDetector();
+  const bool wantsFcpe = chosen == PitchDetectorType::FCPE;
+  const bool wantsRmvpe = chosen == PitchDetectorType::RMVPE;
   auto loadTask = [device = device,
+                     wantsFcpe,
+                     wantsRmvpe,
                      provider,
                      resolvedDeviceId,
                      fcpePath,
@@ -335,7 +342,7 @@ void EditorController::reloadInferenceModels(bool async)
           OnnxRuntime::getDirectMLSessionMutex());
       LOG("EditorController: serializing DirectML model loading");
 
-      if (!self->shuttingDown.load() && models->fcpe && !models->fcpe->isLoaded() &&
+      if (wantsFcpe && !self->shuttingDown.load() && models->fcpe && !models->fcpe->isLoaded() &&
           fcpePath.existsAsFile())
       {
         if (self->shuttingDown.load())
@@ -348,12 +355,12 @@ void EditorController::reloadInferenceModels(bool async)
         else
           LOG("Failed to load FCPE model");
       }
-      else if (models->fcpe && !models->fcpe->isLoaded())
+      else if (wantsFcpe && models->fcpe && !models->fcpe->isLoaded())
       {
         LOG("FCPE model not found at: " + fcpePath.getFullPathName());
       }
 
-      if (!self->shuttingDown.load() && models->rmvpe && !models->rmvpe->isLoaded() &&
+      if (wantsRmvpe && !self->shuttingDown.load() && models->rmvpe && !models->rmvpe->isLoaded() &&
           rmvpePath.existsAsFile())
       {
         if (self->shuttingDown.load())
@@ -366,7 +373,7 @@ void EditorController::reloadInferenceModels(bool async)
         else
           LOG("Failed to load RMVPE model");
       }
-      else if (models->rmvpe && !models->rmvpe->isLoaded())
+      else if (wantsRmvpe && models->rmvpe && !models->rmvpe->isLoaded())
       {
         LOG("RMVPE model not found at: " + rmvpePath.getFullPathName());
       }
@@ -408,7 +415,7 @@ void EditorController::reloadInferenceModels(bool async)
     std::thread rmvpeThread;
     std::thread gameThread;
 
-    if (!self->shuttingDown.load() && models->fcpe && !models->fcpe->isLoaded() &&
+    if (wantsFcpe && !self->shuttingDown.load() && models->fcpe && !models->fcpe->isLoaded() &&
         fcpePath.existsAsFile())
     {
       fcpeThread = std::thread([&]()
@@ -424,12 +431,12 @@ void EditorController::reloadInferenceModels(bool async)
           LOG("Failed to load FCPE model");
         } });
     }
-    else if (models->fcpe && !models->fcpe->isLoaded())
+    else if (wantsFcpe && models->fcpe && !models->fcpe->isLoaded())
     {
       LOG("FCPE model not found at: " + fcpePath.getFullPathName());
     }
 
-    if (!self->shuttingDown.load() && models->rmvpe && !models->rmvpe->isLoaded() &&
+    if (wantsRmvpe && !self->shuttingDown.load() && models->rmvpe && !models->rmvpe->isLoaded() &&
         rmvpePath.existsAsFile())
     {
       rmvpeThread = std::thread([&]()
@@ -445,7 +452,7 @@ void EditorController::reloadInferenceModels(bool async)
           LOG("Failed to load RMVPE model");
         } });
     }
-    else if (models->rmvpe && !models->rmvpe->isLoaded())
+    else if (wantsRmvpe && models->rmvpe && !models->rmvpe->isLoaded())
     {
       LOG("RMVPE model not found at: " + rmvpePath.getFullPathName());
     }
@@ -1492,6 +1499,32 @@ void EditorController::analyzeAudioImpl(
   if (detector != pitchDetectorType)
     LOG("fcpe.onnx not found at " + fcpeModelPath.getFullPathName() +
         "; using SwiftF0");
+
+  // chosen after the models were loaded: loaded now, once for every track
+  if (models && (detector == PitchDetectorType::RMVPE || detector == PitchDetectorType::FCPE))
+  {
+    const bool rmvpe = detector == PitchDetectorType::RMVPE;
+    const auto isThere = [&]
+    { return rmvpe ? (!rmvpeModel || rmvpeModel->isLoaded()) : (!fcpeModel || fcpeModel->isLoaded()); };
+    if (!isThere())
+    {
+      const auto loadLock = lockShared(models->loadMutex, shuttingDown);
+      if (shuttingDown.load())
+        return;
+      if (!isThere())
+      {
+        const auto provider = getProviderFromDevice(device);
+        const int id = deviceId < 0 ? 0 : deviceId;
+        std::unique_lock<std::mutex> directMLLock;
+        if (provider == GPUProvider::DirectML)
+          directMLLock = std::unique_lock<std::mutex>(OnnxRuntime::getDirectMLSessionMutex());
+        if (rmvpe && rmvpeModelPath.existsAsFile())
+          rmvpeModel->loadModel(rmvpeModelPath, provider, id);
+        else if (!rmvpe && fcpeModelPath.existsAsFile())
+          fcpeModel->loadModel(fcpeModelPath, melFilterbankPath, centTablePath, provider, id);
+      }
+    }
+  }
 
   if (detector == PitchDetectorType::RMVPE)
   {
