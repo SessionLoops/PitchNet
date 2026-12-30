@@ -204,6 +204,9 @@ public:
     auto safeThis = juce::Component::SafePointer<ExportSettingsContent>(this);
     juce::MessageManager::callAsync([safeThis]
     {
+      if (!AccessibilityUI::ScreenReaderAnnouncer::isScreenReaderActive())
+        return;
+
       if (auto *self = safeThis.getComponent())
         if (self->isShowing())
           self->formatBox.grabKeyboardFocus();
