@@ -434,6 +434,7 @@ static void testRightBracketStepsPlayhead()
 {
   Project project;
   project.getAudioData().sampleRate = SAMPLE_RATE;
+  project.getAudioData().waveform.setSize(1, static_cast<int>(SAMPLE_RATE * 2));
   project.getAudioData().f0.assign(200, 440.0f);
   project.getAudioData().basePitch.assign(200, 69.0f);
   project.getAudioData().deltaPitch.assign(200, 0.0f);
