@@ -1014,12 +1014,6 @@ bool PianoRollAccessibilityController::handleKeyPress(const juce::KeyPress& key)
         return false;
 
     // Unmodified or Shift-only navigation & continuous keys inside the Piano Roll:
-    if (!shift && (keyCode == juce::KeyPress::homeKey || keyCode == juce::KeyPress::endKey))
-    {
-        flushPendingCommit();
-        return navigateFirstOrLast(keyCode == juce::KeyPress::endKey);
-    }
-
     if (keyCode == juce::KeyPress::leftKey || keyCode == juce::KeyPress::rightKey)
     {
         flushPendingCommit();

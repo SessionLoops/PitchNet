@@ -95,6 +95,8 @@ static void testControllerNavigationCoalescingAndUndo()
   for (int code : {juce::KeyPress::leftKey, juce::KeyPress::rightKey,
                    juce::KeyPress::homeKey, juce::KeyPress::endKey})
     CHECK(!controller.handleKeyPress(juce::KeyPress(code, ctrlAlt, 0)));
+  CHECK(!controller.handleKeyPress(juce::KeyPress(juce::KeyPress::homeKey)));
+  CHECK(!controller.handleKeyPress(juce::KeyPress(juce::KeyPress::endKey)));
   CHECK(project.getNotes()[0].isSelected());
 
   // Navigate to second note with Right
@@ -269,7 +271,8 @@ static void testMouseDownFlushAndPolySelectionGuard()
     roll.setProject(&vocal);
     CHECK(controller->executeCommand(CommandIDs::a11yPropFormant));
     roll.setProject(&project);
-    CHECK(controller->handleKeyPress(juce::KeyPress(juce::KeyPress::homeKey)));
+    CHECK(controller->handleKeyPress(
+        juce::KeyPress(juce::KeyPress::homeKey, juce::ModifierKeys::ctrlModifier, 0)));
     CHECK(controller->getFocusSummaryString().contains(TR("param.pitch")));
     const auto ctrlAlt = juce::ModifierKeys::ctrlModifier | juce::ModifierKeys::altModifier;
     CHECK(!controller->handleKeyPress(juce::KeyPress(juce::KeyPress::backspaceKey, ctrlAlt, 0)));
@@ -410,7 +413,8 @@ static void testSplitSelectionTarget()
     roll.setUndoManager(&history);
     auto* controller = roll.getAccessibilityController();
     CHECK(controller != nullptr);
-    CHECK(controller->handleKeyPress(juce::KeyPress(juce::KeyPress::homeKey)));
+    CHECK(controller->handleKeyPress(
+        juce::KeyPress(juce::KeyPress::homeKey, juce::ModifierKeys::ctrlModifier, 0)));
     const juce::KeyPress extend(juce::KeyPress::rightKey, juce::ModifierKeys::shiftModifier, 0);
     CHECK(controller->handleKeyPress(extend));
     CHECK(controller->handleKeyPress(extend));
