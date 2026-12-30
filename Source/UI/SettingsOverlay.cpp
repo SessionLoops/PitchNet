@@ -98,7 +98,7 @@ void SettingsOverlay::focusFirstControl() {
       }
     }
   }
-  grabKeyboardFocus();
+  closeButton.grabKeyboardFocus();
 }
 
 void SettingsOverlay::closeIfPossible() {

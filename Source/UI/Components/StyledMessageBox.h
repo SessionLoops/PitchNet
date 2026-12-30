@@ -3,6 +3,7 @@
 #include "../../JuceHeader.h"
 #include "../../Utils/Localization.h"
 #include "../../Utils/UI/Theme.h"
+#include "../Accessibility/ScreenReaderAnnouncer.h"
 #include "AppFont.h"
 #include <functional>
 #include <memory>
@@ -26,7 +27,7 @@ public:
     {
         setOpaque(false);
         setTitle(message.isNotEmpty() ? (title + ", " + message) : title);
-        setFocusContainerType(juce::Component::FocusContainerType::focusContainer);
+        setFocusContainerType(juce::Component::FocusContainerType::keyboardFocusContainer);
         setWantsKeyboardFocus(false);
 
         // Add OK button
@@ -49,7 +50,12 @@ public:
     void focusOkButton()
     {
         if (okButton != nullptr && okButton->isShowing())
+        {
             okButton->grabKeyboardFocus();
+            if (AccessibilityUI::ScreenReaderAnnouncer::isScreenReaderActive())
+                AccessibilityUI::ScreenReaderAnnouncer::announce(
+                    *okButton, messageText.isNotEmpty() ? (titleText + ", " + messageText) : titleText, false);
+        }
     }
 
     bool keyPressed(const juce::KeyPress& key) override
@@ -135,7 +141,8 @@ public:
     static void show(juce::Component* parent, const juce::String& title, const juce::String& message, IconType iconType = NoIcon)
     {
         auto* dialog = new StyledMessageDialog(parent, title, message, iconType);
-        dialog->enterModalState(true, nullptr, true);
+        dialog->toFront(false);
+        dialog->enterModalState(false, nullptr, true);
     }
 
 private:
@@ -152,6 +159,7 @@ private:
               preFocus(juce::Component::getCurrentlyFocusedComponent())
         {
             setOpaque(true);
+            setWantsKeyboardFocus(false);
             setUsingNativeTitleBar(false);
             setResizable(false, false);
 

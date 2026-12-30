@@ -5,6 +5,17 @@
 #include <cmath>
 #include <utility>
 
+namespace
+{
+const juce::Identifier preFocusProperty{"fourierPreFocus"};
+
+struct PreviousFocus final : juce::ReferenceCountedObject
+{
+  juce::Component::SafePointer<juce::Component> component{
+      juce::Component::getCurrentlyFocusedComponent()};
+};
+}
+
 FourierFilterDialog::FourierFilterDialog(
     const std::vector<Note*>& selectedNotes,
     float frameRateHz,
@@ -12,6 +23,7 @@ FourierFilterDialog::FourierFilterDialog(
   : notes(selectedNotes),
     frameRateHz(frameRateHz),
     applyCallback(onApply) {
+  getProperties().set(preFocusProperty, juce::var(new PreviousFocus()));
 
   // Combine deltaPitch from all notes into single curve
   for (auto* note : notes) {
@@ -106,6 +118,11 @@ bool FourierFilterDialog::keyStateChanged(bool /*isKeyDown*/)
 }
 
 FourierFilterDialog::~FourierFilterDialog() {
+  const auto* preFocus = static_cast<PreviousFocus*>(getProperties()[preFocusProperty].getObject());
+  if (preFocus != nullptr)
+    if (auto* prev = preFocus->component.getComponent();
+        prev != nullptr && prev->isShowing() && prev->isEnabled() && prev->getWantsKeyboardFocus())
+      prev->grabKeyboardFocus();
 }
 
 void FourierFilterDialog::updateFilter() {

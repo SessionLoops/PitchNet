@@ -157,6 +157,12 @@ private:
     button.setMouseCursor(juce::MouseCursor::PointingHandCursor);
   }
 
+  static bool canRestoreFocus(const juce::Component *component)
+  {
+    return component != nullptr && component->isShowing() && component->isEnabled() &&
+           component->getWantsKeyboardFocus();
+  }
+
   void finish(bool accepted)
   {
     if (finished)
@@ -165,9 +171,24 @@ private:
     finished = true;
     if (onComplete)
       onComplete(accepted);
-    if (auto *prev = preFocus.getComponent())
-      if (prev->isShowing() && prev->getWantsKeyboardFocus())
-        prev->grabKeyboardFocus();
+    if (auto *prev = preFocus.getComponent(); canRestoreFocus(prev))
+      prev->grabKeyboardFocus();
+    else if (auto *parent = getParentComponent())
+    {
+      if (canRestoreFocus(parent))
+        parent->grabKeyboardFocus();
+      else if (auto traverser = parent->createKeyboardFocusTraverser())
+      {
+        for (auto *control : traverser->getAllComponents(parent))
+        {
+          if (control != this && !isParentOf(control) && canRestoreFocus(control))
+          {
+            control->grabKeyboardFocus();
+            break;
+          }
+        }
+      }
+    }
     auto safeThis = juce::Component::SafePointer<Content>(this);
     juce::MessageManager::callAsync([safeThis]
     {

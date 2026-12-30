@@ -901,22 +901,29 @@ void NavigationShortcutsPanel::importSet()
         if (safeThis == nullptr)
           return;
         const auto file = chooser.getResult();
-        if (!file.existsAsFile())
-          return;
-
-        auto set = NavigationShortcuts::setFromFileText(
-            file.loadFileAsString(), file.getFileNameWithoutExtension());
-        if (!set)
+        safeThis->fileChooser.reset();
+        const bool cancelled = file == juce::File{};
+        if (file.existsAsFile())
         {
-          juce::AlertWindow::showMessageBoxAsync(
-              juce::MessageBoxIconType::WarningIcon, TR("shortcuts.import"),
-              TR("shortcuts.import_failed"));
-          return;
+          auto set = NavigationShortcuts::setFromFileText(
+              file.loadFileAsString(), file.getFileNameWithoutExtension());
+          if (set)
+          {
+            // An imported set never writes over one already saved.
+            set->name = NavigationShortcuts::makeUniqueName(set->name);
+            NavigationShortcuts::saveSet(*set);
+            safeThis->loadSet(*set);
+          }
+          else
+          {
+            juce::AlertWindow::showMessageBoxAsync(
+                juce::MessageBoxIconType::WarningIcon, TR("shortcuts.import"),
+                TR("shortcuts.import_failed"));
+          }
         }
-        // An imported set never writes over one already saved.
-        set->name = NavigationShortcuts::makeUniqueName(set->name);
-        NavigationShortcuts::saveSet(*set);
-        safeThis->loadSet(*set);
+        if (safeThis != nullptr)
+          AccessibilityUI::restoreAccessibilityFocusAfterPopup(
+              safeThis->setMenuButton, cancelled ? TR("dialog.cancel") : juce::String{});
       });
 }
 
@@ -932,21 +939,29 @@ void NavigationShortcutsPanel::exportSet()
           .getChildFile(juce::File::createLegalFileName(name) + kSetFileExtension),
       juce::String("*") + kSetFileExtension);
 
+  juce::Component::SafePointer<NavigationShortcutsPanel> safeThis(this);
   fileChooser->launchAsync(
       juce::FileBrowserComponent::saveMode |
           juce::FileBrowserComponent::canSelectFiles |
           juce::FileBrowserComponent::warnAboutOverwriting,
-      [set](const juce::FileChooser &chooser)
+      [safeThis, set](const juce::FileChooser &chooser)
       {
-        auto file = chooser.getResult();
-        if (file == juce::File())
+        if (safeThis == nullptr)
           return;
-        if (!file.hasFileExtension(kSetFileExtension))
-          file = file.withFileExtension(kSetFileExtension);
-        if (!file.replaceWithText(NavigationShortcuts::setToFileText(set)))
-          juce::AlertWindow::showMessageBoxAsync(
-              juce::MessageBoxIconType::WarningIcon, TR("shortcuts.export"),
-              TR("shortcuts.export_failed"));
+        auto file = chooser.getResult();
+        safeThis->fileChooser.reset();
+        const bool cancelled = file == juce::File{};
+        if (!cancelled)
+        {
+          if (!file.hasFileExtension(kSetFileExtension))
+            file = file.withFileExtension(kSetFileExtension);
+          if (!file.replaceWithText(NavigationShortcuts::setToFileText(set)))
+            juce::AlertWindow::showMessageBoxAsync(
+                juce::MessageBoxIconType::WarningIcon, TR("shortcuts.export"),
+                TR("shortcuts.export_failed"));
+        }
+        AccessibilityUI::restoreAccessibilityFocusAfterPopup(
+            safeThis->setMenuButton, cancelled ? TR("dialog.cancel") : juce::String{});
       });
 }
 
