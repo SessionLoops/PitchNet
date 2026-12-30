@@ -175,9 +175,13 @@ class ChoicePopup final : public juce::Component,
 public:
   ChoicePopup(juce::Component &parent, juce::String messageText,
               std::vector<std::pair<juce::String, int>> choices)
-      : owner(&parent), message(std::move(messageText))
+      : owner(&parent), message(std::move(messageText)),
+        preFocus(juce::Component::getCurrentlyFocusedComponent())
   {
-    setWantsKeyboardFocus(true);
+    // Put the prompt message in the dialog title so screen readers speak it on open.
+    setTitle(message.isNotEmpty() ? message : TR("app.title"));
+    setFocusContainerType(juce::Component::FocusContainerType::focusContainer);
+    setWantsKeyboardFocus(false);
     for (const auto &[text, result] : choices)
     {
       auto button = std::make_unique<juce::TextButton>(text);
@@ -190,10 +194,22 @@ public:
     setBounds(parent.getLocalBounds());
     parent.addComponentListener(this);
     toFront(false);
+    auto safeThis = juce::Component::SafePointer<ChoicePopup>(this);
+    juce::MessageManager::callAsync([safeThis]
+    {
+      if (auto *p = safeThis.getComponent())
+        if (p->isShowing() && !p->buttons.empty())
+          p->buttons.front()->grabKeyboardFocus();
+    });
   }
+
+  bool keyStateChanged(bool /*isKeyDown*/) override { return true; }
 
   ~ChoicePopup() override
   {
+    if (auto *prev = preFocus.getComponent())
+      if (prev->isShowing() && prev->getWantsKeyboardFocus())
+        prev->grabKeyboardFocus();
     if (owner != nullptr)
       owner->removeComponentListener(this);
     for (auto &button : buttons)
@@ -234,10 +250,18 @@ public:
       exitModalState(0);
       return true;
     }
-    return false;
+    if (key.getKeyCode() == juce::KeyPress::tabKey)
+      return false;
+    const auto mods = key.getModifiers();
+    if (mods.isAltDown() && !mods.isCtrlDown() && !mods.isCommandDown() && !mods.isShiftDown() &&
+        (key.getKeyCode() == juce::KeyPress::F4Key ||
+         key.getKeyCode() == juce::KeyPress::tabKey))
+      return false;
+    return true;
   }
 
 private:
+  juce::Component::SafePointer<juce::Component> preFocus;
   static constexpr int padding = 24;
   static constexpr int lineHeight = 22;
   static constexpr int buttonHeight = 30;
@@ -305,7 +329,9 @@ public:
     releaseNotesEditor.setReadOnly(true);
     releaseNotesEditor.setScrollbarsShown(true);
     releaseNotesEditor.setScrollBarThickness(8);
-    releaseNotesEditor.setCaretVisible(false);
+    // Keep the caret visible so NVDA can read line by line.
+    releaseNotesEditor.setCaretVisible(true);
+    releaseNotesEditor.setTitle(TR("update.title") + ": " + TR("update.message"));
     releaseNotesEditor.setPopupMenuEnabled(false);
     releaseNotesEditor.setText(releaseNotes, juce::dontSendNotification);
     releaseNotesEditor.applyFontToAllText(AppFont::getFont(updateSubtitleFontSize));
@@ -411,7 +437,8 @@ public:
                         const juce::String &releaseNotes,
                         std::function<void()> onSkipVersion,
                         std::function<void()> onDownloadUpdate)
-      : juce::DialogWindow("", APP_COLOR_BACKGROUND, true),
+      : juce::DialogWindow(TR("update.title"), APP_COLOR_BACKGROUND, true),
+        preFocus(juce::Component::getCurrentlyFocusedComponent()),
         skipCallback(std::move(onSkipVersion)),
         downloadCallback(std::move(onDownloadUpdate))
   {
@@ -424,6 +451,7 @@ public:
     auto *content = new UpdateAvailableContent(latestVersion,
                                                getCurrentApplicationVersion(),
                                                releaseNotes);
+    content->setTitle(TR("update.title") + ": " + TR("update.message"));
     content->onCancel = [this] { closeButtonPressed(); };
     content->onSkip = [this]
     {
@@ -448,6 +476,21 @@ public:
       centreAroundComponent(parent, getWidth(), getHeight());
     else
       centreWithSize(getWidth(), getHeight());
+
+    auto safeContent = juce::Component::SafePointer<UpdateAvailableContent>(content);
+    juce::MessageManager::callAsync([safeContent]
+    {
+      if (auto *c = safeContent.getComponent())
+        if (c->isShowing())
+          c->downloadButton.grabKeyboardFocus();
+    });
+  }
+
+  ~UpdateAvailableDialog() override
+  {
+    if (auto *prev = preFocus.getComponent())
+      if (prev->isShowing() && prev->getWantsKeyboardFocus())
+        prev->grabKeyboardFocus();
   }
 
   void closeButtonPressed() override
@@ -461,6 +504,7 @@ public:
   }
 
 private:
+  juce::Component::SafePointer<juce::Component> preFocus;
   std::function<void()> skipCallback;
   std::function<void()> downloadCallback;
 };
@@ -501,7 +545,9 @@ public:
     noticesEditor.setReadOnly(true);
     noticesEditor.setScrollbarsShown(true);
     noticesEditor.setScrollBarThickness(APP_SCROLLBAR_THICKNESS);
-    noticesEditor.setCaretVisible(false);
+    // Keep the caret visible so NVDA can read license text line by line.
+    noticesEditor.setCaretVisible(true);
+    noticesEditor.setTitle(TR("app.title"));
     noticesEditor.setPopupMenuEnabled(false);
     noticesEditor.setText(
         juce::String::fromUTF8(BinaryData::THIRD_PARTY_NOTICES_txt,
@@ -572,7 +618,8 @@ class AboutDialog : public juce::DialogWindow
 {
 public:
   explicit AboutDialog(juce::Component *parent)
-      : juce::DialogWindow("", APP_COLOR_BACKGROUND, true)
+      : juce::DialogWindow(TR("app.title"), APP_COLOR_BACKGROUND, true),
+        preFocus(juce::Component::getCurrentlyFocusedComponent())
   {
     setOpaque(false);
     setUsingNativeTitleBar(false);
@@ -581,6 +628,7 @@ public:
     setTitleBarButtonsRequired(0, false);
 
     auto *content = new AboutContent();
+    content->setTitle(TR("app.title"));
     content->onClose = [this] { closeButtonPressed(); };
     content->closeButton.onClick = content->onClose;
 
@@ -591,6 +639,21 @@ public:
       centreAroundComponent(parent, getWidth(), getHeight());
     else
       centreWithSize(getWidth(), getHeight());
+
+    auto safeContent = juce::Component::SafePointer<AboutContent>(content);
+    juce::MessageManager::callAsync([safeContent]
+    {
+      if (auto *c = safeContent.getComponent())
+        if (c->isShowing())
+          c->closeButton.grabKeyboardFocus();
+    });
+  }
+
+  ~AboutDialog() override
+  {
+    if (auto *prev = preFocus.getComponent())
+      if (prev->isShowing() && prev->getWantsKeyboardFocus())
+        prev->grabKeyboardFocus();
   }
 
   void closeButtonPressed() override
@@ -602,6 +665,9 @@ public:
   {
     juce::ignoreUnused(g);
   }
+
+private:
+  juce::Component::SafePointer<juce::Component> preFocus;
 };
 } // namespace
 
@@ -1070,10 +1136,40 @@ MainComponent::MainComponent(bool enableAudioDevice)
   toolbar.onToggleParameters = [this](bool visible)
   {
     workspace.showPanel("parameters", visible);
+    if (!AccessibilityUI::ScreenReaderAnnouncer::isScreenReaderActive())
+      return;
+    auto safeThis = juce::Component::SafePointer<MainComponent>(this);
+    juce::MessageManager::callAsync([safeThis, visible]
+    {
+      auto *self = safeThis.getComponent();
+      if (self == nullptr)
+        return;
+      if (visible)
+      {
+        self->parameterPanel.focusFirstControl();
+      }
+      else if (self->parameterPanel.hasKeyboardFocus(true))
+      {
+        self->pianoRoll.grabKeyboardFocus();
+      }
+    });
   };
   toolbar.onToggleLeftPanel = [this](bool visible)
   {
     workspace.showLeftPanel(visible);
+    if (!AccessibilityUI::ScreenReaderAnnouncer::isScreenReaderActive())
+      return;
+    auto safeThis = juce::Component::SafePointer<MainComponent>(this);
+    juce::MessageManager::callAsync([safeThis, visible]
+    {
+      auto *self = safeThis.getComponent();
+      if (self == nullptr)
+        return;
+      if (visible)
+        self->trackListPanel.grabKeyboardFocus();
+      else if (self->trackListPanel.hasKeyboardFocus(true))
+        self->pianoRoll.grabKeyboardFocus();
+    });
   };
   pianoRoll.onUndoRequested = [this]() { undo(); };
   pianoRoll.onRedoRequested = [this]() { redo(); };
@@ -1479,7 +1575,8 @@ MainComponent::MainComponent(bool enableAudioDevice)
   // Add command manager key mappings as a KeyListener
   // This enables automatic keyboard shortcut dispatch
   addKeyListener(commandManager->getKeyMappings());
-  setWantsKeyboardFocus(true);
+  // The root container itself should not catch Tab (otherwise NVDA speaks an empty PitchNet item).
+  setWantsKeyboardFocus(false);
 
   // Load config
   if (enableAudioDeviceFlag)
@@ -2028,6 +2125,26 @@ void MainComponent::timerCallback()
   }
 }
 
+bool MainComponent::focusInitialAccessibilityTarget()
+{
+  if ((settingsOverlay != nullptr && settingsOverlay->isVisible()) ||
+      (shortcutsOverlay != nullptr && shortcutsOverlay->isVisible()))
+    return false;
+
+  // Register a11y commands only while a screen reader is active, but always
+  // place focus on the piano roll so sighted users keep working shortcuts and
+  // IPlugView::onKeyDown without focus on the root container.
+  if (AccessibilityUI::ScreenReaderAnnouncer::isScreenReaderActive())
+    syncAccessibilityCommandRegistration();
+
+  if (pianoRoll.isShowing())
+  {
+    pianoRoll.grabKeyboardFocus();
+    return true;
+  }
+  return false;
+}
+
 bool MainComponent::keyPressed(const juce::KeyPress &key)
 {
   if (pianoRoll.getAccessibilityController() == nullptr ||
@@ -2097,8 +2214,11 @@ void MainComponent::cycleLandmarkFocus(bool reverse)
                           : ((currentIdx + step) % count + count) % count;
 
   const auto &target = landmarks[static_cast<size_t>(nextIdx)];
+  target.container->setTitle(target.label);
   if (target.focusSelf)
   {
+    // The piano roll exposes its live state in its accessible title on focus,
+    // so an extra announcement is unnecessary and would interrupt focus speech.
     target.container->grabKeyboardFocus();
   }
   else
@@ -2114,9 +2234,10 @@ void MainComponent::cycleLandmarkFocus(bool reverse)
     }
     if (!moved)
       target.container->grabKeyboardFocus();
-  }
 
-  AccessibilityUI::ScreenReaderAnnouncer::announce(pianoRoll, target.label);
+    // Queue the panel name so it does not interrupt the newly focused control.
+    AccessibilityUI::ScreenReaderAnnouncer::announce(pianoRoll, target.label, false);
+  }
 }
 
 juce::String MainComponent::projectSaveSnapshot() const
@@ -4655,6 +4776,12 @@ void MainComponent::showSettings()
     settingsOverlay->setVisible(false);
     settingsOverlay->onClose = [this]()
     {
+      // Restore focus before hiding the overlay so it does not drop out of the editor.
+      if (preOverlayFocus != nullptr && preOverlayFocus->isShowing())
+        preOverlayFocus->grabKeyboardFocus();
+      else
+        pianoRoll.grabKeyboardFocus();
+      preOverlayFocus = nullptr;
       if (settingsOverlay)
         settingsOverlay->setVisible(false);
     };
@@ -4758,10 +4885,11 @@ void MainComponent::showSettings()
     };
   }
 
+  preOverlayFocus = juce::Component::getCurrentlyFocusedComponent();
   settingsOverlay->setBounds(getLocalBounds());
   settingsOverlay->setVisible(true);
   settingsOverlay->toFront(true);
-  settingsOverlay->grabKeyboardFocus();
+  settingsOverlay->focusFirstControl();
 }
 
 void MainComponent::applyStoredKeyMappings()
@@ -4804,9 +4932,13 @@ void MainComponent::showNavigationShortcuts()
     addChildComponent(shortcutsOverlay.get());
     shortcutsOverlay->onClose = [this]
     {
+      if (preOverlayFocus != nullptr && preOverlayFocus->isShowing())
+        preOverlayFocus->grabKeyboardFocus();
+      else
+        pianoRoll.grabKeyboardFocus();
+      preOverlayFocus = nullptr;
       if (shortcutsOverlay)
         shortcutsOverlay->setVisible(false);
-      pianoRoll.grabKeyboardFocus();
     };
     // The piano roll reads the shortcuts on every gesture; only saving is left.
     shortcutsOverlay->getPanel().onChanged = [this]
@@ -4828,10 +4960,11 @@ void MainComponent::showNavigationShortcuts()
                                  spaceLeftToHost ? TR("shortcuts.space_in_daw") : juce::String(),
                                  TR("shortcuts.space_in_daw_tooltip"));
   shortcutsPanel.setCommandManager(commandManager.get());
+  preOverlayFocus = juce::Component::getCurrentlyFocusedComponent();
   shortcutsOverlay->setBounds(getLocalBounds());
   shortcutsOverlay->setVisible(true);
   shortcutsOverlay->toFront(true);
-  shortcutsOverlay->grabKeyboardFocus();
+  shortcutsOverlay->focusFirstControl();
 }
 
 bool MainComponent::isInterestedInFileDrag(const juce::StringArray &files)
@@ -5604,7 +5737,14 @@ void MainComponent::getAllCommands(juce::Array<juce::CommandID> &commands)
         CommandIDs::a11yPropVibrato,
         CommandIDs::a11yPropFormant,
         CommandIDs::a11yPropAmplitude,
-        CommandIDs::a11yPropSibilantBalance};
+        CommandIDs::a11yPropSibilantBalance,
+        CommandIDs::a11yNudgePitchUpChromatic,
+        CommandIDs::a11yNudgePitchDownChromatic,
+        CommandIDs::a11yNextOutOfTuneNote,
+        CommandIDs::a11yPrevOutOfTuneNote,
+        CommandIDs::a11yCompareReference,
+        CommandIDs::a11yNextChordGroup,
+        CommandIDs::a11yPrevChordGroup};
     commands.addArray(a11yCommands, sizeof(a11yCommands) / sizeof(a11yCommands[0]));
   }
 }
@@ -5832,6 +5972,13 @@ void MainComponent::getCommandInfo(juce::CommandID commandID,
   case CommandIDs::a11yPropFormant:
   case CommandIDs::a11yPropAmplitude:
   case CommandIDs::a11yPropSibilantBalance:
+  case CommandIDs::a11yNudgePitchUpChromatic:
+  case CommandIDs::a11yNudgePitchDownChromatic:
+  case CommandIDs::a11yNextOutOfTuneNote:
+  case CommandIDs::a11yPrevOutOfTuneNote:
+  case CommandIDs::a11yCompareReference:
+  case CommandIDs::a11yNextChordGroup:
+  case CommandIDs::a11yPrevChordGroup:
   {
     const auto a11yCat = TR("category.accessibility");
     const bool overlayOpen =
@@ -6018,6 +6165,41 @@ void MainComponent::getCommandInfo(juce::CommandID commandID,
                        TR("handle.sibilant_balance"), a11yCat, 0);
         result.addDefaultKeypress('0', juce::ModifierKeys::altModifier);
         result.setActive(a11yActive);
+        break;
+      case CommandIDs::a11yNudgePitchUpChromatic:
+        result.setInfo(TR("a11y.cmd.nudge_chromatic_up"), TR("a11y.cmd.nudge_chromatic_up"), a11yCat, 0);
+        result.addDefaultKeypress(juce::KeyPress::upKey, primaryModifier | juce::ModifierKeys::altModifier);
+        result.setActive(a11yActive && project != nullptr);
+        break;
+      case CommandIDs::a11yNudgePitchDownChromatic:
+        result.setInfo(TR("a11y.cmd.nudge_chromatic_down"), TR("a11y.cmd.nudge_chromatic_down"), a11yCat, 0);
+        result.addDefaultKeypress(juce::KeyPress::downKey, primaryModifier | juce::ModifierKeys::altModifier);
+        result.setActive(a11yActive && project != nullptr);
+        break;
+      case CommandIDs::a11yNextOutOfTuneNote:
+        result.setInfo(TR("a11y.cmd.next_out_of_tune"), TR("a11y.cmd.next_out_of_tune"), a11yCat, 0);
+        result.addDefaultKeypress('n', juce::ModifierKeys::noModifiers);
+        result.setActive(a11yActive && project != nullptr);
+        break;
+      case CommandIDs::a11yPrevOutOfTuneNote:
+        result.setInfo(TR("a11y.cmd.prev_out_of_tune"), TR("a11y.cmd.prev_out_of_tune"), a11yCat, 0);
+        result.addDefaultKeypress('n', juce::ModifierKeys::shiftModifier);
+        result.setActive(a11yActive && project != nullptr);
+        break;
+      case CommandIDs::a11yCompareReference:
+        result.setInfo(TR("a11y.cmd.compare_reference"), TR("a11y.cmd.compare_reference"), a11yCat, 0);
+        result.addDefaultKeypress('i', juce::ModifierKeys::shiftModifier);
+        result.setActive(a11yActive && project != nullptr);
+        break;
+      case CommandIDs::a11yNextChordGroup:
+        result.setInfo(TR("a11y.cmd.next_chord_group"), TR("a11y.cmd.next_chord_group"), a11yCat, 0);
+        result.addDefaultKeypress(']', juce::ModifierKeys::altModifier);
+        result.setActive(a11yActive && project != nullptr && pianoRoll.isPolyphonicActive());
+        break;
+      case CommandIDs::a11yPrevChordGroup:
+        result.setInfo(TR("a11y.cmd.prev_chord_group"), TR("a11y.cmd.prev_chord_group"), a11yCat, 0);
+        result.addDefaultKeypress('[', juce::ModifierKeys::altModifier);
+        result.setActive(a11yActive && project != nullptr && pianoRoll.isPolyphonicActive());
         break;
       default:
         break;
@@ -6257,6 +6439,13 @@ bool MainComponent::perform(const ApplicationCommandTarget::InvocationInfo &info
   case CommandIDs::a11yPropFormant:
   case CommandIDs::a11yPropAmplitude:
   case CommandIDs::a11yPropSibilantBalance:
+  case CommandIDs::a11yNudgePitchUpChromatic:
+  case CommandIDs::a11yNudgePitchDownChromatic:
+  case CommandIDs::a11yNextOutOfTuneNote:
+  case CommandIDs::a11yPrevOutOfTuneNote:
+  case CommandIDs::a11yCompareReference:
+  case CommandIDs::a11yNextChordGroup:
+  case CommandIDs::a11yPrevChordGroup:
     if (auto *a11y = pianoRoll.getAccessibilityController();
         a11y != nullptr && AccessibilityUI::ScreenReaderAnnouncer::isScreenReaderActive())
     {

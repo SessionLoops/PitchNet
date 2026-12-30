@@ -40,6 +40,9 @@ public:
     void paintButton (juce::Graphics &g, bool shouldDrawButtonAsHighlighted, bool shouldDrawButtonAsDown) override;
     void setEnabled (bool shouldBeEnabled);
     void setImage(juce::Image img);
+    std::unique_ptr<juce::AccessibilityHandler> createAccessibilityHandler() override;
+protected:
+    void clicked() override;
 private:
     juce::Image image;
     std::vector<juce::Image> frames; // off, off hover, on, on hover

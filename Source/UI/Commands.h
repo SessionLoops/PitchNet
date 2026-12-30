@@ -82,6 +82,13 @@ namespace CommandIDs
         a11yPropVibrato         = 0x2086,
         a11yPropFormant         = 0x2087,
         a11yPropAmplitude       = 0x2088,
-        a11yPropSibilantBalance = 0x2089
+        a11yPropSibilantBalance = 0x2089,
+        a11yNudgePitchUpChromatic   = 0x208A,
+        a11yNudgePitchDownChromatic = 0x208B,
+        a11yNextOutOfTuneNote       = 0x208C,
+        a11yPrevOutOfTuneNote       = 0x208D,
+        a11yCompareReference        = 0x208E,
+        a11yNextChordGroup          = 0x208F,
+        a11yPrevChordGroup          = 0x2090
     };
 }

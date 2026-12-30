@@ -1,4 +1,5 @@
 #include "NavigationShortcutsOverlay.h"
+#include "Accessibility/ScreenReaderAnnouncer.h"
 #include "../Utils/UI/Theme.h"
 #include <utility>
 
@@ -117,7 +118,26 @@ public:
   bool keyPressed(const juce::KeyPress &key) override
   {
     if (!capturing)
-      return false; // not even Return clicks it: Return may be the new key
+    {
+      // Allow Enter or Space to start key capture from the keyboard.
+      if (!key.getModifiers().isAnyModifierKeyDown() &&
+          (key.getKeyCode() == juce::KeyPress::returnKey ||
+           key.getKeyCode() == juce::KeyPress::spaceKey))
+      {
+        clicked();
+        return true;
+      }
+      return false;
+    }
+    // Tab / Shift+Tab cancels capture and moves focus normally so Escape remains
+    // assignable (it is the default shortcut for Stop).
+    if (key.getKeyCode() == juce::KeyPress::tabKey &&
+        !key.getModifiers().isCommandDown() && !key.getModifiers().isAltDown())
+    {
+      stopCapture();
+      AccessibilityUI::ScreenReaderAnnouncer::announce(*this, TR("dialog.cancel"));
+      return false;
+    }
     stopCapture();
     if (onKeyChosen)
       onKeyChosen(key);
@@ -166,6 +186,7 @@ protected:
     capturing = true;
     grabKeyboardFocus();
     repaint();
+    AccessibilityUI::ScreenReaderAnnouncer::announce(*this, TR("shortcuts.press_key"));
   }
 
 private:
@@ -277,14 +298,20 @@ void KeyShortcutsEditor::refreshKeys()
     return;
   for (auto &row : rows)
   {
+    const auto cmdName = row.name->getText();
     const auto keys = describeKeys(row.command);
     row.keys->setButtonText(keys);
     const auto note = emptyKeyNotes.find(row.command);
     const bool showNote = keys.isEmpty() && note != emptyKeyNotes.end();
     row.keys->emptyText = showNote ? note->second.first : juce::String();
+    // Include the command name in the accessible titles for both key and clear buttons.
+    row.keys->setTitle(keys.isNotEmpty()
+                           ? (cmdName + ", " + keys)
+                           : (showNote ? (cmdName + ", " + note->second.first) : cmdName));
     row.keys->setTooltip(showNote ? note->second.second : juce::String());
     row.keys->repaint();
     row.clear->setTooltip(TR("shortcuts.clear_key"));
+    row.clear->setTitle(TR("shortcuts.clear_key") + ": " + cmdName);
   }
 }
 
@@ -326,6 +353,8 @@ void KeyShortcutsEditor::assignKey(juce::CommandID command, const juce::KeyPress
   mappings->addKeyPress(command, key);
   commit();
   this->note(note);
+  AccessibilityUI::ScreenReaderAnnouncer::announce(
+      *this, note.isNotEmpty() ? note : key.getTextDescriptionWithIcons());
 }
 
 void KeyShortcutsEditor::clearKeys(juce::CommandID command)
@@ -335,6 +364,7 @@ void KeyShortcutsEditor::clearKeys(juce::CommandID command)
   commandManager->getKeyMappings()->clearAllKeyPresses(command);
   commit();
   note({});
+  AccessibilityUI::ScreenReaderAnnouncer::announce(*this, TR("shortcuts.no_key"));
 }
 
 void KeyShortcutsEditor::resetToDefaults()
@@ -488,6 +518,8 @@ NavigationShortcutsPanel::NavigationShortcutsPanel()
   // and feel, with the gutter painted behind it in paint().
   viewport.setScrollBarThickness(APP_SCROLLBAR_THICKNESS);
   viewport.setScrollOnDragMode(juce::Viewport::ScrollOnDragMode::never);
+  // Avoid an unnamed Tab stop on the scroll viewport while keeping children accessible.
+  viewport.setWantsKeyboardFocus(false);
   styleCanvasScrollBar(viewport.getVerticalScrollBar());
   addAndMakeVisible(viewport);
 
@@ -638,30 +670,41 @@ void NavigationShortcutsPanel::refreshLocalisedText()
 
   titleLabel.setText(TR("shortcuts.title"), juce::dontSendNotification);
   setLabel.setText(TR("shortcuts.set"), juce::dontSendNotification);
+  setBox.setTitle(TR("shortcuts.set"));
   saveSetButton.setButtonText(TR("shortcuts.save"));
   saveSetButton.setTooltip(TR("shortcuts.save_tooltip"));
   setMenuButton.setTooltip(TR("shortcuts.set_menu_tooltip"));
+  setMenuButton.setTitle(TR("shortcuts.set_menu_tooltip"));
   confirmNameButton.setButtonText(TR("shortcuts.save"));
   cancelNameButton.setButtonText(TR("shortcuts.cancel"));
+  setNameEditor.setTitle(TR("shortcuts.set_name"));
   setNameEditor.setTextToShowWhenEmpty(TR("shortcuts.set_name"),
                                        juce::Colour(0xFF7A7A7Au));
   mouseHeading.setText(TR("shortcuts.tab_mouse"), juce::dontSendNotification);
   playbackHeading.setText(TR("shortcuts.playback"), juce::dontSendNotification);
   keyboardHeading.setText(TR("shortcuts.tab_keyboard"), juce::dontSendNotification);
 
-  wheelSectionLabel.setText(TR("shortcuts.mouse_wheel"), juce::dontSendNotification);
+  const auto wheelTitle = TR("shortcuts.mouse_wheel");
+  wheelSectionLabel.setText(wheelTitle, juce::dontSendNotification);
   for (size_t i = 0; i < wheelBoxes.size(); ++i)
   {
-    wheelLabels[i].setText(TR(wheelActionKey(i)), juce::dontSendNotification);
+    const auto actionText = TR(wheelActionKey(i));
+    wheelLabels[i].setText(actionText, juce::dontSendNotification);
+    wheelBoxes[i].setTitle(wheelTitle + ": " + actionText);
     fillBindingBox(wheelBoxes[i]);
   }
   rulerZoomToggle.setButtonText(TR("shortcuts.ruler_zoom"));
+  rulerZoomToggle.setTitle(wheelTitle + ": " + TR("shortcuts.ruler_zoom"));
   invertZoomToggle.setButtonText(TR("shortcuts.invert_zoom"));
+  invertZoomToggle.setTitle(wheelTitle + ": " + TR("shortcuts.invert_zoom"));
   returnOnStopToggle.setButtonText(TR("shortcuts.return_on_stop"));
+  returnOnStopToggle.setTitle(TR("shortcuts.playback") + ": " + TR("shortcuts.return_on_stop"));
   returnOnStopToggle.setTooltip(TR("shortcuts.return_on_stop_tooltip"));
 
-  middleSectionLabel.setText(TR("shortcuts.middle_button"), juce::dontSendNotification);
+  const auto middleTitle = TR("shortcuts.middle_button");
+  middleSectionLabel.setText(middleTitle, juce::dontSendNotification);
   middleDragLabel.setText(TR("shortcuts.middle_drag"), juce::dontSendNotification);
+  middleDragBox.setTitle(middleTitle + ": " + TR("shortcuts.middle_drag"));
   middleDragBox.clear(juce::dontSendNotification);
   middleDragBox.addItem(TR("shortcuts.middle_scrub"), 1);
   middleDragBox.addItem(TR("shortcuts.middle_pan"), 2);
@@ -814,6 +857,14 @@ void NavigationShortcutsPanel::showSetMenu()
                      {
                        if (safeThis == nullptr)
                          return;
+                       if (result == 0)
+                       {
+                         if (AccessibilityUI::ScreenReaderAnnouncer::isScreenReaderActive())
+                           AccessibilityUI::ScreenReaderAnnouncer::announce(
+                               safeThis->setMenuButton,
+                               TR("dialog.cancel") + ", " + safeThis->setMenuButton.getTooltip());
+                         return;
+                       }
                        if (result == 1)
                          safeThis->beginNaming();
                        else if (result == 2)
@@ -1022,9 +1073,13 @@ NavigationShortcutsOverlay::NavigationShortcutsOverlay()
 {
   setOpaque(false);
   setInterceptsMouseClicks(true, true);
-  setWantsKeyboardFocus(true);
+  setTitle(TR("shortcuts.title"));
+  setFocusContainerType(juce::Component::FocusContainerType::focusContainer);
+  setWantsKeyboardFocus(false);
 
   addAndMakeVisible(panel);
+
+  closeButton.setTitle(TR("dialog.close"));
 
   closeButton.setColour(juce::TextButton::buttonColourId, APP_COLOR_SURFACE);
   closeButton.setColour(juce::TextButton::textColourOffId, APP_COLOR_TEXT_PRIMARY);
@@ -1084,5 +1139,33 @@ bool NavigationShortcutsOverlay::keyPressed(const juce::KeyPress &key)
       onClose();
     return true;
   }
-  return false;
+  if (key.getKeyCode() == juce::KeyPress::tabKey)
+    return false;
+  const auto mods = key.getModifiers();
+  if (mods.isAltDown() && !mods.isCtrlDown() && !mods.isCommandDown() && !mods.isShiftDown() &&
+      (key.getKeyCode() == juce::KeyPress::F4Key ||
+       key.getKeyCode() == juce::KeyPress::tabKey))
+    return false;
+  return true;
+}
+
+bool NavigationShortcutsOverlay::keyStateChanged(bool /*isKeyDown*/)
+{
+  return true;
+}
+
+void NavigationShortcutsPanel::focusFirstControl()
+{
+  setBox.grabKeyboardFocus();
+}
+
+void NavigationShortcutsOverlay::focusFirstControl()
+{
+  auto safeThis = juce::Component::SafePointer<NavigationShortcutsOverlay>(this);
+  juce::MessageManager::callAsync([safeThis]
+  {
+    if (auto *overlay = safeThis.getComponent())
+      if (overlay->isShowing())
+        overlay->panel.focusFirstControl();
+  });
 }

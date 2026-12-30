@@ -207,6 +207,7 @@ private:
     juce::ProgressBar progressBar{progressValue};
     juce::Label progressLabel;
     bool showingProgress = false;
+    juce::String lastAnnouncedStatusMessage;
 
     bool parametersVisible = false;
 

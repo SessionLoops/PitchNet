@@ -109,9 +109,10 @@ static void testControllerNavigationCoalescingAndUndo()
   CHECK(!project.getNotes()[1].isSelected());
   CHECK(!project.getNotes()[2].isSelected());
 
-  // Coalesced pitch nudges: press Up twice -> single undo step on flush
-  CHECK(controller.handleKeyPress(juce::KeyPress(juce::KeyPress::upKey)));
-  CHECK(controller.handleKeyPress(juce::KeyPress(juce::KeyPress::upKey)));
+  // Coalesced pitch nudges: press Ctrl+Up twice -> single undo step on flush
+  const auto ctrlUp = juce::KeyPress(juce::KeyPress::upKey, juce::ModifierKeys::ctrlModifier, 0);
+  CHECK(controller.handleKeyPress(ctrlUp));
+  CHECK(controller.handleKeyPress(ctrlUp));
   CHECK(std::abs(project.getNotes()[0].getMidiNote() - 62.0f) < 1.0e-4f);
   CHECK(!history.canUndo()); // still coalescing before flush
   CHECK(pitchEditFinishedCount == 0);
@@ -125,9 +126,9 @@ static void testControllerNavigationCoalescingAndUndo()
   CHECK(std::abs(project.getNotes()[0].getMidiNote() - 60.0f) < 1.0e-4f);
   CHECK(!history.canUndo());
 
-  // Fine pitch toggle (CommandIDs::a11yToggleFinePitch) + Up moves by +0.01 semitones (1 cent)
+  // Fine pitch toggle (CommandIDs::a11yToggleFinePitch) + Ctrl+Up moves by +0.01 semitones (1 cent)
   CHECK(controller.executeCommand(CommandIDs::a11yToggleFinePitch));
-  CHECK(controller.handleKeyPress(juce::KeyPress(juce::KeyPress::upKey)));
+  CHECK(controller.handleKeyPress(ctrlUp));
   CHECK(std::abs(project.getNotes()[0].getMidiNote() - 60.01f) < 1.0e-4f);
   controller.flushPendingCommit();
   CHECK(history.canUndo());
@@ -143,7 +144,7 @@ static void testControllerNavigationCoalescingAndUndo()
   // Source-identity matching: even if startFrame changes before flush, flush still
   // resolves the note, pushes an undo step, and undo restores the original pitch.
   CHECK(controller.executeCommand(CommandIDs::a11yPropPitch));
-  CHECK(controller.handleKeyPress(juce::KeyPress(juce::KeyPress::upKey)));
+  CHECK(controller.handleKeyPress(ctrlUp));
   CHECK(std::abs(project.getNotes()[2].getMidiNote() - 68.0f) < 1.0e-4f);
   project.getNotes()[2].setStartFrame(47);
   controller.flushPendingCommit();
@@ -193,7 +194,8 @@ static void testMouseDownFlushAndPolySelectionGuard()
     CHECK(controller != nullptr);
 
     project.getNotes()[0].setSelected(true);
-    CHECK(controller->handleKeyPress(juce::KeyPress(juce::KeyPress::upKey)));
+    CHECK(controller->handleKeyPress(
+        juce::KeyPress(juce::KeyPress::upKey, juce::ModifierKeys::ctrlModifier, 0)));
     CHECK(std::abs(project.getNotes()[0].getMidiNote() - 61.0f) < 1.0e-4f);
     CHECK(!history.canUndo());
     CHECK(pitchEditFinishedCount == 0);
@@ -253,8 +255,9 @@ static void testMouseDownFlushAndPolySelectionGuard()
 
     // Guard check: if selection changes externally before flush, pending shift
     // must NOT be committed to the newly selected note.
+    const auto ctrlUp = juce::KeyPress(juce::KeyPress::upKey, juce::ModifierKeys::ctrlModifier, 0);
     layer.select(0, false);
-    CHECK(controller->handleKeyPress(juce::KeyPress(juce::KeyPress::upKey)));
+    CHECK(controller->handleKeyPress(ctrlUp));
     layer.select(1, false);
     roll.flushPendingAccessibilityCommit();
 
@@ -263,10 +266,10 @@ static void testMouseDownFlushAndPolySelectionGuard()
     CHECK(info0AfterGuard.has_value() && std::abs(info0AfterGuard->midi - 60.0f) < 0.05f);
     CHECK(info1AfterGuard.has_value() && std::abs(info1AfterGuard->midi - 67.0f) < 0.05f);
 
-    // Mouse-down flush check: pressing Up on note 0 then clicking elsewhere
+    // Mouse-down flush check: pressing Ctrl+Up on note 0 then clicking elsewhere
     // flushes the +1 semitone shift onto note 0 before the mouse click runs.
     layer.select(0, false);
-    CHECK(controller->handleKeyPress(juce::KeyPress(juce::KeyPress::upKey)));
+    CHECK(controller->handleKeyPress(ctrlUp));
     roll.mouseDown(makeMouseEvent(roll, {50.0f, 100.0f}));
 
     const auto info0AfterMouse = layer.getNoteInfo(0);
@@ -276,6 +279,73 @@ static void testMouseDownFlushAndPolySelectionGuard()
   }
 }
 
+static void testEdgesChromaticOutOfTuneAndCursorSplit()
+{
+  Project project;
+  project.getAudioData().sampleRate = SAMPLE_RATE;
+  project.getAudioData().f0.assign(100, 440.0f);
+  project.getAudioData().basePitch.assign(100, 69.0f);
+  project.getAudioData().deltaPitch.assign(100, 0.0f);
+
+  project.addNote(Note(5, 25, 60.0f));   // C4 (in tune)
+  project.addNote(Note(30, 50, 62.30f)); // D4 +30 cents (out of tune)
+  project.addNote(Note(55, 75, 64.0f));  // E4 (in tune)
+
+  PianoRollComponent roll;
+  PitchUndoManager history;
+  roll.setSize(800, 400);
+  roll.setProject(&project);
+  roll.setUndoManager(&history);
+
+  int previewCount = 0;
+  roll.onPreviewRegionRequested = [&](int, int) { ++previewCount; };
+
+  auto* controller = roll.getAccessibilityController();
+  CHECK(controller != nullptr);
+
+  // Live accessible title without a ValueInterface (no "read only" speech)
+  auto handler = controller->createAccessibilityHandler();
+  CHECK(handler != nullptr);
+  CHECK(handler->getValueInterface() == nullptr);
+  CHECK(handler->getTitle().isNotEmpty());
+
+  // Ctrl+Home / Ctrl+End jump to first/last note
+  CHECK(controller->handleKeyPress(juce::KeyPress(juce::KeyPress::endKey)));
+  CHECK(project.getNotes()[2].isSelected());
+  const int previewsAtEnd = previewCount;
+  // Repeating Right arrow on the last note stays silent (does not re-audition)
+  CHECK(controller->handleKeyPress(juce::KeyPress(juce::KeyPress::rightKey)));
+  CHECK(previewCount == previewsAtEnd);
+
+  CHECK(controller->handleKeyPress(juce::KeyPress(juce::KeyPress::homeKey)));
+  CHECK(project.getNotes()[0].isSelected());
+
+  // Jump to next out-of-tune note -> should select note #1 (D4 +30 cents)
+  CHECK(controller->executeCommand(CommandIDs::a11yNextOutOfTuneNote));
+  CHECK(project.getNotes()[1].isSelected());
+
+  // Chromatic shift up by +1 semitone bypassing scale snap
+  CHECK(controller->executeCommand(CommandIDs::a11yNudgePitchUpChromatic));
+  CHECK(std::abs(project.getNotes()[1].getMidiNote() - 63.30f) < 1.0e-4f);
+  controller->flushPendingCommit();
+  CHECK(history.canUndo());
+  history.undo();
+  CHECK(std::abs(project.getNotes()[1].getMidiNote() - 62.30f) < 1.0e-4f);
+
+  // Reference track comparison (including 2 reference syllables under 1 selected note)
+  auto previews = std::make_shared<std::vector<MainViewRegionPreview>>();
+  MainViewRegionPreview pinned;
+  pinned.key = "lead";
+  pinned.name = "Lead";
+  pinned.pinned = true;
+  pinned.notes.push_back({0.50, 0.70, 62.0f});
+  pinned.notes.push_back({0.70, 0.90, 64.0f});
+  previews->push_back(std::move(pinned));
+  roll.setTrackViewMode(true);
+  roll.setRegionPreviews(previews);
+  CHECK(controller->executeCommand(CommandIDs::a11yCompareReference));
+}
+
 int main()
 {
   juce::ScopedJuceInitialiser_GUI gui;
@@ -283,6 +353,7 @@ int main()
   testLocalizationKeys();
   testControllerNavigationCoalescingAndUndo();
   testMouseDownFlushAndPolySelectionGuard();
+  testEdgesChromaticOutOfTuneAndCursorSplit();
   std::cout << "AccessibilityTests: ALL PASSED\n";
   return 0;
 }

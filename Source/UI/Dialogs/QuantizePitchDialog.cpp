@@ -1,4 +1,5 @@
 #include "QuantizePitchDialog.h"
+#include "../Accessibility/AccessibleControlHelpers.h"
 #include "../Components/AppFont.h"
 #include "../Components/DarkLookAndFeel.h"
 #include "../Components/StyledWidgets.h"
@@ -20,10 +21,16 @@ public:
       : onPreview(std::move(preview)), onComplete(std::move(completed)),
         onRefreshPreview(std::move(refreshPreview))
   {
+    setTitle(TR("tooltip.quantize_macro"));
+    setFocusContainerType(juce::Component::FocusContainerType::focusContainer);
+    setWantsKeyboardFocus(false);
+
     pitchCenterLabel.setText(TR("quantize.pitch_center"), juce::dontSendNotification);
     pitchCenterLabel.setFont(AppFont::getFont(15.0f));
     pitchCenterLabel.setColour(juce::Label::textColourId, APP_COLOR_TEXT_PRIMARY);
 
+    pitchCenter.setTitle(TR("quantize.pitch_center"));
+    pitchCenter.setWantsKeyboardFocus(true);
     pitchCenter.setRange(0.0, 100.0, 1.0);
     pitchCenter.setTextValueSuffix(" %");
     // Plain read-only value label, as in Melodyne's macro dialog.
@@ -38,6 +45,8 @@ public:
     pitchDriftLabel.setText(TR("quantize.pitch_drift"), juce::dontSendNotification);
     pitchDriftLabel.setFont(AppFont::getFont(15.0f));
     pitchDriftLabel.setColour(juce::Label::textColourId, APP_COLOR_TEXT_PRIMARY);
+    pitchDrift.setTitle(TR("quantize.pitch_drift"));
+    pitchDrift.setWantsKeyboardFocus(true);
     pitchDrift.setRange(0.0, 100.0, 1.0);
     pitchDrift.setTextValueSuffix(" %");
     // Plain read-only value label, as in Melodyne's macro dialog.
@@ -66,7 +75,40 @@ public:
     addAndMakeVisible(snapToScale);
     addAndMakeVisible(cancelButton);
     addAndMakeVisible(okButton);
+
+    // Place initial focus on the first slider once the dialog becomes visible.
+    auto safeThis = juce::Component::SafePointer<Content>(this);
+    juce::MessageManager::callAsync([safeThis]
+    {
+      if (auto *c = safeThis.getComponent())
+        if (c->isShowing())
+          c->pitchCenter.grabKeyboardFocus();
+    });
   }
+
+  bool keyPressed(const juce::KeyPress &key) override
+  {
+    if (key == juce::KeyPress::escapeKey)
+    {
+      finish(false);
+      return true;
+    }
+    if (key == juce::KeyPress::returnKey)
+    {
+      finish(true);
+      return true;
+    }
+    if (key.getKeyCode() == juce::KeyPress::tabKey)
+      return false;
+    const auto mods = key.getModifiers();
+    if (mods.isAltDown() && !mods.isCtrlDown() && !mods.isCommandDown() && !mods.isShiftDown() &&
+        (key.getKeyCode() == juce::KeyPress::F4Key ||
+         key.getKeyCode() == juce::KeyPress::tabKey))
+      return false;
+    return true;
+  }
+
+  bool keyStateChanged(bool /*isKeyDown*/) override { return true; }
 
   ~Content() override
   {
@@ -123,6 +165,9 @@ private:
     finished = true;
     if (onComplete)
       onComplete(accepted);
+    if (auto *prev = preFocus.getComponent())
+      if (prev->isShowing() && prev->getWantsKeyboardFocus())
+        prev->grabKeyboardFocus();
     auto safeThis = juce::Component::SafePointer<Content>(this);
     juce::MessageManager::callAsync([safeThis]
     {
@@ -160,6 +205,8 @@ private:
   std::function<void(float, bool, bool, float, bool)> onPreview;
   std::function<void(bool)> onComplete;
   std::function<void()> onRefreshPreview;
+  juce::Component::SafePointer<juce::Component> preFocus{
+      juce::Component::getCurrentlyFocusedComponent()};
   bool sliderDragging = false;
   bool previewPending = false;
   juce::Label pitchCenterLabel;
