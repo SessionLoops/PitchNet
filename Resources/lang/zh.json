@@ -454,5 +454,6 @@
   "a11y.ref.interval_octave": "八度",
   "a11y.ref.ms_short": "{sign}{ms} ms",
   "a11y.help_short": "左右方向键选择音符。Ctrl+上下键调整当前属性，Ctrl+Shift 微调音分，Ctrl+Alt 半音步进。逗号和句号切换属性。H 播报帮助。",
-  "a11y.help_full": "钢琴卷帘快捷键：左右方向键选择音符。Ctrl+Home 和 Ctrl+End 跳到首尾音符。Ctrl+上下键调整当前属性。Ctrl+Shift+上下键以 1 音分微调。Ctrl+Alt+上下键忽略调式按半音移动。Ctrl+左右键移动音符结束位置，Ctrl+Shift+左右键移动开始位置。逗号和句号切换属性。S 播报音高与音分。I 播报音符完整信息。T 播报时间轴。N 和 Shift+N 跳转到音准偏差音符。P 试听音符。Q 吸附音高。K 智能切分音符，Shift+I 与参考轨道对比。R 重置属性。F6 切换面板。"
+  "a11y.help_full": "钢琴卷帘快捷键：左右方向键选择音符。Ctrl+Home 和 Ctrl+End 跳到首尾音符。Ctrl+上下键调整当前属性。Ctrl+Shift+上下键以 1 音分微调。Ctrl+Alt+上下键忽略调式按半音移动。Ctrl+左右键移动音符结束位置，Ctrl+Shift+左右键移动开始位置。逗号和句号切换属性。S 播报音高与音分。I 播报音符完整信息。T 播报时间轴。N 和 Shift+N 跳转到音准偏差音符。P 试听音符。Q 吸附音高。K 智能切分音符，Shift+I 与参考轨道对比。R 重置属性。F6 切换面板。",
+  "a11y.no_edits_to_restore": "没有可恢复的编辑"
 }

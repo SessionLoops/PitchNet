@@ -4912,6 +4912,21 @@ void MainComponent::hideAnalysisProgress()
   if (analysisBackdrop.isVisible())
     analysisBackdrop.setVisible(false);
 
+  // If the window opened during analysis, initial focus fell back to the
+  // toolbar; move focus to the piano roll once analysis finishes so keyboard
+  // shortcuts work without clicking first.
+  if (wasShowing && !pianoRoll.hasKeyboardFocus(false) &&
+      juce::Process::isForegroundProcess())
+  {
+    auto *focused = juce::Component::getCurrentlyFocusedComponent();
+    const bool focusInsideEditor =
+        focused != nullptr &&
+        (focused == this || isParentOf(focused) || focused == getParentComponent());
+    auto *peer = getPeer();
+    if (focusInsideEditor || (peer != nullptr && peer->isFocused()))
+      focusInitialAccessibilityTarget();
+  }
+
   if (wasShowing && AccessibilityUI::ScreenReaderAnnouncer::isScreenReaderActive())
   {
     if (auto *project = getProject())
