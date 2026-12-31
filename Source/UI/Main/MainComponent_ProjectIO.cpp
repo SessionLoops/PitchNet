@@ -414,6 +414,8 @@ void MainComponent::loadAudioFile(const juce::File &file,
     });
     return;
   }
+  if (resumePendingClose(true))
+    return;
   addRecentFile(file);
 
   isLoadingAudio = true;
@@ -429,6 +431,7 @@ void MainComponent::loadAudioFile(const juce::File &file,
   juce::Component::SafePointer<MainComponent> safeThis(this);
   if (!editorController) {
     isLoadingAudio = false;
+    resumePendingClose(false);
     return;
   }
 
@@ -452,8 +455,11 @@ void MainComponent::loadAudioFile(const juce::File &file,
           safeThis->undoManager->clear();
 
         auto *project = safeThis->getProject();
-        if (!project)
+        if (!project) {
+          safeThis->isLoadingAudio = false;
+          safeThis->resumePendingClose(false);
           return;
+        }
         if (loadingParameters)
           project->setMidiReference(loadingParameters->midiReference);
         if (!safeThis->isPluginMode())
@@ -505,6 +511,8 @@ void MainComponent::loadAudioFile(const juce::File &file,
                   TR("error.vocoder_load_failed") + "\n" +
                       modelPath.getFullPathName() + "\n\n" +
                       TR("error.check_model_install"));
+              safeThis->isLoadingAudio = false;
+              safeThis->resumePendingClose(false);
               return;
             }
           } else {
@@ -513,6 +521,8 @@ void MainComponent::loadAudioFile(const juce::File &file,
                 TR("error.vocoder_not_found") + "\n" +
                     modelPath.getFullPathName() + "\n\n" +
                     TR("error.install_models"));
+            safeThis->isLoadingAudio = false;
+            safeThis->resumePendingClose(false);
             return;
           }
         }
@@ -522,11 +532,13 @@ void MainComponent::loadAudioFile(const juce::File &file,
 
         if (safeThis->isPluginMode())
           safeThis->notifyProjectDataChanged();
+        safeThis->resumePendingClose(true);
       },
       [safeThis]() {
         if (safeThis == nullptr)
           return;
         safeThis->isLoadingAudio = false;
+        safeThis->resumePendingClose(false);
       });
 }
 

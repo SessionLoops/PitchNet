@@ -2241,6 +2241,7 @@ void MainComponent::timerCallback()
       hideProgressOverlay();
       if (commandManager)
         commandManager->commandStatusChanged();
+      resumePendingClose(false);
     }
     return;
   }
@@ -5014,15 +5015,15 @@ void MainComponent::hideProgressOverlay()
 
 bool MainComponent::isHardFileOperationBlocked() const
 {
-  return isFileOperationActive() || isLoadingAudio.load() ||
-         (editorController && editorController->isLoading());
+  return isFileOperationActive() || isLoadingAudio.load();
 }
 
 bool MainComponent::isRenderBusy() const
 {
   if (pendingIncrementalResynth.load())
     return true;
-  if (editorController && editorController->isInferenceBusy())
+  if (editorController &&
+      (editorController->isInferenceBusy() || editorController->isLoading()))
     return true;
   return false;
 }

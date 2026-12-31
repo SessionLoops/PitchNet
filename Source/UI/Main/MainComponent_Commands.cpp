@@ -13,10 +13,12 @@
 
 juce::String MainComponent::getCommandBusyReason()
 {
-  if (isLoadingAudio.load() || (editorController && editorController->isLoading()))
+  if (isLoadingAudio.load())
     return "it is loading or analyzing a recording";
   if (isFileOperationActive())
     return "it is saving, opening, or exporting a file";
+  if (editorController && editorController->isLoading())
+    return "it is loading or analyzing a recording";
   if (!toolGroupEnabled || isInferenceBusy() || backendRenderRunning)
     return "it is rendering";
   // An edit in the middle of a drag, or under a dialog that shows a preview,

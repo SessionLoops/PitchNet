@@ -4,6 +4,7 @@
 // - getCommandBusyReason() reports file I/O instead of rendering
 // - a save requested while a render is running is queued rather than dropped
 #include "../Source/Audio/EditorController.h"
+#include "../Source/Audio/Polyphonic/PolyEngine.h"
 #include "../Source/Models/ProjectSerializer.h"
 #include "../Source/UI/Commands.h"
 #include "../Source/UI/MainComponent.h"
@@ -75,7 +76,7 @@ void waitUntil(const std::function<bool()>& condition, int timeoutSeconds = 30)
     while (!condition())
     {
         CHECK(juce::Time::getMillisecondCounter() < deadline);
-        juce::MessageManager::getInstance()->runDispatchLoopUntil(15);
+        juce::MessageManager::getInstance()->runDispatchLoopUntil(5);
     }
 }
 
@@ -183,6 +184,128 @@ void testSaveQueuedDuringActiveRender(const juce::File& folder)
     CHECK(reloaded.getNotes().size() == 2);
     CHECK(std::abs(reloaded.getNotes()[0].getMidiNote() - 65.0f) < 1e-4f);
 }
+
+std::unique_ptr<Project> makePolyphonicRestoringProject()
+{
+    constexpr double kRate = SAMPLE_RATE;
+    constexpr int numSamples = static_cast<int>(kRate * 1.5);
+    std::vector<float> mono(static_cast<size_t>(numSamples), 0.0f);
+    for (int i = 0; i < numSamples; ++i)
+    {
+        const double t = static_cast<double>(i) / kRate;
+        const double env = std::min({1.0, t / 0.05, (1.5 - t) / 0.05});
+        mono[static_cast<size_t>(i)] = static_cast<float>(
+            0.2 * env * (std::sin(2.0 * juce::MathConstants<double>::pi * 261.63 * t) +
+                         std::sin(2.0 * juce::MathConstants<double>::pi * 329.63 * t)));
+    }
+
+    auto params = polyphonic::Params::forSampleRate(kRate);
+    params.detectionMode = polyphonic::DetectionMode::Harmonic;
+    const auto analysis = polyphonic::analyze(mono.data(), numSamples, params);
+
+    auto project = std::make_unique<Project>();
+    project->setName("Poly Restore Test");
+    auto& audio = project->getAudioData();
+    audio.sampleRate = SAMPLE_RATE;
+    audio.waveform.setSize(1, numSamples);
+    audio.waveform.copyFrom(0, 0, mono.data(), numSamples);
+    audio.originalWaveform.makeCopyOf(audio.waveform);
+
+    auto take = std::make_shared<PolyphonicTake>();
+    take->analysis = std::make_shared<const polyphonic::Analysis>(analysis);
+    take->source.makeCopyOf(audio.waveform);
+    take->sourceRate = kRate;
+    project->setPolyphonicTake(take);
+
+    auto restore = std::make_shared<PolyphonicRestore>();
+    restore->params = analysis.params;
+    restore->notes = analysis.notes;
+    restore->levels = noteLevelsFromMasks(analysis);
+    project->setPendingPolyphonicRestore(restore);
+    return project;
+}
+
+void testSaveQueuedDuringPolyphonicRestore(const juce::File& folder)
+{
+    EditorController controller{false};
+    PitchUndoManager history{100};
+    MainComponent main{false};
+    main.bindBackendController(&controller);
+    main.bindUndoManager(&history);
+    main.setSize(1200, 720);
+    main.exchangeProject(makePolyphonicRestoringProject());
+    waitUntil([&] { return !controller.isInferenceBusy(); });
+
+    const auto file = folder.getChildFile("queued_during_poly_restore.pitchnet");
+    auto* project = main.getProject();
+    CHECK(project != nullptr);
+    project->setProjectFilePath(file);
+
+    bool restoreDone = false;
+    controller.restorePolyphonicAsync([&restoreDone](std::shared_ptr<const PolyphonicTake>) {
+        restoreDone = true;
+    });
+    CHECK(controller.isLoading());
+
+    // Save while polyphonic masks are rebuilding must queue rather than drop.
+    CHECK(main.perform(juce::ApplicationCommandTarget::InvocationInfo(CommandIDs::saveProject)));
+    CHECK(main.isFileOperationActive());
+    CHECK(main.getCommandBusyReason().containsIgnoreCase("saving"));
+
+    waitUntil([&] { return restoreDone && !main.isFileOperationActive(); });
+    CHECK(file.existsAsFile());
+    CHECK(!main.hasUnsavedEdits());
+}
+
+void testQuitDuringQueuedAudioLoadDoesNotLeak(const juce::File& folder)
+{
+    const auto sourceWav = folder.getChildFile("poly_source.wav");
+    const auto projectFile = folder.getChildFile("poly_saved.pitchnet");
+    const auto dummyWav = folder.getChildFile("dummy.wav");
+    {
+        auto project = makePolyphonicRestoringProject();
+        juce::WavAudioFormat wav;
+        std::unique_ptr<juce::OutputStream> out(sourceWav.createOutputStream());
+        auto writer = wav.createWriterFor(
+            out, juce::AudioFormatWriterOptions{}
+                     .withSampleRate(SAMPLE_RATE)
+                     .withNumChannels(1)
+                     .withBitsPerSample(32));
+        CHECK(writer != nullptr);
+        CHECK(writer->writeFromAudioSampleBuffer(
+            project->getAudioData().waveform, 0,
+            project->getAudioData().waveform.getNumSamples()));
+        writer.reset();
+
+        project->setFilePath(sourceWav);
+        CHECK(ProjectSerializer::saveToFile(*project, projectFile));
+        CHECK(dummyWav.replaceWithText("not-needed"));
+    }
+
+    MainComponent main{true};
+    main.setSize(1200, 720);
+    main.openFileFromPath(projectFile);
+    waitUntil([&] {
+        auto* p = main.getProject();
+        return p != nullptr && p->getProjectFilePath() == projectFile &&
+               !main.isFileOperationActive();
+    });
+
+    // Opening the saved polyphonic project triggers restorePolyphonicTake in the
+    // background, so an audio load requested right away queues behind it.
+    main.openFileFromPath(dummyWav);
+    CHECK(main.isFileOperationActive());
+
+    int closeCount = 0;
+    main.requestClose([&closeCount] { ++closeCount; });
+    waitUntil([&] { return !main.isFileOperationActive(); });
+    CHECK(closeCount == 1);
+
+    // A subsequent save must not re-trigger the already-handled close.
+    CHECK(main.perform(juce::ApplicationCommandTarget::InvocationInfo(CommandIDs::saveProject)));
+    waitUntil([&] { return !main.isFileOperationActive(); });
+    CHECK(closeCount == 1);
+}
 } // namespace
 
 int main()
@@ -197,6 +320,8 @@ int main()
 
     testKeysBlockedAndSnapshotIsolatedDuringSave(folder);
     testSaveQueuedDuringActiveRender(folder);
+    testSaveQueuedDuringPolyphonicRestore(folder);
+    testQuitDuringQueuedAudioLoadDoesNotLeak(folder);
 
     CHECK(folder.deleteRecursively());
     TimecodeFont::shutdown();
