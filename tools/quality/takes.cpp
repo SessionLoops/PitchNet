@@ -469,18 +469,19 @@ int phraseMode(Editor& editor, const std::vector<std::pair<juce::String, Buffer>
 int main(int argc, char** argv)
 {
     juce::ScopedJuceInitialiser_GUI gui;
-    juce::StringArray files, engines{"psola", "neural"}, shifts{"-12", "-5", "5", "12"}; double seconds = 12; bool roundTrip = false, synthetic = false, phrase = false, few = false, classify = false, notes = false, swift = false, room = false, noise = false, curve = false; juce::File keep;
+    juce::StringArray files, engines{"psola", "neural"}, shifts{"-12", "-5", "5", "12"}; double seconds = 12; bool roundTrip = false, synthetic = false, phrase = false, few = false, classify = false, notes = false, swift = false, poly = false, room = false, noise = false, curve = false; juce::File keep;
     for (int i = 1; i < argc; ++i)
     {
         const juce::String a(argv[i]); const auto next = [&] { return juce::String(i + 1 < argc ? argv[++i] : ""); };
         if (a == "--engines") engines = juce::StringArray::fromTokens(next(), ",", ""); else if (a == "--shifts") shifts = juce::StringArray::fromTokens(next(), ",", "");
-        else if (a == "--seconds") seconds = next().getDoubleValue(); else if (a == "--roundtrip") roundTrip = true; else if (a == "--synthetic") synthetic = true; else if (a == "--phrase") phrase = true; else if (a == "--classify") classify = true; else if (a == "--notes") { notes = true; seconds = 1.0e6; } else if (a == "--f0") { notes = curve = true; seconds = 1.0e6; } else if (a == "--swift") swift = true; else if (a == "--rmvpe") swift = false; else if (a == "--times") editor_times = true; else if (a == "--room") room = true; else if (a == "--noise") noise = true; else if (a == "--few") phrase = few = true;
+        else if (a == "--seconds") seconds = next().getDoubleValue(); else if (a == "--roundtrip") roundTrip = true; else if (a == "--synthetic") synthetic = true; else if (a == "--phrase") phrase = true; else if (a == "--classify") classify = true; else if (a == "--notes") { notes = true; seconds = 1.0e6; } else if (a == "--f0") { notes = curve = true; seconds = 1.0e6; } else if (a == "--swift") swift = true; else if (a == "--rmvpe") swift = false; else if (a == "--times") editor_times = true; else if (a == "--poly") poly = true; else if (a == "--room") room = true; else if (a == "--noise") noise = true; else if (a == "--few") phrase = few = true;
         else if (a == "--keep") { keep = juce::File(next()); keep.createDirectory(); } else files.add(a);
     }
     juce::String error;
     if (!OnnxRuntime::initialise(&error)) std::printf("no ONNX Runtime: %s\n", error.toRawUTF8());
     EditorController::errorDisplay = [](const juce::String& title, const juce::String& text) { std::fprintf(stderr, "%s: %s\n", title.toRawUTF8(), text.toRawUTF8()); };
     Editor editor;
+    if (poly) editor.controller.setPolyphonicAnalysisEnabled(true);   // (chords as chords, as in the app)
     if (swift) editor.controller.setPitchDetectorType(PitchDetectorType::SwiftF0);   // (without RMVPE)
     struct Take { juce::String name; Buffer x; const Singer* singer = nullptr; double gain = 0; };
     std::vector<Take> takes;
