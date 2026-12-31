@@ -460,12 +460,12 @@ int phraseMode(Editor& editor, const std::vector<std::pair<juce::String, Buffer>
 int main(int argc, char** argv)
 {
     juce::ScopedJuceInitialiser_GUI gui;
-    juce::StringArray files, engines{"psola", "neural"}, shifts{"-12", "-5", "5", "12"}; double seconds = 12; bool roundTrip = false, synthetic = false, phrase = false, few = false, classify = false, notes = false, rmvpe = false; juce::File keep;
+    juce::StringArray files, engines{"psola", "neural"}, shifts{"-12", "-5", "5", "12"}; double seconds = 12; bool roundTrip = false, synthetic = false, phrase = false, few = false, classify = false, notes = false, rmvpe = false, room = false, noise = false; juce::File keep;
     for (int i = 1; i < argc; ++i)
     {
         const juce::String a(argv[i]); const auto next = [&] { return juce::String(i + 1 < argc ? argv[++i] : ""); };
         if (a == "--engines") engines = juce::StringArray::fromTokens(next(), ",", ""); else if (a == "--shifts") shifts = juce::StringArray::fromTokens(next(), ",", "");
-        else if (a == "--seconds") seconds = next().getDoubleValue(); else if (a == "--roundtrip") roundTrip = true; else if (a == "--synthetic") synthetic = true; else if (a == "--phrase") phrase = true; else if (a == "--classify") classify = true; else if (a == "--notes") { notes = true; seconds = 1.0e6; } else if (a == "--rmvpe") rmvpe = true; else if (a == "--few") phrase = few = true;
+        else if (a == "--seconds") seconds = next().getDoubleValue(); else if (a == "--roundtrip") roundTrip = true; else if (a == "--synthetic") synthetic = true; else if (a == "--phrase") phrase = true; else if (a == "--classify") classify = true; else if (a == "--notes") { notes = true; seconds = 1.0e6; } else if (a == "--rmvpe") rmvpe = true; else if (a == "--room") room = true; else if (a == "--noise") noise = true; else if (a == "--few") phrase = few = true;
         else if (a == "--keep") { keep = juce::File(next()); keep.createDirectory(); } else files.add(a);
     }
     juce::String error;
@@ -481,6 +481,18 @@ int main(int argc, char** argv)
         // the notes of each whole file, for tools/quality/note_splits.py: name|start s|end s|MIDI note
         for (auto& t : takes)
         {
+            if (room)                                            // a big hall
+            {
+                juce::Reverb hall; juce::Reverb::Parameters q; q.roomSize = 0.85f; q.damping = 0.3f; q.wetLevel = 0.33f; q.dryLevel = 0.4f; q.width = 0.0f;
+                hall.setParameters(q); hall.setSampleRate(kRate);
+                hall.processMono(t.x.data(), (int)t.x.size());
+            }
+            if (noise)                                           // steady hiss 10 dB under the voice
+            {
+                double e = 0; for (float v : t.x) e += (double)v * v;
+                const float g = (float)std::sqrt(3.0 * e / (double)std::max<size_t>(1, t.x.size()) * 0.1); juce::Random rnd(5);
+                for (float& v : t.x) v += g * (2.0f * rnd.nextFloat() - 1.0f);
+            }
             const auto p = editor.analyse(t.x); std::printf("%s|take\n", t.name.toRawUTF8());
             if (p) for (auto& note : p->getNotes()) if (!note.isRest())
                 std::printf("%s|%.4f|%.4f|%.3f\n", t.name.toRawUTF8(), note.getStartFrame() * kHop / (double)kRate, note.getEndFrame() * kHop / (double)kRate, note.getMidiNote());
