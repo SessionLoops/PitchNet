@@ -2070,6 +2070,7 @@ void PitchNetAudioProcessor::requestPluginProjectRender(
               if (serializeAraRegionProject(renderRegionKey, projectArchive))
                 renderModification->setProjectArchive(
                     projectArchive.getData(), projectArchive.getSize());
+              publishAraNotes(*renderModification, renderRegionKey);
             }
 
             // A polyphonic take publishes its (stereo) render.
@@ -2259,6 +2260,7 @@ void PitchNetAudioProcessor::updateProjectStateFromEditor(
       if (serializeAraRegionProject(activeRegionKey, projectArchive))
         activeModification->setProjectArchive(projectArchive.getData(),
                                               projectArchive.getSize());
+      publishAraNotes(*activeModification, activeRegionKey);
     }
 
     // Resynth-on-edit: republish the active region's freshly synthesised
@@ -3910,6 +3912,8 @@ void PitchNetAudioProcessor::startAraRegionAnalysis(
           if (serializeAraRegionProject(regionKey, projectArchive))
             modification->setProjectArchive(projectArchive.getData(),
                                             projectArchive.getSize());
+          // A fresh analysis is when a host first has notes to read.
+          publishAraNotes(*modification, regionKey);
         }
 
         // No audio is published on analysis: an unedited region plays its raw
@@ -4026,6 +4030,84 @@ bool PitchNetAudioProcessor::serializeAraRegionProject(
              *project, out,
              ProjectSerializer::BinaryArchiveMode::hostBackedARA) &&
          out.getSize() > 0;
+}
+
+void PitchNetAudioProcessor::publishAraNotes(
+    PitchNetAudioModification &modification,
+    const juce::String &regionKey) const {
+  const Project *project = nullptr;
+  if (regionKey == activeRegionKey && canvasShowsActiveAraRegion &&
+      mainComponent != nullptr)
+    project = mainComponent->getProject();
+  if (project == nullptr) {
+    const auto it = araRegions.find(regionKey);
+    if (it != araRegions.end())
+      project = it->second.project.get();
+  }
+  if (project == nullptr)
+    return;
+
+  std::vector<pitchnet::ara::PublishedNote> notes;
+  // A polyphonic take keeps its notes in the engine's analysis (the Project's
+  // own note list is empty then). Publish those, moved by their edits.
+  if (project->isPolyphonic()) {
+    if (const auto take = project->getPolyphonicTake()) {
+      const auto &analysis = *take->analysis;
+      const auto &edits = project->getPolyphonicEdits();
+      for (size_t index = 0; index < analysis.notes.size(); ++index) {
+        const auto &note = analysis.notes[index];
+        if (!note.active || note.endFrame < note.startFrame)
+          continue;
+        double offsetSec = 0.0;
+        float semitones = 0.0f;
+        if (const auto it = edits.find(static_cast<int>(index)); it != edits.end()) {
+          if (it->second.mute)
+            continue;
+          semitones = it->second.semitones;
+          offsetSec = it->second.timeOffsetSeconds;
+        }
+        const double start =
+            analysis.frameToSeconds(note.startFrame) + offsetSec;
+        const double end =
+            analysis.frameToSeconds(note.endFrame + 1) + offsetSec;
+        notes.push_back({start, end,
+                         static_cast<double>(note.medianMidi() + semitones),
+                         0.8f});
+      }
+    }
+    if (!modification.setPublishedNotes(std::move(notes)))
+      return;
+    if (juce::MessageManager::existsAndIsCurrentThread()) {
+      modification.notifyContentChanged(
+          juce::ARAContentUpdateScopes::notesAreAffected(), true);
+      for (auto *region : modification.getPlaybackRegions())
+        if (region != nullptr)
+          region->notifyContentChanged(
+              juce::ARAContentUpdateScopes::notesAreAffected(), true);
+    }
+    return;
+  }
+  for (const auto &note : project->getNotes()) {
+    if (note.isRest() || note.getEndFrame() <= note.getStartFrame())
+      continue;
+    notes.push_back({static_cast<double>(framesToSeconds(note.getStartFrame())),
+                     static_cast<double>(framesToSeconds(note.getEndFrame())),
+                     static_cast<double>(note.getAdjustedMidiNote()), 0.8f});
+  }
+
+  if (!modification.setPublishedNotes(std::move(notes)))
+    return;
+  // The host is told only from the message thread (notifyContentChanged
+  // requires it); from another thread the notes are stored and the host reads
+  // them the next time it asks.
+  if (juce::MessageManager::existsAndIsCurrentThread()) {
+    modification.notifyContentChanged(
+        juce::ARAContentUpdateScopes::notesAreAffected(), true);
+    for (auto *region : modification.getPlaybackRegions())
+      if (region != nullptr)
+        region->notifyContentChanged(
+            juce::ARAContentUpdateScopes::notesAreAffected(), true);
+  }
 }
 
 bool PitchNetAudioProcessor::hasAraRegionProject(

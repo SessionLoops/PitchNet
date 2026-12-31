@@ -2002,8 +2002,10 @@ void PitchNetDocumentController::snapshotRegionState(
     return;
 
   juce::MemoryBlock archive;
-  if (processor->serializeAraRegionProject(pitchnetRegionKey(region), archive))
+  if (processor->serializeAraRegionProject(pitchnetRegionKey(region), archive)) {
     modification->setProjectArchive(archive.getData(), archive.getSize());
+    processor->publishAraNotes(*modification, pitchnetRegionKey(region));
+  }
 }
 
 void PitchNetDocumentController::didUpdateAudioModificationProperties(
@@ -2524,6 +2526,108 @@ juce::ARAPlaybackRegion *PitchNetDocumentController::doCreatePlaybackRegion(
     juce::ARAAudioModification *modification,
     ARA::ARAPlaybackRegionHostRef hostRef) {
   return new PitchNetPlaybackRegion(modification, hostRef);
+}
+
+namespace {
+
+// Serves one list of notes to the host in ARAContentNote form.
+class PitchNetNoteReader final : public ARA::PlugIn::ContentReader {
+public:
+  PitchNetNoteReader(const std::vector<pitchnet::ara::HostNote> &hostNotes,
+                     const ARA::ARAContentTimeRange *range) {
+    for (const auto &n : hostNotes) {
+      if (range != nullptr &&
+          (n.startPosition + n.noteDuration <= range->start ||
+           n.startPosition >= range->start + range->duration))
+        continue;
+      ARA::ARAContentNote note{};
+      note.frequency = static_cast<float>(n.frequency);
+      note.pitchNumber = static_cast<ARA::ARAPitchNumber>(n.pitchNumber);
+      note.volume = n.volume;
+      note.startPosition = n.startPosition;
+      note.attackDuration = n.attackDuration;
+      note.noteDuration = n.noteDuration;
+      note.signalDuration = n.signalDuration;
+      notes.push_back(note);
+    }
+  }
+
+  ARA::ARAInt32 getEventCount() noexcept override {
+    return static_cast<ARA::ARAInt32>(notes.size());
+  }
+  const void *getDataForEvent(ARA::ARAInt32 eventIndex) noexcept override {
+    return eventIndex >= 0 && static_cast<size_t>(eventIndex) < notes.size()
+               ? &notes[static_cast<size_t>(eventIndex)]
+               : nullptr;
+  }
+
+private:
+  std::vector<ARA::ARAContentNote> notes;
+};
+
+const PitchNetAudioModification *
+pitchNetModificationOf(const ARA::PlugIn::AudioModification *modification) {
+  return dynamic_cast<const PitchNetAudioModification *>(modification);
+}
+
+} // namespace
+
+bool PitchNetDocumentController::doIsAudioModificationContentAvailable(
+    const ARA::PlugIn::AudioModification *audioModification,
+    ARA::ARAContentType type) noexcept {
+  if (type != ARA::kARAContentTypeNotes)
+    return false;
+  const auto *modification = pitchNetModificationOf(audioModification);
+  return modification != nullptr && !modification->copyPublishedNotes().empty();
+}
+
+ARA::ARAContentGrade PitchNetDocumentController::doGetAudioModificationContentGrade(
+    const ARA::PlugIn::AudioModification *, ARA::ARAContentType) noexcept {
+  return ARA::kARAContentGradeAdjusted;
+}
+
+ARA::PlugIn::ContentReader *
+PitchNetDocumentController::doCreateAudioModificationContentReader(
+    ARA::PlugIn::AudioModification *audioModification, ARA::ARAContentType type,
+    const ARA::ARAContentTimeRange *range) noexcept {
+  const auto *modification = pitchNetModificationOf(audioModification);
+  if (type != ARA::kARAContentTypeNotes || modification == nullptr)
+    return nullptr;
+  return new PitchNetNoteReader(
+      pitchnet::ara::forModification(modification->copyPublishedNotes()), range);
+}
+
+bool PitchNetDocumentController::doIsPlaybackRegionContentAvailable(
+    const ARA::PlugIn::PlaybackRegion *playbackRegion,
+    ARA::ARAContentType type) noexcept {
+  return playbackRegion != nullptr &&
+         doIsAudioModificationContentAvailable(
+             playbackRegion->getAudioModification(), type);
+}
+
+ARA::ARAContentGrade PitchNetDocumentController::doGetPlaybackRegionContentGrade(
+    const ARA::PlugIn::PlaybackRegion *, ARA::ARAContentType) noexcept {
+  return ARA::kARAContentGradeAdjusted;
+}
+
+ARA::PlugIn::ContentReader *
+PitchNetDocumentController::doCreatePlaybackRegionContentReader(
+    ARA::PlugIn::PlaybackRegion *playbackRegion, ARA::ARAContentType type,
+    const ARA::ARAContentTimeRange *range) noexcept {
+  if (type != ARA::kARAContentTypeNotes || playbackRegion == nullptr)
+    return nullptr;
+  const auto *modification =
+      pitchNetModificationOf(playbackRegion->getAudioModification());
+  if (modification == nullptr)
+    return nullptr;
+  const pitchnet::ara::RegionWindow window{
+      playbackRegion->getStartInAudioModificationTime(),
+      playbackRegion->getDurationInAudioModificationTime(),
+      playbackRegion->getStartInPlaybackTime(),
+      playbackRegion->getDurationInPlaybackTime()};
+  return new PitchNetNoteReader(
+      pitchnet::ara::forRegion(modification->copyPublishedNotes(), window),
+      range);
 }
 
 juce::ARAAudioModification *PitchNetDocumentController::doCreateAudioModification(

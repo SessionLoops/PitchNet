@@ -502,6 +502,31 @@ protected:
   juce::ARAPlaybackRegion *
   doCreatePlaybackRegion(juce::ARAAudioModification *modification,
                          ARA::ARAPlaybackRegionHostRef hostRef) override;
+
+  // Notes (kARAContentTypeNotes) offered to the host: the notes of the
+  // modification's project as edited, for hosts that use them (align to a
+  // lead, harmonies, MIDI export). Only notes are offered; everything else
+  // answers "not available" as before. The playback-region reader maps them
+  // onto the host timeline through the region's window.
+  bool doIsAudioModificationContentAvailable(
+      const ARA::PlugIn::AudioModification *audioModification,
+      ARA::ARAContentType type) noexcept override;
+  ARA::ARAContentGrade doGetAudioModificationContentGrade(
+      const ARA::PlugIn::AudioModification *audioModification,
+      ARA::ARAContentType type) noexcept override;
+  ARA::PlugIn::ContentReader *doCreateAudioModificationContentReader(
+      ARA::PlugIn::AudioModification *audioModification,
+      ARA::ARAContentType type,
+      const ARA::ARAContentTimeRange *range) noexcept override;
+  bool doIsPlaybackRegionContentAvailable(
+      const ARA::PlugIn::PlaybackRegion *playbackRegion,
+      ARA::ARAContentType type) noexcept override;
+  ARA::ARAContentGrade doGetPlaybackRegionContentGrade(
+      const ARA::PlugIn::PlaybackRegion *playbackRegion,
+      ARA::ARAContentType type) noexcept override;
+  ARA::PlugIn::ContentReader *doCreatePlaybackRegionContentReader(
+      ARA::PlugIn::PlaybackRegion *playbackRegion, ARA::ARAContentType type,
+      const ARA::ARAContentTimeRange *range) noexcept override;
   bool doRestoreObjectsFromStream(
       juce::ARAInputStream &input,
       const juce::ARARestoreObjectsFilter *filter) noexcept override;

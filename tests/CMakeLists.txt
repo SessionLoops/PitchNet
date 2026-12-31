@@ -19,6 +19,7 @@ set(PITCHNET_TEST_SOURCES
     AraRegionSliceTests.cpp
     AraChordTrackTests.cpp
     AraTempoMapTests.cpp
+    AraNoteContentTests.cpp
     BreathSibilanceTests.cpp
     CanvasRenderQueueTests.cpp
     CommitPhaseAlignTests.cpp
