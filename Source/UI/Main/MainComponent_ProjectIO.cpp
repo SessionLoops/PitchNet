@@ -16,18 +16,57 @@
 #include "../../Utils/SHA256Utils.h"
 
 void MainComponent::openProjectFile(const juce::File &file) {
-  if (isLoadingAudio.load())
+  if (isHardFileOperationBlocked())
     return;
-  addRecentFile(file);
-
-  auto loadedProject = std::make_shared<Project>();
-  if (!ProjectSerializer::loadFromFile(*loadedProject, file)) {
-    StyledMessageBox::show(this, TR("dialog.open_failed"),
-                           TR("dialog.project_load_failed") + "\n" +
-                               file.getFullPathName(),
-                           StyledMessageBox::WarningIcon);
+  if (isRenderBusy()) {
+    juce::Component::SafePointer<MainComponent> safeThis(this);
+    queueOrRunFileOperation([safeThis, file]() {
+      if (safeThis != nullptr)
+        safeThis->openProjectFile(file);
+    });
     return;
   }
+  addRecentFile(file);
+
+  juce::Component::SafePointer<MainComponent> safeThis(this);
+  auto *self = this;
+  startFileOperation(
+      TR("progress.loading"),
+      [self, safeThis, file]()
+      {
+        auto loadedProject = std::make_shared<Project>();
+        const bool ok = ProjectSerializer::loadFromFile(
+            *loadedProject, file,
+            [self](double p)
+            {
+              self->setFileOperationProgress(p);
+            });
+
+        juce::MessageManager::callAsync(
+            [safeThis, file, ok, loadedProject = std::move(loadedProject)]() mutable
+            {
+              if (safeThis == nullptr)
+                return;
+
+              safeThis->finishFileOperation();
+              if (safeThis->resumePendingClose(true))
+                return;
+              if (!ok) {
+                StyledMessageBox::show(safeThis.getComponent(),
+                                       TR("dialog.open_failed"),
+                                       TR("dialog.project_load_failed") + "\n" +
+                                           file.getFullPathName(),
+                                       StyledMessageBox::WarningIcon);
+                return;
+              }
+
+              safeThis->finishOpenProjectFile(file, std::move(loadedProject));
+            });
+      });
+}
+
+void MainComponent::finishOpenProjectFile(
+    const juce::File &file, std::shared_ptr<Project> loadedProject) {
   loadedProject->setProjectFilePath(file);
   // A saved polyphonic take opens at once with its notes, drawn from their
   // saved levels; its masks are rebuilt in the background
@@ -365,7 +404,17 @@ void MainComponent::openProjectFile(const juce::File &file) {
 
 void MainComponent::loadAudioFile(const juce::File &file,
                                   std::optional<MidiReference::State> reference) {
-  if (isLoadingAudio.load())
+  if (isHardFileOperationBlocked())
+    return;
+  if (isRenderBusy()) {
+    juce::Component::SafePointer<MainComponent> safeThis(this);
+    queueOrRunFileOperation([safeThis, file, ref = std::move(reference)]() mutable {
+      if (safeThis != nullptr)
+        safeThis->loadAudioFile(file, std::move(ref));
+    });
+    return;
+  }
+  if (resumePendingClose(true))
     return;
   addRecentFile(file);
 
@@ -382,6 +431,7 @@ void MainComponent::loadAudioFile(const juce::File &file,
   juce::Component::SafePointer<MainComponent> safeThis(this);
   if (!editorController) {
     isLoadingAudio = false;
+    resumePendingClose(false);
     return;
   }
 
@@ -405,8 +455,11 @@ void MainComponent::loadAudioFile(const juce::File &file,
           safeThis->undoManager->clear();
 
         auto *project = safeThis->getProject();
-        if (!project)
+        if (!project) {
+          safeThis->isLoadingAudio = false;
+          safeThis->resumePendingClose(false);
           return;
+        }
         if (loadingParameters)
           project->setMidiReference(loadingParameters->midiReference);
         if (!safeThis->isPluginMode())
@@ -458,6 +511,8 @@ void MainComponent::loadAudioFile(const juce::File &file,
                   TR("error.vocoder_load_failed") + "\n" +
                       modelPath.getFullPathName() + "\n\n" +
                       TR("error.check_model_install"));
+              safeThis->isLoadingAudio = false;
+              safeThis->resumePendingClose(false);
               return;
             }
           } else {
@@ -466,6 +521,8 @@ void MainComponent::loadAudioFile(const juce::File &file,
                 TR("error.vocoder_not_found") + "\n" +
                     modelPath.getFullPathName() + "\n\n" +
                     TR("error.install_models"));
+            safeThis->isLoadingAudio = false;
+            safeThis->resumePendingClose(false);
             return;
           }
         }
@@ -475,11 +532,13 @@ void MainComponent::loadAudioFile(const juce::File &file,
 
         if (safeThis->isPluginMode())
           safeThis->notifyProjectDataChanged();
+        safeThis->resumePendingClose(true);
       },
       [safeThis]() {
         if (safeThis == nullptr)
           return;
         safeThis->isLoadingAudio = false;
+        safeThis->resumePendingClose(false);
       });
 }
 

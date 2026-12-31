@@ -40,6 +40,7 @@ set(PITCHNET_TEST_SOURCES
     PitchCurveEdgeTests.cpp
     PitchDriftTests.cpp
     PluginStateArchiveTests.cpp
+    ProjectSerializerProgressTests.cpp
     TimelineCoordinateTests.cpp
     TransportControllerLifetimeTests.cpp
     VisualWaveformEnvelopeTests.cpp
@@ -137,6 +138,11 @@ add_executable(ProjectFileUiTests ProjectFileUiTests.cpp)
 target_link_libraries(ProjectFileUiTests PRIVATE pitchnet_ui)
 target_compile_features(ProjectFileUiTests PRIVATE cxx_std_17)
 add_test(NAME ProjectFileUiTests COMMAND ProjectFileUiTests)
+
+add_executable(FileOperationUiTests FileOperationUiTests.cpp)
+target_link_libraries(FileOperationUiTests PRIVATE pitchnet_ui)
+target_compile_features(FileOperationUiTests PRIVATE cxx_std_17)
+add_test(NAME FileOperationUiTests COMMAND FileOperationUiTests)
 
 add_executable(McpServerTests McpServerTests.cpp)
 target_link_libraries(McpServerTests PRIVATE pitchnet_core)
