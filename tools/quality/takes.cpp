@@ -474,6 +474,7 @@ int main(int argc, char** argv)
     }
     juce::String error;
     if (!OnnxRuntime::initialise(&error)) std::printf("no ONNX Runtime: %s\n", error.toRawUTF8());
+    EditorController::errorDisplay = [](const juce::String& title, const juce::String& text) { std::fprintf(stderr, "%s: %s\n", title.toRawUTF8(), text.toRawUTF8()); };
     Editor editor;
     if (swift) editor.controller.setPitchDetectorType(PitchDetectorType::SwiftF0);   // (without RMVPE)
     struct Take { juce::String name; Buffer x; const Singer* singer = nullptr; double gain = 0; };

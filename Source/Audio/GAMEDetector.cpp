@@ -379,9 +379,13 @@ std::vector<GAMEDetector::NoteEvent> GAMEDetector::detectNotesWithProgress(
         runPieces(chunks.size(), chunksAtOnce, [&](size_t ci)
         {
             const auto &chunk = chunks[ci];
-            const std::vector<float> chunkWaveform(
+            std::vector<float> chunkWaveform(
                 waveform.begin() + chunk.startSample,
                 waveform.begin() + chunk.endSample);
+            // The encoder refuses less than one of its windows, which a very
+            // short clip or the end of a long one can be.
+            if (chunkWaveform.size() < MIN_CHUNK_SAMPLES)
+                chunkWaveform.resize(MIN_CHUNK_SAMPLES, 0.0f);
             double before = 0.0; // of this chunk, already in `finished`
             chunkNotes[ci] = processChunk(
                 chunkWaveform, chunk.startSample,

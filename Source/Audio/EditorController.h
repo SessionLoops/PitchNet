@@ -68,6 +68,11 @@ public:
     return playbackController.get();
   }
 
+  // Shows what went wrong, on the message thread: a window, or whatever a
+  // program without one (a test) puts in its place before it starts.
+  static std::function<void(const juce::String &title, const juce::String &text)> errorDisplay;
+  static void showError(const juce::String &title, const juce::String &text);
+
   void setPitchDetectorType(PitchDetectorType type)
   {
     pitchDetectorType = type;

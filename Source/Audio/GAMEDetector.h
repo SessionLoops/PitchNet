@@ -108,6 +108,7 @@ private:
 
     // Encoder max T=5000 frames → max ~50s per chunk
     static constexpr int MAX_ENCODER_FRAMES = 5000;
+    static constexpr size_t MIN_CHUNK_SAMPLES = 4410; // 100 ms
     // Samples per encoder frame (sampleRate * timestep = 441 at 44100/0.01)
     int samplesPerEncoderFrame() const { return static_cast<int>(modelSampleRate * timestep); }
     int maxChunkSamples() const { return MAX_ENCODER_FRAMES * samplesPerEncoderFrame(); }

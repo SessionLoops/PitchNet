@@ -175,6 +175,16 @@ std::unique_lock<std::mutex> lockModel(
 }
 } // namespace
 
+std::function<void(const juce::String &, const juce::String &)> EditorController::errorDisplay;
+
+void EditorController::showError(const juce::String &title, const juce::String &text)
+{
+  if (errorDisplay)
+    errorDisplay(title, text);
+  else
+    juce::AlertWindow::showMessageBoxAsync(juce::AlertWindow::WarningIcon, title, text);
+}
+
 EditorController::EditorController(bool enableAudioDevice)
 {
   project = std::make_unique<Project>();
@@ -1136,8 +1146,7 @@ void EditorController::reportAnalysisException(const juce::String &where,
   LOG(where + " threw: " + what);
   const auto detail = "\n\n" + TR("error.details") + "\n" + what.substring(0, 1000);
   juce::MessageManager::callAsync([detail]()
-                                  { juce::AlertWindow::showMessageBoxAsync(
-                                        juce::AlertWindow::WarningIcon, TR("error.inference_failed"),
+                                  { showError(TR("error.inference_failed"),
                                         TR("error.inference_failed") + detail); });
 }
 
@@ -1483,8 +1492,7 @@ void EditorController::analyzeAudioImpl(
                                      const juce::File &path)
   {
     juce::MessageManager::callAsync([modelName, path]()
-                                    { juce::AlertWindow::showMessageBoxAsync(
-                                          juce::AlertWindow::WarningIcon, TR("error.missing_model"),
+                                    { showError(TR("error.missing_model"),
                                           modelName + " " + TR("error.model_not_found_at") + "\n" +
                                               path.getFullPathName() + "\n\n" +
                                               TR("error.install_models")); });
@@ -1493,8 +1501,7 @@ void EditorController::analyzeAudioImpl(
                                         const juce::File &path)
   {
     juce::MessageManager::callAsync([modelName, path]()
-                                    { juce::AlertWindow::showMessageBoxAsync(
-                                          juce::AlertWindow::WarningIcon, TR("error.model_load_failed"),
+                                    { showError(TR("error.model_load_failed"),
                                           modelName + " " + TR("error.model_exists_but_failed") + "\n" +
                                               path.getFullPathName() + "\n\n" +
                                               TR("error.check_device_settings")); });
@@ -1774,8 +1781,7 @@ void EditorController::analyzeAudioImpl(
                                   pitchInferenceError.substring(0, 1000)
                             : juce::String();
     juce::MessageManager::callAsync([detail]()
-                                    { juce::AlertWindow::showMessageBoxAsync(
-                                          juce::AlertWindow::WarningIcon, TR("error.inference_failed"),
+                                    { showError(TR("error.inference_failed"),
                                           TR("error.f0_extraction_failed") + detail); });
     return;
   }
@@ -1897,8 +1903,7 @@ void EditorController::analyzeAudioImpl(
     else
     {
       juce::MessageManager::callAsync([modelPath]()
-                                      { juce::AlertWindow::showMessageBoxAsync(
-                                            juce::AlertWindow::WarningIcon, TR("error.inference_failed"),
+                                      { showError(TR("error.inference_failed"),
                                             TR("error.vocoder_load_failed") + "\n" +
                                                 modelPath.getFullPathName() + "\n\n" +
                                                 TR("error.check_model_install")); });
@@ -2666,8 +2671,7 @@ void EditorController::segmentIntoNotesImpl(Project &targetProject,
     }
 
     juce::MessageManager::callAsync([detail]()
-                                    { juce::AlertWindow::showMessageBoxAsync(
-                                          juce::AlertWindow::WarningIcon, TR("error.game_error"), detail); });
+                                    { showError(TR("error.game_error"), detail); });
     return;
   }
 
@@ -2736,8 +2740,7 @@ void EditorController::segmentIntoNotesImpl(Project &targetProject,
         LOG("GAME note detection failed: " + gameError);
         const auto detail = TR("error.details") + "\n" + gameError.substring(0, 1000);
         juce::MessageManager::callAsync([detail]()
-                                        { juce::AlertWindow::showMessageBoxAsync(
-                                              juce::AlertWindow::WarningIcon, TR("error.game_error"), detail); });
+                                        { showError(TR("error.game_error"), detail); });
         return;
       }
     }

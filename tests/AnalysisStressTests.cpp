@@ -231,6 +231,11 @@ int main(int argc, char** argv)
         std::cout << "skipped: no models here\n";
         return 0;
     }
+    EditorController::errorDisplay = [](const juce::String& title, const juce::String& text)
+    {
+        std::cerr << "error shown: " << title << ": " << text << "\n";
+        CHECK(false);
+    };
     juce::Random random(argc > 2 ? juce::String(argv[2]).getIntValue() : 1);
     std::cout << "as chords\n";
     oddSound(random, true);
