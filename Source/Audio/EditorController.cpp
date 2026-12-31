@@ -1562,6 +1562,21 @@ void EditorController::analyzeAudioImpl(
     extractedF0 = rmvpeModel->extractF0(samples, numSamples,
                                         audioData.sampleRate);
     pitchInferenceError = rmvpeModel->getLastError();
+    if (!extractedF0.empty() && swiftF0Model && swiftF0Model->isLoaded())
+    {
+      const auto swiftLock =
+          lockModel(models, swiftF0Model, &SharedInferenceModels::swiftF0,
+                    &SharedInferenceModels::swiftF0Mutex, shuttingDown);
+      if (shuttingDown.load())
+        return;
+      // RMVPE is a singing model and misses many guitar and bass notes:
+      // SwiftF0 fills in what it left out.
+      const auto other = swiftF0Model->extractF0(
+          samples, numSamples, audioData.sampleRate,
+          SwiftF0PitchDetector::DEFAULT_THRESHOLD, SwiftF0PitchDetector::F0_MIN,
+          SwiftF0PitchDetector::F0_MAX, true, true);
+      SwiftF0PitchDetector::fillGaps(extractedF0, 160.0 / 16000.0, other);
+    }
   }
   else if (detector == PitchDetectorType::FCPE)
   {

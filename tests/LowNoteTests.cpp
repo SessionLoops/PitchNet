@@ -69,5 +69,24 @@ int main()
 
     for (const float hz : run(std::vector<float>(static_cast<size_t>(2 * kRate), 0.0f), true))
         CHECK(hz == 0.0f);
+
+    // Read from both ends: nothing the first pass found changes, and the note
+    // starts no later.
+    std::vector<float> swell(static_cast<size_t>(kRate), 0.0f);
+    const auto tone = pluck(220.0);
+    for (size_t i = 0; i < swell.size() / 2; ++i)
+        swell[swell.size() / 2 + i] = tone[i] * std::min(1.0f, static_cast<float>(i) / (0.12f * kRate));
+    const auto one = run(swell, false);
+    const auto two = detector.extractF0(swell.data(), static_cast<int>(swell.size()), kRate,
+                                        SwiftF0PitchDetector::DEFAULT_THRESHOLD, SwiftF0PitchDetector::F0_MIN,
+                                        SwiftF0PitchDetector::F0_MAX, false, true);
+    CHECK(one.size() == two.size());
+    for (size_t i = 0; i < one.size(); ++i)
+        CHECK(one[i] <= 0.0f || one[i] == two[i]);
+
+    // Gaps in another detector's 10 ms curve.
+    std::vector<float> curve{0.0f, 0.0f, 300.0f, 0.0f};
+    SwiftF0PitchDetector::fillGaps(curve, 0.010, {100.0f, 100.0f, 0.0f});
+    CHECK(curve[0] == 100.0f && std::fabs(curve[1] - 100.0f) < 0.01f && curve[2] == 300.0f && curve[3] == 0.0f);
     return 0;
 }
