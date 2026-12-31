@@ -1683,8 +1683,11 @@ MainComponent::MainComponent(bool enableAudioDevice)
   {
     // Register after key mappings so JUCE invokes this listener first on Alt+<key>
     // (newest-first) and disarms the solo-Alt menu trigger before commands consume the key.
+    // Alt is also held for mouse actions (slope handles, free drags, scrolling),
+    // and letting go of it must not open a menu then. F10 and Alt+F always work.
     altMenuKeyListener.onTrigger = [this] {
-      if (commandManager != nullptr)
+      if (commandManager != nullptr &&
+          AccessibilityUI::ScreenReaderAnnouncer::isScreenReaderActive())
         commandManager->invokeDirectly(CommandIDs::openFileMenu, false);
     };
     addKeyListener(&altMenuKeyListener);

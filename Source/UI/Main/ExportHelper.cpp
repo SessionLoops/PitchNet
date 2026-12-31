@@ -199,16 +199,11 @@ public:
     exportButton.addListener(this);
   }
 
-  void focusFormatForScreenReader() {
-    if (!AccessibilityUI::ScreenReaderAnnouncer::isScreenReaderActive())
-      return;
-
+  // Without focus in the dialog, Enter and Tab do nothing there.
+  void focusFormat() {
     auto safeThis = juce::Component::SafePointer<ExportSettingsContent>(this);
     juce::MessageManager::callAsync([safeThis]
     {
-      if (!AccessibilityUI::ScreenReaderAnnouncer::isScreenReaderActive())
-        return;
-
       if (auto *self = safeThis.getComponent())
         if (self->isShowing())
           self->formatBox.grabKeyboardFocus();
@@ -411,7 +406,7 @@ void showExportSettingsDialogAsync(
     window->setVisible(true);
     window->toFront(false);
     window->enterModalState(false, nullptr, true);
-    content->focusFormatForScreenReader();
+    content->focusFormat();
   }
 }
 
