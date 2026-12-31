@@ -112,11 +112,11 @@ SettingsComponent::SettingsComponent(
   configureRowLabel(pitchDetectorLabel);
   addAndMakeVisible(pitchDetectorLabel);
 
-  pitchDetectorComboBox.addItem("RMVPE", 1);
+  pitchDetectorComboBox.addItem("SwiftF0 + RMVPE", 1);
   pitchDetectorComboBox.addItem("FCPE", 2);
   pitchDetectorComboBox.addItem("SwiftF0", 3);
   pitchDetectorComboBox.setSelectedId(
-      2, juce::dontSendNotification); // Default to FCPE
+      1, juce::dontSendNotification);
   pitchDetectorComboBox.addListener(this);
   pitchDetectorComboBox.applyStyle();
   addAndMakeVisible(pitchDetectorComboBox);

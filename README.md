@@ -13,7 +13,7 @@ PitchNet is distributed under the [GNU Affero General Public License, version 3]
 
 ## Overview
 
-PitchNet is a standalone app and audio plugin for editing pitch in a piano roll. For vocals it detects pitch with a neural pitch detector (SwiftF0 by default), segments notes with the GAME model, and resynthesizes edits through a neural vocoder (PC-NSF-HiFiGAN) or a classic PSOLA engine. For polyphonic recordings (chords, strums, ensembles) it separates the audio into individual notes that can be edited one at a time. Edits are previewed instantly and exported as audio or MIDI. The plugin supports ARA hosts and a capture workflow for hosts without ARA.
+PitchNet is a standalone app and audio plugin for editing pitch in a piano roll. For vocals it detects pitch with a neural pitch detector (SwiftF0, and RMVPE where SwiftF0 finds nothing), segments notes with the GAME model, and resynthesizes edits through a neural vocoder (PC-NSF-HiFiGAN) or a classic PSOLA engine. For polyphonic recordings (chords, strums, ensembles) it separates the audio into individual notes that can be edited one at a time. Edits are previewed instantly and exported as audio or MIDI. The plugin supports ARA hosts and a capture workflow for hosts without ARA.
 
 The user manual is at **[sessionloops.github.io/PitchNet](https://sessionloops.github.io/PitchNet/)** (source in [`docs/manual`](docs/manual)); the **?** button in the app's toolbar opens it.
 
@@ -22,7 +22,7 @@ The user manual is at **[sessionloops.github.io/PitchNet](https://sessionloops.g
 ### Vocals
 
 - Piano roll editing with Main, Note Separation, Pitch Drawing and Timing tools
-- Neural pitch detection (SwiftF0 default; FCPE and RMVPE also supported)
+- Neural pitch detection (SwiftF0 and RMVPE together)
 - GAME-based note segmentation
 - Per-note handles: fine pitch, pitch drift, pitch modulation (vibrato), left/right slope, amplitude, formant shift and Sibilant Balance
 - Fades and attack speed per note
@@ -97,7 +97,7 @@ them):
 - `basic_pitch_nmp.onnx` (polyphonic note evidence)
 - `yamnet.onnx` (input-type classifier: is the input a voice?)
 
-`rmvpe.onnx` (the RMVPE pitch detector) is used when present but is not required.
+`rmvpe.onnx` (the RMVPE pitch detector) fills in what SwiftF0 misses when it is present; without it SwiftF0 runs alone.
 
 Other runtime assets live in `Resources/lang`, `Resources/fonts` and `Resources/images`.
 

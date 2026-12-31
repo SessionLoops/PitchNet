@@ -28,6 +28,7 @@
 #include <complex>
 #include <cstdio>
 #include <functional>
+#include <mutex>
 #include <map>
 
 namespace
@@ -279,6 +280,7 @@ Score score(const Buffer& src, const Buffer& out, const std::vector<bool>& voice
 }
 
 // ---------- the editor's path ----------
+bool editor_times = false;   // --times: how long each step of the analysis takes
 struct Editor
 {
     EditorController controller{false};
@@ -289,8 +291,10 @@ struct Editor
         const auto file = juce::File::createTempFile(".wav");
         write(file, x);
         bool done = false;
-        controller.loadAudioFileAsync(file, [](double, const juce::String&) {}, [&](const juce::AudioBuffer<float>&) { done = true; }, [&] { done = true; });
-        const bool ok = waitFor([&] { return done; }, 300);
+        const auto t0 = juce::Time::getMillisecondCounterHiRes(); double before = t0; juce::String stage = "read"; std::mutex m;
+        const auto mark = [&](const juce::String& next) { const std::lock_guard<std::mutex> l(m); if (!editor_times || next == stage) return; const auto now = juce::Time::getMillisecondCounterHiRes(); std::printf("  %7.0f ms  %s\n", now - before, stage.toRawUTF8()); before = now; stage = next; };
+        controller.loadAudioFileAsync(file, [&](double, const juce::String& msg) { mark(msg); }, [&](const juce::AudioBuffer<float>&) { done = true; }, [&] { done = true; });
+        const bool ok = waitFor([&] { return done; }, 300); mark("end"); if (editor_times) std::printf("  %7.0f ms  all, for %.0f s of sound\n", juce::Time::getMillisecondCounterHiRes() - t0, x.size() / (double)kRate);
         juce::MessageManager::getInstance()->runDispatchLoopUntil(100);
         file.deleteFile();
         auto* p = controller.getProject();
@@ -460,18 +464,18 @@ int phraseMode(Editor& editor, const std::vector<std::pair<juce::String, Buffer>
 int main(int argc, char** argv)
 {
     juce::ScopedJuceInitialiser_GUI gui;
-    juce::StringArray files, engines{"psola", "neural"}, shifts{"-12", "-5", "5", "12"}; double seconds = 12; bool roundTrip = false, synthetic = false, phrase = false, few = false, classify = false, notes = false, rmvpe = false, room = false, noise = false, curve = false; juce::File keep;
+    juce::StringArray files, engines{"psola", "neural"}, shifts{"-12", "-5", "5", "12"}; double seconds = 12; bool roundTrip = false, synthetic = false, phrase = false, few = false, classify = false, notes = false, swift = false, room = false, noise = false, curve = false; juce::File keep;
     for (int i = 1; i < argc; ++i)
     {
         const juce::String a(argv[i]); const auto next = [&] { return juce::String(i + 1 < argc ? argv[++i] : ""); };
         if (a == "--engines") engines = juce::StringArray::fromTokens(next(), ",", ""); else if (a == "--shifts") shifts = juce::StringArray::fromTokens(next(), ",", "");
-        else if (a == "--seconds") seconds = next().getDoubleValue(); else if (a == "--roundtrip") roundTrip = true; else if (a == "--synthetic") synthetic = true; else if (a == "--phrase") phrase = true; else if (a == "--classify") classify = true; else if (a == "--notes") { notes = true; seconds = 1.0e6; } else if (a == "--f0") { notes = curve = true; seconds = 1.0e6; } else if (a == "--rmvpe") rmvpe = true; else if (a == "--room") room = true; else if (a == "--noise") noise = true; else if (a == "--few") phrase = few = true;
+        else if (a == "--seconds") seconds = next().getDoubleValue(); else if (a == "--roundtrip") roundTrip = true; else if (a == "--synthetic") synthetic = true; else if (a == "--phrase") phrase = true; else if (a == "--classify") classify = true; else if (a == "--notes") { notes = true; seconds = 1.0e6; } else if (a == "--f0") { notes = curve = true; seconds = 1.0e6; } else if (a == "--swift") swift = true; else if (a == "--times") editor_times = true; else if (a == "--room") room = true; else if (a == "--noise") noise = true; else if (a == "--few") phrase = few = true;
         else if (a == "--keep") { keep = juce::File(next()); keep.createDirectory(); } else files.add(a);
     }
     juce::String error;
     if (!OnnxRuntime::initialise(&error)) std::printf("no ONNX Runtime: %s\n", error.toRawUTF8());
     Editor editor;
-    if (rmvpe) editor.controller.setPitchDetectorType(PitchDetectorType::RMVPE);   // (chosen after the models were loaded, as in the settings)
+    if (swift) editor.controller.setPitchDetectorType(PitchDetectorType::SwiftF0);   // (without RMVPE)
     struct Take { juce::String name; Buffer x; const Singer* singer = nullptr; double gain = 0; };
     std::vector<Take> takes;
     if (synthetic) for (auto& s : kSingers) { auto x = sing(s, 1.0, 0); Take t; t.name = s.name; t.gain = x.back(); x.pop_back(); t.x = std::move(x); t.singer = &s; takes.push_back(std::move(t)); }
