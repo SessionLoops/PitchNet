@@ -47,22 +47,37 @@ public:
   /**
    * Extract F0 (Hz, 0 for unvoiced) at FRAME_TIME spacing.
    * Audio is resampled to 16 kHz internally.
+   *
+   * The model hears nothing below F0_MIN, which leaves out the lowest notes of
+   * a bass guitar (E1 is 41.2 Hz). lowNotes looks again with the sound an
+   * octave up and fills in notes under it, only where the first pass found none.
+   *
+   * The model is slow to call the start of a sung note voiced. bothWays reads
+   * the sound again from its end, where that start is a note dying away, and
+   * adds the frames only that pass found.
    */
   std::vector<float> extractF0(const float *audio, int numSamples,
                                int sampleRate,
                                float threshold = DEFAULT_THRESHOLD,
-                               float fmin = F0_MIN, float fmax = F0_MAX);
+                               float fmin = F0_MIN, float fmax = F0_MAX,
+                               bool lowNotes = false,
+                               bool bothWays = false);
 
   /** Per-frame confidence from the most recent extractF0() call. */
   const std::vector<float> &getLastConfidence() const { return lastConfidence; }
+
+  /** Puts this detector's frames where another's curve (frameTime seconds a
+   *  frame) found nothing. */
+  static void fillGaps(std::vector<float> &curve, double frameTime,
+                       const std::vector<float> &swiftF0);
 
 private:
   bool loaded = false;
   juce::String lastError;
   std::vector<float> lastConfidence;
 
-  std::vector<float> resampleTo16k(const float *audio, int numSamples,
-                                   int srcRate) const;
+  std::vector<float> resample(const float *audio, int numSamples, int srcRate,
+                              int destRate) const;
 
 #ifdef HAVE_ONNXRUNTIME
   std::unique_ptr<Ort::Env> onnxEnv;
@@ -71,5 +86,17 @@ private:
   // Runs the model on one window; fills pitch/confidence (frames of window).
   bool runWindow(const float *samples, int numSamples, float fmin, float fmax,
                  std::vector<float> &pitch, std::vector<float> &confidence);
+
+  // Runs it over the whole 16 kHz signal.
+  bool runWindows(const std::vector<float> &signal, float fmin, float fmax,
+                  std::vector<float> &f0, std::vector<float> &conf);
+
+  void fillBackwards(const std::vector<float> &signal, float threshold,
+                     float fmin, float fmax, std::vector<float> &f0,
+                     std::vector<float> &conf);
+
+  void fillLowNotes(const float *audio, int numSamples, int sampleRate,
+                    float threshold, std::vector<float> &f0,
+                    std::vector<float> &conf);
 #endif
 };

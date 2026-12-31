@@ -30,6 +30,9 @@ set(PITCHNET_TEST_SOURCES
     MidiReferenceTests.cpp
     NavigationShortcutsTests.cpp
     NoteGainCurveTests.cpp
+    LowNoteTests.cpp
+    PiecesTests.cpp
+    RmvpeTests.cpp
     NonAraLifecycleTests.cpp
     NoteUndoTests.cpp
     OfflineLockWaitTests.cpp
@@ -70,6 +73,11 @@ target_sources(PitchCurveEdgeTests PRIVATE
     ../Source/UI/PianoRoll/NoteSplitter.cpp)
 target_sources(NoteUndoTests PRIVATE
     ../Source/UI/PianoRoll/NoteSplitter.cpp)
+
+target_compile_definitions(RmvpeTests PRIVATE
+    PITCHNET_RMVPE_MODEL="${CMAKE_CURRENT_SOURCE_DIR}/../Resources/models/rmvpe.onnx")
+target_compile_definitions(LowNoteTests PRIVATE
+    PITCHNET_SWIFT_F0_MODEL="${CMAKE_CURRENT_SOURCE_DIR}/../Resources/models/swift_f0.onnx")
 
 # The capture state machine belongs to the plug-in rather than pitchnet_core.
 target_sources(NonAraLifecycleTests PRIVATE

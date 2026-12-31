@@ -2,6 +2,7 @@
 #include "../Utils/AppLogger.h"
 #include "../Utils/OnnxRuntime.h"
 #include "../Utils/OnnxThreading.h"
+#include "../Utils/Pieces.h"
 #include "../Utils/Localization.h"
 #include <algorithm>
 #include <cmath>
@@ -150,16 +151,17 @@ GAMEDetector::createSessionOptions(GPUProvider provider, int deviceId)
 
     options.SetGraphOptimizationLevel(
         GraphOptimizationLevel::ORT_ENABLE_ALL);
-    options.EnableCpuMemArena();
 
     if (provider == GPUProvider::CPU)
     {
+        // Without the arena a chunk's memory goes back when it ends.
+        options.DisableCpuMemArena();
         OnnxThreading::configure(options,
-                                 OnnxThreading::defaultIntraOpThreads());
-        options.EnableMemPattern();
+                                 OnnxThreading::fastCores(OnnxThreading::defaultIntraOpThreads()));
     }
     else
     {
+        options.EnableCpuMemArena();
         OnnxThreading::configure(options, 1);
     }
 
@@ -252,6 +254,7 @@ bool GAMEDetector::loadModels(const juce::File &gameDir, GPUProvider provider,
 
         onnxEnv = std::make_unique<Ort::Env>(ORT_LOGGING_LEVEL_WARNING,
                                              "GAMEDetector");
+        chunksAtOnce = provider == GPUProvider::CPU ? 4 : 1;
         auto heavyOpts = createSessionOptions(provider, deviceId);
         auto cpuHeavyOpts = createSessionOptions(GPUProvider::CPU, 0);
 
@@ -367,22 +370,37 @@ std::vector<GAMEDetector::NoteEvent> GAMEDetector::detectNotesWithProgress(
             " chunks (total " + juce::String(static_cast<int>(waveform.size())) + " samples)");
 
         // 3. Process each chunk and merge results
-        std::vector<NoteEvent> allNotes;
-        const double progressPerChunk = 0.90 / static_cast<double>(chunks.size());
-
-        for (size_t ci = 0; ci < chunks.size(); ++ci)
+        // On the processor a few chunks run at once, sharing one thread pool.
+        std::vector<std::vector<NoteEvent>> chunkNotes(chunks.size());
+        std::mutex progressMutex;
+        double finished = 0.0;
+        // The memory of one grows with the square of its length: about 1 GB for
+        // the longest, so only two of those at a time.
+        const bool longOnes = std::any_of(chunks.begin(), chunks.end(), [this](const ChunkRange &c)
+                                          { return c.endSample - c.startSample > maxChunkSamples() / 2; });
+        runPieces(chunks.size(), longOnes ? std::min(2, chunksAtOnce) : chunksAtOnce, [&](size_t ci)
         {
             const auto &chunk = chunks[ci];
-            std::vector<float> chunkWaveform(
+            const std::vector<float> chunkWaveform(
                 waveform.begin() + chunk.startSample,
                 waveform.begin() + chunk.endSample);
+            double before = 0.0; // of this chunk, already in `finished`
+            chunkNotes[ci] = processChunk(
+                chunkWaveform, chunk.startSample,
+                [&](double part)
+                {
+                    const std::lock_guard<std::mutex> lock(progressMutex);
+                    finished += part - before;
+                    before = part;
+                    if (progressCallback)
+                        progressCallback(0.05 + 0.90 * finished / static_cast<double>(chunks.size()));
+                },
+                0.0, 1.0);
+        });
 
-            double base = 0.05 + static_cast<double>(ci) * progressPerChunk;
-            auto chunkNotes = processChunk(chunkWaveform, chunk.startSample,
-                                           progressCallback, base, progressPerChunk);
-
-            allNotes.insert(allNotes.end(), chunkNotes.begin(), chunkNotes.end());
-        }
+        std::vector<NoteEvent> allNotes;
+        for (auto &notes : chunkNotes)
+            allNotes.insert(allNotes.end(), notes.begin(), notes.end());
 
         if (progressCallback)
             progressCallback(1.0);

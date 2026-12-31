@@ -13,6 +13,7 @@
 #include "../Utils/PitchCurveProcessor.h"
 #include "../Utils/PlatformPaths.h"
 #include "../Utils/OnnxRuntime.h"
+#include "Analysis/PitchGaps.h"
 #include "Analysis/InputTypeClassifier.h"
 #include "Analysis/YamnetVoiceTagger.h"
 #include "Polyphonic/BasicPitchEvidence.h"
@@ -63,6 +64,7 @@ struct SharedInferenceModels
   std::mutex loadMutex;
   std::mutex fcpeMutex;
   std::mutex rmvpeMutex;
+  int rmvpeUsers = 0; // analyses that need it now; under loadMutex
   std::mutex swiftF0Mutex;
   std::mutex gameMutex;
   std::shared_ptr<FCPEPitchDetector> fcpe = std::make_shared<FCPEPitchDetector>();
@@ -267,7 +269,6 @@ void EditorController::reloadInferenceModels(bool async)
   auto fcpePath = fcpeModelPath;
   auto melPath = melFilterbankPath;
   auto centPath = centTablePath;
-  auto rmvpePath = rmvpeModelPath;
   auto swiftF0Path = swiftF0ModelPath;
   auto basicPitchPath = basicPitchModelPath;
   auto yamnetPath = yamnetModelPath;
@@ -278,7 +279,6 @@ void EditorController::reloadInferenceModels(bool async)
                      fcpePath,
                      melPath,
                      centPath,
-                     rmvpePath,
                      swiftF0Path,
                      basicPitchPath,
                      yamnetPath,
@@ -350,24 +350,6 @@ void EditorController::reloadInferenceModels(bool async)
         LOG("FCPE model not found at: " + fcpePath.getFullPathName());
       }
 
-      if (!self->shuttingDown.load() && models->rmvpe && !models->rmvpe->isLoaded() &&
-          rmvpePath.existsAsFile())
-      {
-        if (self->shuttingDown.load())
-          return;
-        LOG("EditorController: loading RMVPE model (device " + device +
-            ", id " + juce::String(resolvedDeviceId) + ")...");
-        if (models->rmvpe->loadModel(rmvpePath, provider,
-                                      resolvedDeviceId))
-          LOG("RMVPE pitch detector loaded successfully");
-        else
-          LOG("Failed to load RMVPE model");
-      }
-      else if (models->rmvpe && !models->rmvpe->isLoaded())
-      {
-        LOG("RMVPE model not found at: " + rmvpePath.getFullPathName());
-      }
-
       if (!self->shuttingDown.load() && models->game && !models->game->isLoaded() &&
           gamePath.isDirectory())
       {
@@ -402,7 +384,6 @@ void EditorController::reloadInferenceModels(bool async)
     // Load all models in parallel — each operates on an independent object
     // with its own Ort::Env, so no shared state.
     std::thread fcpeThread;
-    std::thread rmvpeThread;
     std::thread gameThread;
 
     if (!self->shuttingDown.load() && models->fcpe && !models->fcpe->isLoaded() &&
@@ -424,27 +405,6 @@ void EditorController::reloadInferenceModels(bool async)
     else if (models->fcpe && !models->fcpe->isLoaded())
     {
       LOG("FCPE model not found at: " + fcpePath.getFullPathName());
-    }
-
-    if (!self->shuttingDown.load() && models->rmvpe && !models->rmvpe->isLoaded() &&
-        rmvpePath.existsAsFile())
-    {
-      rmvpeThread = std::thread([&]()
-                                {
-        if (self->shuttingDown.load())
-          return;
-        LOG("EditorController: loading RMVPE model (device " + device +
-            ", id " + juce::String(resolvedDeviceId) + ")...");
-        if (models->rmvpe->loadModel(rmvpePath, provider,
-                                      resolvedDeviceId)) {
-          LOG("RMVPE pitch detector loaded successfully");
-        } else {
-          LOG("Failed to load RMVPE model");
-        } });
-    }
-    else if (models->rmvpe && !models->rmvpe->isLoaded())
-    {
-      LOG("RMVPE model not found at: " + rmvpePath.getFullPathName());
     }
 
     if (!self->shuttingDown.load() && models->game && !models->game->isLoaded() &&
@@ -477,8 +437,6 @@ void EditorController::reloadInferenceModels(bool async)
     // Wait for all parallel loads to complete
     if (fcpeThread.joinable())
       fcpeThread.join();
-    if (rmvpeThread.joinable())
-      rmvpeThread.join();
     if (gameThread.joinable())
       gameThread.join();
   };
@@ -560,10 +518,59 @@ bool EditorController::isInferenceBusy() const
   return false;
 }
 
+std::vector<float> EditorController::runRmvpe(RMVPEPitchDetector &model, SharedInferenceModels *models,
+                                              const float *samples, int numSamples, int sampleRate,
+                                              const std::vector<char> &wanted)
+{
+  std::unique_lock<std::mutex> loadLock;
+  if (models != nullptr)
+  {
+    loadLock = lockShared(models->loadMutex, shuttingDown);
+    if (shuttingDown.load())
+      return {};
+    ++models->rmvpeUsers;
+  }
+  if (!model.isLoaded())
+  {
+    const auto provider = getProviderFromDevice(device);
+    std::unique_lock<std::mutex> directMLLock;
+    if (provider == GPUProvider::DirectML)
+      directMLLock = std::unique_lock<std::mutex>(OnnxRuntime::getDirectMLSessionMutex());
+    model.loadModel(rmvpeModelPath, provider, deviceId < 0 ? 0 : deviceId);
+  }
+  if (loadLock.owns_lock())
+    loadLock.unlock();
+
+  std::vector<float> f0;
+  {
+    std::unique_lock<std::mutex> modelLock;
+    if (models != nullptr)
+      modelLock = lockShared(models->rmvpeMutex, shuttingDown);
+    if (!shuttingDown.load())
+    {
+      f0 = model.extractF0(samples, numSamples, sampleRate, RMVPEPitchDetector::DEFAULT_THRESHOLD, wanted);
+      if (f0.empty())
+        LOG("RMVPE: " + model.getLastError() + "; SwiftF0 alone");
+    }
+  }
+
+  // The last of the tracks that wanted it lets it go.
+  if (models != nullptr)
+  {
+    const std::lock_guard<std::mutex> lock(models->loadMutex);
+    if (--models->rmvpeUsers == 0)
+      model.unload();
+  }
+  return f0;
+}
+
 PitchDetectorType EditorController::getEffectivePitchDetector() const
 {
   if (pitchDetectorType == PitchDetectorType::FCPE &&
       !fcpeModelPath.existsAsFile())
+    return PitchDetectorType::SwiftF0;
+  if (pitchDetectorType == PitchDetectorType::RMVPE &&
+      !rmvpeModelPath.existsAsFile())
     return PitchDetectorType::SwiftF0;
   return pitchDetectorType;
 }
@@ -574,9 +581,8 @@ bool EditorController::isSelectedPitchDetectorLoaded() const
   const std::lock_guard<std::mutex> lock(modelPtrMutex);
   if (detector == PitchDetectorType::FCPE)
     return fcpePitchDetector && fcpePitchDetector->isLoaded();
-  if (detector == PitchDetectorType::RMVPE)
-    return rmvpePitchDetector && rmvpePitchDetector->isLoaded();
-  if (detector == PitchDetectorType::SwiftF0)
+  // RMVPE is loaded by the analysis that needs it.
+  if (detector == PitchDetectorType::SwiftF0 || detector == PitchDetectorType::RMVPE)
     return swiftF0PitchDetector && swiftF0PitchDetector->isLoaded();
   return false;
 }
@@ -1490,20 +1496,7 @@ void EditorController::analyzeAudioImpl(
     LOG("fcpe.onnx not found at " + fcpeModelPath.getFullPathName() +
         "; using SwiftF0");
 
-  if (detector == PitchDetectorType::RMVPE)
-  {
-    if (!rmvpeModelPath.existsAsFile())
-    {
-      showMissingModelAndAbort("rmvpe.onnx", rmvpeModelPath);
-      return;
-    }
-    if (!rmvpeModel || !rmvpeModel->isLoaded())
-    {
-      showModelLoadFailedAndAbort("rmvpe.onnx", rmvpeModelPath);
-      return;
-    }
-  }
-  else if (detector == PitchDetectorType::FCPE)
+  if (detector == PitchDetectorType::FCPE)
   {
     if (!fcpeModelPath.existsAsFile())
     {
@@ -1526,7 +1519,7 @@ void EditorController::analyzeAudioImpl(
       return;
     }
   }
-  else if (detector == PitchDetectorType::SwiftF0)
+  else
   {
     if (!swiftF0ModelPath.existsAsFile())
     {
@@ -1554,14 +1547,39 @@ void EditorController::analyzeAudioImpl(
   juce::String pitchInferenceError;
   if (detector == PitchDetectorType::RMVPE)
   {
-    const auto modelLock =
-        lockModel(models, rmvpeModel, &SharedInferenceModels::rmvpe,
-                  &SharedInferenceModels::rmvpeMutex, shuttingDown);
-    if (shuttingDown.load())
-      return;
-    extractedF0 = rmvpeModel->extractF0(samples, numSamples,
-                                        audioData.sampleRate);
-    pitchInferenceError = rmvpeModel->getLastError();
+    // SwiftF0 goes first and RMVPE looks only where it found no pitch although
+    // something sounds. Together they beat either alone: RMVPE knows voices
+    // better, but misses many guitar and bass notes.
+    const int frames = static_cast<int>(static_cast<double>(numSamples) /
+                                        audioData.sampleRate * 100.0) + 1;
+    std::vector<float> first;
+    {
+      const auto modelLock =
+          lockModel(models, swiftF0Model, &SharedInferenceModels::swiftF0,
+                    &SharedInferenceModels::swiftF0Mutex, shuttingDown);
+      if (shuttingDown.load())
+        return;
+      first = swiftF0Model->extractF0(samples, numSamples, audioData.sampleRate,
+                                      SwiftF0PitchDetector::DEFAULT_THRESHOLD,
+                                      SwiftF0PitchDetector::F0_MIN,
+                                      SwiftF0PitchDetector::F0_MAX, true, true);
+      pitchInferenceError = swiftF0Model->getLastError();
+    }
+    if (!first.empty())
+    {
+      extractedF0.assign(static_cast<size_t>(frames), 0.0f);
+      SwiftF0PitchDetector::fillGaps(extractedF0, 0.010, first);
+      const auto gaps = pitchgaps::find(extractedF0, samples, numSamples, audioData.sampleRate);
+      if (rmvpeModel && std::find(gaps.begin(), gaps.end(), 1) != gaps.end())
+      {
+        const auto found = runRmvpe(*rmvpeModel, models.get(), samples, numSamples, audioData.sampleRate, gaps);
+        if (shuttingDown.load())
+          return;
+        for (size_t k = 0; k < std::min(extractedF0.size(), found.size()); ++k)
+          if (extractedF0[k] <= 0.0f)
+            extractedF0[k] = found[k];
+      }
+    }
   }
   else if (detector == PitchDetectorType::FCPE)
   {
@@ -1583,7 +1601,10 @@ void EditorController::analyzeAudioImpl(
       return;
     const auto t0 = std::chrono::steady_clock::now();
     extractedF0 =
-        swiftF0Model->extractF0(samples, numSamples, audioData.sampleRate);
+        swiftF0Model->extractF0(samples, numSamples, audioData.sampleRate,
+                                SwiftF0PitchDetector::DEFAULT_THRESHOLD,
+                                SwiftF0PitchDetector::F0_MIN,
+                                SwiftF0PitchDetector::F0_MAX, true, true);
     pitchInferenceError = swiftF0Model->getLastError();
     LOG("SwiftF0: " + juce::String(static_cast<int>(extractedF0.size())) +
         " frames in " +
@@ -1602,7 +1623,7 @@ void EditorController::analyzeAudioImpl(
   // so systems without a usable GPU do not fail with a misleading model-file
   // error. Keep the successful CPU detector for subsequent analyses.
   if (extractedF0.empty() &&
-      detector != PitchDetectorType::SwiftF0 &&
+      detector == PitchDetectorType::FCPE &&
       getProviderFromDevice(device) == GPUProvider::DirectML)
   {
     const auto detectorName =
@@ -1613,28 +1634,7 @@ void EditorController::analyzeAudioImpl(
         "; retrying with CPU");
 
     juce::String cpuRetryError;
-    if (detector == PitchDetectorType::RMVPE)
-    {
-      auto cpuDetector = std::make_unique<RMVPEPitchDetector>();
-      if (cpuDetector->loadModel(rmvpeModelPath, GPUProvider::CPU, 0))
-      {
-        auto cpuF0 = cpuDetector->extractF0(samples, numSamples,
-                                            audioData.sampleRate);
-        cpuRetryError = cpuDetector->getLastError();
-        if (!cpuF0.empty())
-        {
-          extractedF0 = std::move(cpuF0);
-          rmvpeModel = std::move(cpuDetector);
-          const std::lock_guard<std::mutex> lock(modelPtrMutex);
-          rmvpePitchDetector = rmvpeModel;
-        }
-      }
-      else
-      {
-        cpuRetryError = cpuDetector->getLastError();
-      }
-    }
-    else if (detector == PitchDetectorType::FCPE)
+    if (detector == PitchDetectorType::FCPE)
     {
       auto cpuDetector = std::make_unique<FCPEPitchDetector>();
       if (cpuDetector->loadModel(fcpeModelPath, melFilterbankPath,
