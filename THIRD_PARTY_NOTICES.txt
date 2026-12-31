@@ -266,6 +266,15 @@ Holm (CC BY 3.0, https://creativecommons.org/licenses/by/3.0/) and VSCO 2
 Community Edition by Versilian Studios and Ivy Audio (CC0 1.0). No audio from
 these libraries is distributed.
 
+Polyphonic note and share models (Resources/models/notenet.onnx, sharenet.onnx)
+Trained for this project on mixtures made from recorded single notes
+(tools/polyphonic/research/make_library.py lists every one). CC BY sources:
+jRhodes3c by Jeff Learman (CC BY 4.0, https://creativecommons.org/licenses/by/4.0/)
+and FluidR3 GM by Frank Wen as packaged in midi-js-soundfonts (CC BY 3.0,
+https://creativecommons.org/licenses/by/3.0/). The others, from Versilian
+Studios, Karoryfer Lecolds, D. Smolken and FreePats, are CC0 1.0. No audio from
+these libraries is distributed.
+
 SwiftF0 pitch model (Resources/models/swift_f0.onnx)
 Source: https://github.com/lars76/swift-f0
 Copyright (c) 2025-2026 Lars Nieradzik
