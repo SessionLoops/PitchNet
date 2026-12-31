@@ -20,6 +20,7 @@ namespace
 constexpr size_t kMaxLineBytes = 8 * 1024 * 1024;
 constexpr int kMaxClients = 16;
 constexpr int kPollMs = 100;
+constexpr int kSendStallMs = 5000; // nothing taken for this long: the other side is stuck
 constexpr int kClientReplyMs = 90000; // more than a command ever takes
 
 juce::File& folderOverride()
@@ -88,6 +89,19 @@ bool sendLine(juce::StreamingSocket& socket, const juce::String& line)
         if (sent < 0 && errno == EINTR)
             continue;
 #endif
+        // StreamingSocket::read leaves the socket non-blocking, so a line longer
+        // than the system's send buffer (small on macOS) goes out in pieces.
+#if JUCE_WINDOWS
+        const bool full = sent < 0 && WSAGetLastError() == WSAEWOULDBLOCK;
+#else
+        const bool full = sent < 0 && (errno == EAGAIN || errno == EWOULDBLOCK);
+#endif
+        if (full)
+        {
+            if (socket.waitUntilReady(false, kSendStallMs) > 0)
+                continue;
+            return false;
+        }
         if (sent <= 0)
             return false;
         data += sent;
