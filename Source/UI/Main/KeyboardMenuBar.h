@@ -10,6 +10,8 @@
 class KeyboardMenuBar : public juce::MenuBarComponent
 {
 public:
+  /** Called before a menu is opened from its name with the keyboard. */
+  std::function<void()> onOpening;
   /** Called when Escape is pressed on a menu name. */
   std::function<void()> onEscape;
 
@@ -46,6 +48,8 @@ public:
     if (key == juce::KeyPress::returnKey || key == juce::KeyPress::spaceKey ||
         key == juce::KeyPress::downKey)
     {
+      if (onOpening)
+        onOpening();
       showMenu(focused);
       return true;
     }

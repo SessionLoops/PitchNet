@@ -1,5 +1,5 @@
 #include "ScaleSelectionControl.h"
-#include "Accessibility/ScreenReaderAnnouncer.h"
+#include "Accessibility/AccessibleControlHelpers.h"
 #include "Components/PitchPopupMenu.h"
 #include "../Utils/Localization.h"
 #include <array>
@@ -135,23 +135,17 @@ void ScaleSelectionControl::showPopup()
             safeThis->previewScaleRoot(std::nullopt);
             safeThis->previewScaleMode(std::nullopt);
 
-            auto announceScale = [safeThis](bool cancelled)
+            // The button reads out the new scale when it gets focus back;
+            // this follows it.
+            const auto scaleHint = [&safeThis]
             {
-                if (!AccessibilityUI::ScreenReaderAnnouncer::isScreenReaderActive())
-                    return;
-                const auto label = safeThis->getTitle().isNotEmpty()
-                                       ? safeThis->getTitle()
-                                       : safeThis->getButtonText();
-                auto msg = cancelled ? (TR("dialog.cancel") + ", " + label) : label;
-                if (!cancelled && safeThis->getSpeechHint)
-                    if (const auto hint = safeThis->getSpeechHint(); hint.isNotEmpty())
-                        msg += ". " + hint;
-                AccessibilityUI::ScreenReaderAnnouncer::announce(*safeThis, msg);
+                return safeThis->getSpeechHint ? safeThis->getSpeechHint() : juce::String();
             };
 
             if (result == 0)
             {
-                announceScale(true);
+                AccessibilityUI::restoreAccessibilityFocusAfterPopup(
+                    *safeThis, TR("dialog.cancel"));
                 return;
             }
 
@@ -164,7 +158,7 @@ void ScaleSelectionControl::showPopup()
                     safeThis->onScaleRootChanged(safeThis->project->getScaleRootNote());
                 if (safeThis->onScaleModeChanged)
                     safeThis->onScaleModeChanged(safeThis->project->getPreferredScaleMode());
-                announceScale(false);
+                AccessibilityUI::restoreAccessibilityFocusAfterPopup(*safeThis, scaleHint());
                 return;
             }
             const int rootIndex = result - rootMenuBaseId;
@@ -172,7 +166,7 @@ void ScaleSelectionControl::showPopup()
                 rootIndex <= static_cast<int>(kRootLabels.size()))
             {
                 safeThis->setScaleRoot(rootIndex - 1);
-                announceScale(false);
+                AccessibilityUI::restoreAccessibilityFocusAfterPopup(*safeThis, scaleHint());
                 return;
             }
 
@@ -182,7 +176,7 @@ void ScaleSelectionControl::showPopup()
             {
                 safeThis->setScaleMode(
                     kModeOptions[static_cast<size_t>(modeIndex)].mode);
-                announceScale(false);
+                AccessibilityUI::restoreAccessibilityFocusAfterPopup(*safeThis, scaleHint());
             }
         });
 }

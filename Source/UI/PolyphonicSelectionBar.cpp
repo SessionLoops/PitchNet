@@ -177,6 +177,9 @@ void PolyphonicSelectionBar::setupBox(SliderBox &box)
 
 void PolyphonicSelectionBar::refreshLocalisedText()
 {
+    noteBox.setTitle(TR("tooltip.selection_note"));
+    centBox.setTitle(TR("tooltip.selection_cent"));
+    levelBox.setTitle(TR("tooltip.selection_level"));
     noteBox.setTooltip(TR("tooltip.selection_note"));
     centBox.setTooltip(TR("tooltip.selection_cent"));
     levelBox.setTooltip(TR("tooltip.selection_level"));

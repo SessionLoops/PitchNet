@@ -12,7 +12,10 @@ public:
         prepare(std::move(prepare)) {}
   void undo() override { if (prepare()) action->undo(); }
   void redo() override { if (prepare()) action->redo(); }
-  juce::String getName() const override { return action->getName() + " — " + label; }
+  juce::String getName() const override
+  {
+    return action->getName() + juce::String::fromUTF8(" \xE2\x80\x94 ") + label;
+  }
   bool belongsToContext(const juce::String& key) const override { return key == context; }
   bool requiresAudioResynthesis() const override { return action->requiresAudioResynthesis(); }
 private:

@@ -125,6 +125,10 @@ public:
   // manager). Ignored in plugin mode and for files that no longer exist.
   void openFileFromPath(const juce::File &file);
 
+  // Moves initial keyboard focus to the pitch editor when the standalone
+  // window finishes opening.
+  void focusInitialControl();
+
   // Plugin mode
   bool isPluginMode() const { return !enableAudioDeviceFlag; }
   // Settings only holds debug options in the plug-in, so release plug-ins
@@ -590,6 +594,57 @@ private:
   KeyboardMenuBar menuBar;
 #if JUCE_MAC
   juce::PopupMenu macExtraAppleMenuItems;
+#else
+  struct AltMenuKeyListener final : public juce::KeyListener
+  {
+    std::function<void()> onTrigger;
+    bool altWasDown = false;
+    bool altArmed = false;
+
+    bool keyPressed(const juce::KeyPress &, juce::Component *) override
+    {
+      // Disarm solo-Alt if any key combination (Alt+F, Alt+1, Alt+K, etc.) is pressed.
+      altArmed = false;
+      return false;
+    }
+
+    bool keyStateChanged(bool isKeyDown, juce::Component *) override
+    {
+      const auto mods = juce::ModifierKeys::getCurrentModifiersRealtime();
+      const bool altDown = mods.isAltDown();
+      const bool onlyAlt = altDown && !mods.isCtrlDown() && !mods.isShiftDown() &&
+                           !mods.isCommandDown() && !mods.isAnyMouseButtonDown();
+
+      if (isKeyDown)
+      {
+        if (onlyAlt && !altWasDown)
+          altArmed = true;
+        else if (!onlyAlt)
+          altArmed = false;
+        altWasDown = altDown;
+        return false;
+      }
+
+      const bool shouldTrigger = altArmed && altWasDown && !altDown &&
+                                 !mods.isCtrlDown() && !mods.isShiftDown() &&
+                                 !mods.isCommandDown() &&
+                                 juce::Process::isForegroundProcess();
+      altWasDown = altDown;
+      if (shouldTrigger)
+      {
+        altArmed = false;
+        if (onTrigger)
+          onTrigger();
+        return true;
+      }
+      if (!altDown)
+        altArmed = false;
+      return false;
+    }
+  };
+
+  AltMenuKeyListener altMenuKeyListener;
+  juce::Component::SafePointer<juce::Component> preMenuFocusComponent;
 #endif
   ToolbarComponent toolbar;
   WorkspaceComponent workspace;

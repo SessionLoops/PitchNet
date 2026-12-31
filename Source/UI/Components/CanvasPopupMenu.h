@@ -15,6 +15,12 @@ public:
         setColour(juce::PopupMenu::backgroundColourId, juce::Colours::transparentBlack);
     }
 
+    void preparePopupMenuWindow(juce::Component& newWindow) override
+    {
+        if (newWindow.getTitle().isEmpty())
+            newWindow.setTitle("Menu");
+    }
+
     void drawPopupMenuBackground(juce::Graphics&, int, int) override {}
     void drawResizableFrame(juce::Graphics&, int, int,
                             const juce::BorderSize<int>&) override {}

@@ -17,6 +17,27 @@ public:
         setColour(juce::PopupMenu::highlightedTextColourId, APP_COLOR_TEXT_PRIMARY);
     }
 
+    void setSelectFirstItemOnOpen(bool shouldSelect) noexcept { selectFirstItemOnOpen = shouldSelect; }
+    void setActiveMenuTitle(juce::String title) { activeMenuTitle = std::move(title); }
+
+    void preparePopupMenuWindow(juce::Component& newWindow) override
+    {
+        if (newWindow.getTitle().isEmpty())
+            newWindow.setTitle(activeMenuTitle.isNotEmpty() ? activeMenuTitle : juce::String("Menu"));
+
+        if (selectFirstItemOnOpen)
+        {
+            juce::Component::SafePointer<juce::Component> safeWindow(&newWindow);
+            juce::MessageManager::callAsync([safeWindow]() {
+                if (auto* window = safeWindow.getComponent(); window != nullptr && window->isShowing())
+                {
+                    if (auto* handler = window->getAccessibilityHandler())
+                        handler->getActions().invoke(juce::AccessibilityActionType::focus);
+                }
+            });
+        }
+    }
+
     void drawPopupMenuBackground(juce::Graphics& g, int width, int height) override
     {
         const auto bounds = juce::Rectangle<float>(
@@ -139,4 +160,8 @@ public:
     {
         return AppFont::getFont(14.0f);
     }
+
+private:
+    bool selectFirstItemOnOpen = false;
+    juce::String activeMenuTitle;
 };

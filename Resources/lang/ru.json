@@ -458,5 +458,6 @@
   "a11y.ref.interval_m7": "малая септима",
   "a11y.ref.interval_M7": "большая септима",
   "a11y.ref.interval_octave": "октава",
-  "a11y.ref.ms_short": "{sign}{ms} мс"
+  "a11y.ref.ms_short": "{sign}{ms} мс",
+  "a11y.no_edits_to_restore": "Нет изменений для сброса"
 }

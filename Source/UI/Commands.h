@@ -19,6 +19,8 @@ namespace CommandIDs
         exportAudio         = 0x2003,
         exportMidi          = 0x2004,
         quit                = 0x2005,
+        openFileMenu        = 0x2007,
+        openEditMenu        = 0x2008,
         
         // Edit Menu Commands (0x2010-0x201F)
         undo                = 0x2010,

@@ -4,6 +4,7 @@
 // =============================================================================
 
 #include "../MainComponent.h"
+#include "../Accessibility/AccessibleControlHelpers.h"
 #include "../../Audio/BreathSibilanceAnalysis.h"
 #include "../../Models/ProjectSerializer.h"
 #include "../../Utils/AppLogger.h"
@@ -349,7 +350,10 @@ void MainComponent::openProjectFile(const juce::File &file) {
                       return;
                     auto selected = fc.getResult();
                     safeThis->fileChooser.reset();
-                    if (selected.existsAsFile())
+                    if (selected == juce::File{})
+                      AccessibilityUI::restoreAccessibilityFocusAfterPopup(
+                          safeThis->pianoRoll, TR("dialog.cancel"));
+                    else if (selected.existsAsFile())
                       continueOpenWithAudio(selected);
                   });
             }));

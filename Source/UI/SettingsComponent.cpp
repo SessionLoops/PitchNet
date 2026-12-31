@@ -326,25 +326,27 @@ SettingsComponent::SettingsComponent(
     updateAudioDeviceTypes();
   }
 
-  // A screen reader reads each control's own title, not the label beside it.
-  const std::pair<juce::Component *, juce::Label *> labelledControls[] = {
-      {&deviceComboBox, &deviceLabel},
-      {&gpuDeviceComboBox, &gpuDeviceLabel},
-      {&pitchDetectorComboBox, &pitchDetectorLabel},
-      {&segmentsDebugToggle, &gameChunksDebugLabel},
-      {&gameValuesDebugToggle, &gameValuesDebugLabel},
-      {&noteFramesDebugToggle, &noteFramesDebugLabel},
-      {&uvInterpolationDebugToggle, &uvInterpolationDebugLabel},
-      {&actualF0DebugToggle, &actualF0DebugLabel},
-      {&cleanedF0DebugToggle, &cleanedF0DebugLabel},
-      {&vocoderF0DebugToggle, &vocoderF0DebugLabel},
-      {&audioDeviceTypeComboBox, &audioDeviceTypeLabel},
-      {&audioOutputComboBox, &audioOutputLabel},
-      {&sampleRateComboBox, &sampleRateLabel},
-      {&bufferSizeComboBox, &bufferSizeLabel},
-      {&outputChannelsComboBox, &outputChannelsLabel}};
-  for (const auto &[control, label] : labelledControls)
-    control->setTitle(label->getText());
+  deviceComboBox.setTitle(deviceLabel.getText());
+  gpuDeviceComboBox.setTitle(gpuDeviceLabel.getText());
+  pitchDetectorComboBox.setTitle(pitchDetectorLabel.getText());
+  audioDeviceTypeComboBox.setTitle(audioDeviceTypeLabel.getText());
+  audioOutputComboBox.setTitle(audioOutputLabel.getText());
+  sampleRateComboBox.setTitle(sampleRateLabel.getText());
+  bufferSizeComboBox.setTitle(bufferSizeLabel.getText());
+  outputChannelsComboBox.setTitle(outputChannelsLabel.getText());
+
+  auto configureDebugToggle = [](juce::ToggleButton &toggle, const juce::Label &label)
+  {
+    toggle.setTitle(label.getText());
+    toggle.setMouseClickGrabsKeyboardFocus(false);
+  };
+  configureDebugToggle(segmentsDebugToggle, gameChunksDebugLabel);
+  configureDebugToggle(gameValuesDebugToggle, gameValuesDebugLabel);
+  configureDebugToggle(noteFramesDebugToggle, noteFramesDebugLabel);
+  configureDebugToggle(uvInterpolationDebugToggle, uvInterpolationDebugLabel);
+  configureDebugToggle(actualF0DebugToggle, actualF0DebugLabel);
+  configureDebugToggle(cleanedF0DebugToggle, cleanedF0DebugLabel);
+  configureDebugToggle(vocoderF0DebugToggle, vocoderF0DebugLabel);
 
   activeTab = pluginMode ? SettingsTab::General : SettingsTab::Audio;
 
@@ -1449,6 +1451,22 @@ void SettingsComponent::refreshLocalisedText()
 
     updateAudioOutputDevices(true);
   }
+
+  deviceComboBox.setTitle(deviceLabel.getText());
+  gpuDeviceComboBox.setTitle(gpuDeviceLabel.getText());
+  pitchDetectorComboBox.setTitle(pitchDetectorLabel.getText());
+  audioDeviceTypeComboBox.setTitle(audioDeviceTypeLabel.getText());
+  audioOutputComboBox.setTitle(audioOutputLabel.getText());
+  sampleRateComboBox.setTitle(sampleRateLabel.getText());
+  bufferSizeComboBox.setTitle(bufferSizeLabel.getText());
+  outputChannelsComboBox.setTitle(outputChannelsLabel.getText());
+  segmentsDebugToggle.setTitle(gameChunksDebugLabel.getText());
+  gameValuesDebugToggle.setTitle(gameValuesDebugLabel.getText());
+  noteFramesDebugToggle.setTitle(noteFramesDebugLabel.getText());
+  uvInterpolationDebugToggle.setTitle(uvInterpolationDebugLabel.getText());
+  actualF0DebugToggle.setTitle(actualF0DebugLabel.getText());
+  cleanedF0DebugToggle.setTitle(cleanedF0DebugLabel.getText());
+  vocoderF0DebugToggle.setTitle(vocoderF0DebugLabel.getText());
 
   resized();
   repaint();
