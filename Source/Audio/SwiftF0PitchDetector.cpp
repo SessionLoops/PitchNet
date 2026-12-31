@@ -176,6 +176,35 @@ bool SwiftF0PitchDetector::runWindows(const std::vector<float> &signal,
   return true;
 }
 
+void SwiftF0PitchDetector::fillBackwards(const std::vector<float> &signal,
+                                         float threshold, float fmin,
+                                         float fmax, std::vector<float> &f0,
+                                         std::vector<float> &conf)
+{
+  // Padded to whole frames, so that frame k from the end is frame n-1-k.
+  const int n = static_cast<int>(f0.size());
+  std::vector<float> reversed(signal);
+  reversed.resize(static_cast<size_t>(n * HOP_SIZE), 0.0f);
+  std::reverse(reversed.begin(), reversed.end());
+  std::vector<float> back, backConf;
+  if (!runWindows(reversed, fmin, fmax, back, backConf) ||
+      static_cast<int>(back.size()) != n)
+    return;
+  std::reverse(back.begin(), back.end());
+  std::reverse(backConf.begin(), backConf.end());
+
+  for (int k = 0; k < n; ++k)
+  {
+    const auto i = static_cast<size_t>(k);
+    if (f0[i] <= 0.0f && backConf[i] >= threshold && std::isfinite(back[i]) &&
+        back[i] > 0.0f && !isSilent(signal, k))
+    {
+      f0[i] = back[i];
+      conf[i] = backConf[i];
+    }
+  }
+}
+
 void SwiftF0PitchDetector::fillLowNotes(const float *audio, int numSamples,
                                         int sampleRate, float threshold,
                                         std::vector<float> &f0,
@@ -235,7 +264,8 @@ std::vector<float> SwiftF0PitchDetector::extractF0(const float *audio,
                                                    int numSamples,
                                                    int sampleRate,
                                                    float threshold, float fmin,
-                                                   float fmax, bool lowNotes)
+                                                   float fmax, bool lowNotes,
+                                                   bool bothWays)
 {
   lastConfidence.clear();
 #ifdef HAVE_ONNXRUNTIME
@@ -284,6 +314,9 @@ std::vector<float> SwiftF0PitchDetector::extractF0(const float *audio,
         f0[static_cast<size_t>(f)] = 0.0f;
     }
 
+    if (bothWays)
+      fillBackwards(signal, threshold, fmin, fmax, f0, conf);
+
     if (lowNotes)
       fillLowNotes(audio, numSamples, sampleRate, threshold, f0, conf);
 
@@ -298,7 +331,7 @@ std::vector<float> SwiftF0PitchDetector::extractF0(const float *audio,
   }
 #else
   juce::ignoreUnused(audio, numSamples, sampleRate, threshold, fmin, fmax,
-                     lowNotes);
+                     lowNotes, bothWays);
   lastError = "ONNX Runtime is not available";
   return {};
 #endif

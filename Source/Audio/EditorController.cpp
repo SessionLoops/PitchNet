@@ -1648,7 +1648,7 @@ void EditorController::analyzeAudioImpl(
         swiftF0Model->extractF0(samples, numSamples, audioData.sampleRate,
                                 SwiftF0PitchDetector::DEFAULT_THRESHOLD,
                                 SwiftF0PitchDetector::F0_MIN,
-                                SwiftF0PitchDetector::F0_MAX, true);
+                                SwiftF0PitchDetector::F0_MAX, true, true);
     pitchInferenceError = swiftF0Model->getLastError();
     LOG("SwiftF0: " + juce::String(static_cast<int>(extractedF0.size())) +
         " frames in " +
