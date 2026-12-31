@@ -1,4 +1,5 @@
 #include "GpuDeviceList.h"
+#include "../Utils/OnnxRuntime.h"
 
 #include <cstring>
 #include <map>
@@ -322,6 +323,8 @@ bool hasGpuInference()
   }();
   return available;
 #elif defined(_WIN32) && defined(USE_DIRECTML) && defined(HAVE_ONNXRUNTIME)
+  if (!OnnxRuntime::isAvailable())
+    return false;
   try
   {
     for (const auto &provider : Ort::GetAvailableProviders())

@@ -50,6 +50,17 @@ struct MainViewTrackEntry {
   bool pinned = false;        // notes drawn on the canvas; never the active track
 };
 
+/** One clip (ARA playback region) on a track that has PitchNet, for commands
+ *  from outside the window. Times are the DAW's. */
+struct MainViewClipEntry {
+  juce::String key;
+  juce::String name;
+  juce::String track;
+  double startSeconds = 0.0;
+  double endSeconds = 0.0;
+  bool active = false; // the one the canvas shows
+};
+
 /** Track colour when the DAW sends none, or "Use DAW Track Color" is off. */
 constexpr juce::uint32 kDefaultTrackColour = 0xFFE6E6E6u;
 
@@ -83,7 +94,14 @@ public:
   virtual void setStatusMessage(const juce::String &message) = 0;
   virtual void showAnalysisProgress(double progress) = 0;
   virtual void hideAnalysisProgress() = 0;
+  // A render was already running when this window opened: shown as if it had
+  // been started here, until finishBackendRender().
+  virtual void showBackendRender() {}
   virtual void finishBackendRender(bool success) = 0;
+  // Lists every clip of the document, and shows one on the canvas (false: gone).
+  virtual void setClipAccess(
+      std::function<std::vector<MainViewClipEntry>()> /*list*/,
+      std::function<bool(const juce::String &)> /*open*/) {}
   virtual void setTrackPitchMacroTargets(
       std::function<std::vector<TrackPitchMacroTarget>()>) {}
   // The other tracks whose hits the timing macro can take as its grid.
@@ -213,4 +231,10 @@ public:
    * formant shift are changed via host automation.
    */
   virtual void triggerResynthesis() = 0;
+
+  /**
+   * Places initial focus on the primary workspace control (piano roll) when a
+   * screen reader is active. Returns true if focus was moved.
+   */
+  virtual bool focusInitialAccessibilityTarget() { return false; }
 };

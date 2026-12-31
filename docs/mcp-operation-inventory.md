@@ -1,5 +1,10 @@
 # PitchNet operation inventory (step 1 of MCP access)
 
+> **Status:** the operations marked "Yes" are built, except editing a whole track
+> at once (8.4), the plug-in's global pitch and formant (11.1), the Fourier Pitch
+> Filter (1.18) and capture (7.7). [ai-access.md](ai-access.md) lists the tools as
+> they are. The names and code locations below are from before that work.
+
 Every operation a user can do in PitchNet 1.0.5, where its code lives, and
 whether MCP should have it. Made by reading the source at commit `158b05c`;
 nothing was built or run, and no code was changed.

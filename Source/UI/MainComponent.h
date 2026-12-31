@@ -5,6 +5,8 @@
 #include <optional>
 
 #include "../Audio/EditorController.h"
+#include "../Commands/CommandRunner.h"
+#include "../Mcp/AppConnection.h"
 #include "../Audio/ResampledLoopAudition.h"
 #include "IMainView.h"
 #include "../Audio/IO/AudioFileManager.h"
@@ -88,7 +90,8 @@ class MainComponent : public juce::Component,
                       public juce::Timer,
                       public juce::FileDragAndDropTarget,
                       public juce::ApplicationCommandTarget,
-                      public IMainView {
+                      public IMainView,
+                      private CommandHost {
 public:
   explicit MainComponent(bool enableAudioDevice = true);
   ~MainComponent() override;
@@ -158,6 +161,7 @@ public:
   }
   void showAnalysisProgress(double progress) override;
   void hideAnalysisProgress() override;
+  void showBackendRender() override;
   void finishBackendRender(bool success) override;
   void setTrackPitchMacroTargets(
       std::function<std::vector<TrackPitchMacroTarget>()> callback) override {
@@ -223,6 +227,11 @@ public:
   }
   void setRecordControlVisible(bool visible) override {
     toolbar.setRecordControlVisible(visible);
+  }
+  void setClipAccess(std::function<std::vector<MainViewClipEntry>()> list,
+                     std::function<bool(const juce::String &)> open) override {
+    listClips = std::move(list);
+    openClip = std::move(open);
   }
   void updateTrackList(const std::vector<MainViewTrackEntry> &tracks,
                        const juce::String &activeKey) override;
@@ -316,7 +325,8 @@ public:
   void updateHostLoopRange(double startSeconds, double endSeconds,
                            bool enabled, bool hasRange) override;
   void notifyHostStopped() override; // Called when host stops playback
-  void triggerResynthesis() override; // Triggered by DAW parameter automation
+  void triggerResynthesis() override;
+  bool focusInitialAccessibilityTarget() override; // Triggered by DAW parameter automation
 
 private:
   void openFile();
@@ -490,6 +500,56 @@ private:
 
   void undo();
   void redo();
+
+  // CommandHost: the commands AI apps call work on this editor
+  // (Main/MainComponent_Commands.cpp).
+  Project *getCommandProject() override { return getProject(); }
+  PitchUndoManager *getCommandHistory() override { return undoManager; }
+  juce::String getCommandBusyReason() override;
+  bool didLastRenderSucceed() const override { return lastRenderSucceeded; }
+  void applyCommandAction(std::unique_ptr<UndoableAction> action) override;
+  std::function<void()> getLevelsChangedCallback() override;
+  bool splitNoteFromCommand(Note &note, int frame) override;
+  bool mergeNotesFromCommand(Note &first, Note &second) override;
+  void undoFromCommand() override;
+  void redoFromCommand() override;
+  std::function<void()> getPolyphonicEditsChangedCallback() override;
+  std::function<void()> getDetectionChangedCallback() override;
+  std::function<void()> getSettingsChangedCallback() override;
+  Chords getCommandChords() override { return pianoRoll.getChords(); }
+  MidiReference::Placement getCommandMidiPlacement() override { return pianoRoll.getMidiPlacement(); }
+  bool isInHost() const override { return isPluginMode(); }
+  bool usesClassicEngine() const override;
+  void useClassicEngine(bool classic) override;
+  void reanalyzeFromCommand(const AnalysisModeState &next) override { reanalyzeTake(next); }
+  bool hasUnsavedEdits() override;
+  juce::String openFromCommand(const juce::File &file) override;
+  juce::String saveAsFromCommand(const juce::File &file) override;
+  juce::String exportAudioFromCommand(const juce::File &file, const AudioExport &settings) override;
+  juce::String exportMidiFromCommand(const juce::File &file) override;
+  std::vector<Clip> getClips() override;
+  bool openClipFromCommand(const juce::String &id) override { return openClip && openClip(id); }
+  double getTimelineOffsetSeconds() override { return pianoRoll.projectToTimeline(0.0); }
+  Transport getTransport() override;
+  void playFromCommand() override { play(); }
+  void pauseFromCommand() override { pause(); }
+  void stopFromCommand() override { stop(); }
+  void seekFromCommand(double seconds) override { seek(seconds); }
+  void loopFromCommand(std::optional<std::pair<double, double>> range, bool enabled) override;
+  std::vector<juce::int64> getSelectedNoteIds() override;
+  void selectNotesFromCommand(const std::vector<juce::int64> &ids) override { pianoRoll.selectNotes(ids); }
+  void showRangeFromCommand(double fromSeconds, double toSeconds) override { pianoRoll.showTimeRange(fromSeconds, toSeconds); }
+  bool lastRenderSucceeded = true;
+  bool backendRenderRunning = false; // the plug-in's renders
+  // The plug-in shows another clip: what was read from the last one is out of date.
+  void projectReplaced();
+  std::function<std::vector<MainViewClipEntry>()> listClips;
+  std::function<bool(const juce::String &)> openClip;
+  CommandRunner commandRunner{*this};
+  std::unique_ptr<AppConnection::Server> aiConnection;
+  void setAiAccessAllowed(bool allowed); // and remembers it
+  bool openAiConnection();
+  void showAiEdit(const juce::String &command, const juce::var &result);
   // Shared by undo, redo and the note Restore menu, so all three process a
   // history change identically.
   void afterHistoryChange(bool requiresResynthesis);
@@ -552,6 +612,7 @@ private:
 
   std::unique_ptr<SettingsOverlay> settingsOverlay;
   std::unique_ptr<NavigationShortcutsOverlay> shortcutsOverlay;
+  juce::Component::SafePointer<juce::Component> preOverlayFocus;
   int appliedKeyMappingsVersion = -1;
   bool accessibilityCommandsRegistered = false;
   int screenReaderPollCounter = 0;

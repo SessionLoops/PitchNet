@@ -283,6 +283,22 @@ private:
   std::atomic<std::uint64_t> reloadGeneration{0};
   std::unique_ptr<Vocoder> vocoder;
   std::unique_ptr<IncrementalSynthesizer> incrementalSynth;
+  // Lets a queued message find out that this controller is gone.
+  std::shared_ptr<bool> lifetime = std::make_shared<bool>(true);
+  // Runs `message` on the message thread unless this controller is gone by
+  // then: a host can delete the plug-in with an analysis or render result
+  // queued (#51). For every message that uses the controller; callable from
+  // the controller's worker threads, which its destructor joins.
+  template <typename Message> void postIfAlive(Message &&message) const
+  {
+    juce::MessageManager::callAsync(
+        [alive = std::weak_ptr<bool>(lifetime),
+         message = std::forward<Message>(message)]() mutable
+        {
+          if (!alive.expired())
+            message();
+        });
+  }
   std::unique_ptr<PlaybackController> playbackController;
 
   juce::File fcpeModelPath;
@@ -362,9 +378,5 @@ private:
 
   // Async render state
 
-
-  // Queued messages hold it weakly: one that comes after this object is gone
-  // does nothing.
-  std::shared_ptr<int> aliveToken = std::make_shared<int>(0);
   JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(EditorController)
 };

@@ -8,7 +8,7 @@ if(CMAKE_HOST_APPLE AND NOT CMAKE_OSX_ARCHITECTURES)
         "macOS target architectures" FORCE)
 endif()
 
-project(PitchNet VERSION 1.0.5)
+project(PitchNet VERSION 1.1.0)
 
 # A plug-in lives inside someone else's process. Keep every symbol private
 # except the plug-in entry points (JUCE marks those itself). Without this,
@@ -38,6 +38,12 @@ if(CMAKE_SIZEOF_VOID_P AND NOT CMAKE_SIZEOF_VOID_P EQUAL 8)
         "Then delete the build directory and configure again - the bad "
         "compiler is cached.")
 endif()
+
+# Link the C++ runtime statically on Windows. A plug-in shares its host's
+# process, where an older msvcp140.dll may already be loaded; std::mutex from
+# VS 2022 17.10 or later then crashes on its first lock (possible cause of #52).
+# Set before any target is created: everything linked together must match.
+set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 
 include(FetchContent)
 include(cmake/Asio.cmake)
@@ -394,6 +400,8 @@ endif()
 # Add source files using GLOB_RECURSE
 file(GLOB_RECURSE PITCHNET_CORE_SOURCES CONFIGURE_DEPENDS
     "Source/Audio/*.cpp" "Source/Audio/*.h"
+    "Source/Commands/*.cpp" "Source/Commands/*.h"
+    "Source/Mcp/*.cpp" "Source/Mcp/*.h"
     "Source/Models/*.cpp" "Source/Models/*.h"
     "Source/Undo/*.cpp" "Source/Undo/*.h"
     "Source/Utils/*.cpp" "Source/Utils/*.h" "Source/Utils/*.mm"
@@ -540,17 +548,10 @@ if(ONNXRUNTIME_FOUND)
     target_include_directories(pitchnet_core PUBLIC ${ONNXRUNTIME_INCLUDE_DIR})
     target_link_libraries(pitchnet_core PUBLIC ${ONNXRUNTIME_LIBRARY})
     target_compile_definitions(pitchnet_core PUBLIC HAVE_ONNXRUNTIME=1)
-    if(APPLE)
+    # OnnxRuntime::initialise() takes the API from PitchNet's own copy instead of
+    # whichever ONNX Runtime the loader finds first.
+    if(APPLE OR WIN32)
         target_compile_definitions(pitchnet_core PUBLIC ORT_API_MANUAL_INIT=1)
-    endif()
-
-    if(WIN32 AND MSVC)
-        foreach(PITCHNET_TARGET PitchNet PitchNetPlugin_VST3 PitchNetPlugin_AAX)
-            if(TARGET ${PITCHNET_TARGET})
-                target_link_options(${PITCHNET_TARGET} PRIVATE "/DELAYLOAD:onnxruntime.dll")
-                target_link_libraries(${PITCHNET_TARGET} PRIVATE delayimp)
-            endif()
-        endforeach()
     endif()
 
     if(WIN32 AND MSVC)

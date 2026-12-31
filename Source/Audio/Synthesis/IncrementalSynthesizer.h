@@ -8,7 +8,6 @@
 #include <atomic>
 #include <functional>
 #include <memory>
-#include <thread>
 #include <vector>
 
 /**
@@ -39,7 +38,7 @@ public:
                         CompleteCallback onComplete);
 
   void cancel();
-  bool isSynthesizing() const { return isBusy.load(); }
+  bool isSynthesizing() const { return state->isBusy.load(); }
 
 private:
   /// Compute synthesis range: find voiced segments overlapping dirty range,
@@ -68,15 +67,16 @@ private:
   SynthesisEngineType synthesisEngine = SynthesisEngineType::Vocoder;
   PsolaSynthesizer psola;
 
+  // What a render still under way may touch once this object is gone: its
+  // later stages run on other threads and as messages, so they hold this and
+  // never `this`.
+  struct State {
+    std::atomic<uint64_t> jobId{0};
+    std::atomic<bool> isBusy{false};
+    std::atomic<bool> alive{true};
+  };
+  std::shared_ptr<State> state = std::make_shared<State>();
   std::shared_ptr<std::atomic<bool>> cancelFlag;
-  std::atomic<uint64_t> jobId{0};
-  std::atomic<bool> isBusy{false};
 
-  std::thread applyThread;
-
-
-  // Queued messages hold it weakly: one that comes after this object is gone
-  // does nothing.
-  std::shared_ptr<int> aliveToken = std::make_shared<int>(0);
   JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(IncrementalSynthesizer)
 };

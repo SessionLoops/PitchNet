@@ -159,11 +159,12 @@ public:
     MultiNoteMidiNudgeAction(Project &project, const std::vector<Note *> &notes,
                              std::vector<float> oldMidis,
                              std::vector<float> newMidis,
-                             std::function<void(const std::vector<Note *> &)> onNotesChanged = nullptr)
+                             std::function<void(const std::vector<Note *> &)> onNotesChanged = nullptr,
+                             juce::String name = "Nudge Note Pitch")
         : project(project), noteRefs(notes),
           oldMidis(std::move(oldMidis)),
           newMidis(std::move(newMidis)),
-          onNotesChanged(std::move(onNotesChanged)) {}
+          onNotesChanged(std::move(onNotesChanged)), name(std::move(name)) {}
 
     void undo() override
     {
@@ -195,7 +196,7 @@ public:
             onNotesChanged(notes);
     }
 
-    juce::String getName() const override { return "Nudge Note Pitch"; }
+    juce::String getName() const override { return name; }
 
 private:
     Project &project;
@@ -203,6 +204,7 @@ private:
     std::vector<float> oldMidis;
     std::vector<float> newMidis;
     std::function<void(const std::vector<Note *> &)> onNotesChanged;
+    juce::String name;
 };
 
 /**

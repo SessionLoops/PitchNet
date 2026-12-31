@@ -307,6 +307,12 @@ void EditorController::reloadInferenceModels(bool async)
     if (!self || self->shuttingDown.load())
       return;
 
+    if (!OnnxRuntime::isAvailable())
+    {
+      LOG("EditorController: ONNX Runtime is not available, no models loaded");
+      return;
+    }
+
     // SwiftF0 is a ~135 KB CPU model that loads in milliseconds; load it
     // inline before the GPU models.
     if (models->swiftF0 && !models->swiftF0->isLoaded())
@@ -734,9 +740,9 @@ void EditorController::loadAudioFileAsync(
     juce::AudioBuffer<float> originalWaveform;
     originalWaveform.makeCopyOf(audioData.waveform);
 
-    juce::MessageManager::callAsync(
-        [this, alive = std::weak_ptr<int>(aliveToken), project = std::move(newProject),
-         original = std::move(originalWaveform), onComplete]() mutable { if (alive.expired()) return;
+    postIfAlive(
+        [this, project = std::move(newProject),
+         original = std::move(originalWaveform), onComplete]() mutable {
           setProject(std::move(project));
           isLoadingAudio = false;
           if (onComplete)
@@ -866,9 +872,9 @@ void EditorController::setHostAudioAsync(
     juce::AudioBuffer<float> originalWaveform;
     originalWaveform.makeCopyOf(projectCopy->getAudioData().waveform);
 
-    juce::MessageManager::callAsync(
-        [this, alive = std::weak_ptr<int>(aliveToken), project = std::move(projectCopy),
-         original = std::move(originalWaveform), onComplete, jobId]() mutable { if (alive.expired()) return;
+    postIfAlive(
+        [this, project = std::move(projectCopy),
+         original = std::move(originalWaveform), onComplete, jobId]() mutable {
           if (hostAnalysisJobId.load() != jobId)
             return;
           setProject(std::move(project));
@@ -937,8 +943,8 @@ void EditorController::classifyHostAudioAsync(
     }
 
     const bool done = !superseded() && states.size() == clips.size();
-    juce::MessageManager::callAsync(
-        [this, alive = std::weak_ptr<int>(aliveToken), states = std::move(states), onComplete, jobId, done]() mutable { if (alive.expired()) return;
+    postIfAlive(
+        [this, states = std::move(states), onComplete, jobId, done]() mutable {
           if (hostAnalysisJobId.load() != jobId)
             return;
           isLoadingAudio = false;
@@ -1055,8 +1061,11 @@ void EditorController::resynthesizeIncrementalAsync(
             LOG("Vocoder render failed on every device; switching synthesis "
                 "engine to PSOLA");
             juce::MessageManager::callAsync(
-                [this, alive = std::weak_ptr<int>(aliveToken), projectPtr, pending, onComplete, isPluginMode]()
-                { if (alive.expired()) return;
+                [this, lifetime = std::weak_ptr<bool>(lifetime), projectPtr,
+                 pending, onComplete, isPluginMode]()
+                {
+                  if (lifetime.expired())
+                    return;
                   setSynthesisEngineType(SynthesisEngineType::Psola);
                   if (onSynthesisEngineFallback)
                     onSynthesisEngineFallback(SynthesisEngineType::Psola);
@@ -1068,10 +1077,14 @@ void EditorController::resynthesizeIncrementalAsync(
 
           if (pending->exchange(false))
           {
-            juce::MessageManager::callAsync([this, alive = std::weak_ptr<int>(aliveToken), projectPtr, pending, onComplete,
-                                             audioEnginePtr, isPluginMode]()
-                                            { if (alive.expired()) return; resynthesizeIncrementalAsync(*projectPtr, nullptr, onComplete,
-                                                                           *pending, isPluginMode); });
+            juce::MessageManager::callAsync(
+              [this, lifetime = std::weak_ptr<bool>(lifetime), projectPtr,
+               pending, onComplete, isPluginMode]()
+              {
+                if (!lifetime.expired())
+                  resynthesizeIncrementalAsync(*projectPtr, nullptr, onComplete,
+                                               *pending, isPluginMode);
+              });
           }
           else if (onComplete)
           {
@@ -1098,10 +1111,14 @@ void EditorController::resynthesizeIncrementalAsync(
 
         if (pending->exchange(false))
         {
-          juce::MessageManager::callAsync([this, alive = std::weak_ptr<int>(aliveToken), projectPtr, pending, onComplete,
-                                           audioEnginePtr, isPluginMode]()
-                                          { if (alive.expired()) return; resynthesizeIncrementalAsync(*projectPtr, nullptr, onComplete,
-                                                                         *pending, isPluginMode); });
+          juce::MessageManager::callAsync(
+              [this, lifetime = std::weak_ptr<bool>(lifetime), projectPtr,
+               pending, onComplete, isPluginMode]()
+              {
+                if (!lifetime.expired())
+                  resynthesizeIncrementalAsync(*projectPtr, nullptr, onComplete,
+                                               *pending, isPluginMode);
+              });
         }
       });
 }
@@ -1116,9 +1133,9 @@ bool EditorController::switchToClassicIfVocoderOnCpu()
   setSynthesisEngineType(SynthesisEngineType::Psola);
   LOG("Vocoder loaded on CPU after a GPU provider failed; synthesis engine "
       "switched to PSOLA");
-  juce::MessageManager::callAsync(
-      [this, alive = std::weak_ptr<int>(aliveToken)]()
-      { if (alive.expired()) return;
+  postIfAlive(
+      [this]()
+      {
         if (onSynthesisEngineFallback)
           onSynthesisEngineFallback(SynthesisEngineType::Psola);
       });
@@ -1936,8 +1953,8 @@ void EditorController::analyzeAudioAsync(
     if (shuttingDown.load())
       return;
 
-    juce::MessageManager::callAsync([this, alive = std::weak_ptr<int>(aliveToken), projectCopy, onProjectReady,
-                                     onProjectChanged]() { if (alive.expired()) return;
+    postIfAlive([this, projectCopy, onProjectReady,
+                                     onProjectChanged]() {
       if (!project)
         return;
 
@@ -2021,8 +2038,8 @@ void EditorController::reanalyzeAsync(
     if (finished)
       audioData.originalWaveform.makeCopyOf(audioData.waveform);
 
-    juce::MessageManager::callAsync(
-        [this, alive = std::weak_ptr<int>(aliveToken), copy, finished, onComplete = std::move(onComplete)]() { if (alive.expired()) return;
+    postIfAlive(
+        [this, copy, finished, onComplete = std::move(onComplete)]() {
           isLoadingAudio = false;
           if (onComplete)
             onComplete(finished ? std::make_unique<Project>(std::move(*copy))
@@ -2286,8 +2303,8 @@ void EditorController::restorePolyphonicAsync(
       reportAnalysisException("restorePolyphonic", "unknown error");
     }
 
-    juce::MessageManager::callAsync(
-        [this, alive = std::weak_ptr<int>(aliveToken), restored, onComplete = std::move(onComplete)]() { if (alive.expired()) return;
+    postIfAlive(
+        [this, restored, onComplete = std::move(onComplete)]() {
           isLoadingAudio = false;
           if (onComplete)
             onComplete(restored);
@@ -2406,7 +2423,7 @@ void EditorController::startPolyphonicRender()
     {
       LOG("Polyphonic render failed");
     }
-    juce::MessageManager::callAsync([this, alive = std::weak_ptr<int>(aliveToken), take, result, rendered, edits]() { if (alive.expired()) return;
+    postIfAlive([this, take, result, rendered, edits]() {
       finishPolyphonicRender(take, result, rendered, edits);
     }); });
 }
@@ -2494,8 +2511,8 @@ void EditorController::prerenderPolyphonicNotesAsync(
       }
       if (buffer.getNumSamples() == 0 || cancel->load())
         continue;
-      juce::MessageManager::callAsync(
-          [this, alive = std::weak_ptr<int>(aliveToken), note, buffer = std::move(buffer), startSeconds, onNote, generation]() mutable { if (alive.expired()) return;
+      postIfAlive(
+          [this, note, buffer = std::move(buffer), startSeconds, onNote, generation]() mutable {
             if (!shuttingDown.load() && generation == prerenderGeneration && onNote)
               onNote(note, std::move(buffer), startSeconds);
           });
@@ -2547,9 +2564,9 @@ void EditorController::startPolyphonicAudition(AuditionRequest request)
     {
       LOG("Polyphonic audition render failed");
     }
-    juce::MessageManager::callAsync(
-        [this, alive = std::weak_ptr<int>(aliveToken), mono = std::move(mono), onReady = std::move(request.onReady),
-         generation]() mutable { if (alive.expired()) return;
+    postIfAlive(
+        [this, mono = std::move(mono), onReady = std::move(request.onReady),
+         generation]() mutable {
           auditionRunning = false;
           if (shuttingDown.load())
             return;
@@ -2580,8 +2597,8 @@ void EditorController::segmentIntoNotesAsync(
     auto projectCopy = std::make_shared<Project>(*project);
     segmentIntoNotes(*projectCopy);
 
-    juce::MessageManager::callAsync([this, alive = std::weak_ptr<int>(aliveToken), projectCopy, onProjectReady,
-                                     onNotesChanged]() { if (alive.expired()) return;
+    postIfAlive([this, projectCopy, onProjectReady,
+                                     onNotesChanged]() {
       if (!project)
         return;
 

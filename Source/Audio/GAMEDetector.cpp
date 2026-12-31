@@ -225,6 +225,12 @@ bool GAMEDetector::loadModels(const juce::File &gameDir, GPUProvider provider,
                               int deviceId)
 {
 #ifdef HAVE_ONNXRUNTIME
+    if (!OnnxRuntime::isAvailable())
+    {
+        LOG("GAME models not loaded: ONNX Runtime is not available");
+        return false;
+    }
+
     if (!gameDir.isDirectory())
     {
         LOG("GAME model directory not found: " + gameDir.getFullPathName());

@@ -3,7 +3,6 @@
 #include "../Audio/BreathSibilanceAnalysis.h"
 #include "../Audio/EditorController.h"
 #include "../Undo/PitchUndoManager.h"
-#include "../Models/ProjectModificationRanges.h"
 #include "../Models/PolyphonicTake.h"
 #include "../Models/ProjectSerializer.h"
 #include "../Models/ProjectTimelineOffset.h"
@@ -295,8 +294,8 @@ PitchNetAudioProcessor::PitchNetAudioProcessor()
   juce::String onnxRuntimeError;
   if (!OnnxRuntime::initialise(&onnxRuntimeError))
   {
+    // The editor reports this when it opens (MainComponent).
     DBG("PitchNet: failed to initialise ONNX Runtime: " + onnxRuntimeError);
-    jassertfalse;
   }
 
   // Cache raw parameter pointers for lock-free audio-thread access
@@ -1561,7 +1560,7 @@ void PitchNetAudioProcessor::startCapturePolyphonicRestore() {
         *pending, std::move(*source), rate, cancel.get());
     if (cancel->load())
       return;
-    juce::MessageManager::callAsync([this, alive = std::weak_ptr<int>(aliveToken), pending, restored, cancel]() { if (alive.expired()) return;
+    juce::MessageManager::callAsync([this, alive = std::weak_ptr<bool>(messageLifetime), pending, restored, cancel]() { if (alive.expired()) return;
       if (!cancel->load())
         finishCapturePolyphonicRestore(pending, restored);
     });
@@ -1941,15 +1940,19 @@ void PitchNetAudioProcessor::requestPluginProjectRender(
       target != nullptr || (canvasShowsActiveAraRegion && activeRegionKey.isNotEmpty());
 #endif
 
-  if (renderActiveAraRegion) {
-    if (!regionCanvasController)
-      regionCanvasController = makeAnalysisController();
-  } else if (!araAnalysisController) {
+  // Clips on the canvas share one render controller, one clip at a time.
+  const bool canvasRender = renderActiveAraRegion && target == nullptr;
+  if (canvasRender) {
+    if (!canvasRenders.begin(activeRegionKey, activeModification))
+      return; // Another clip is rendering; this one follows it.
+    if (!canvasRenderController)
+      canvasRenderController = makeAnalysisController();
+  } else if (!renderActiveAraRegion && !araAnalysisController) {
     araAnalysisController = makeAnalysisController();
   }
 
-  auto *controller = renderActiveAraRegion ? regionCanvasController.get()
-                                           : araAnalysisController.get();
+  auto *controller = canvasRender ? canvasRenderController.get()
+                                  : araAnalysisController.get();
   juce::String targetKey;
 #if JucePlugin_Enable_ARA
   if (target != nullptr) {
@@ -1994,17 +1997,6 @@ void PitchNetAudioProcessor::requestPluginProjectRender(
       ? projectToRender.getAudioData().waveform.getNumSamples() /
           double(std::max(1, projectToRender.getAudioData().sampleRate))
       : activeRegionEndSeconds;
-  std::vector<juce::Range<int>> renderChangedSampleRanges;
-#if JucePlugin_Enable_ARA
-  if (renderActiveAraRegion) {
-    const auto &audioData = projectToRender.getAudioData();
-    const double renderRate =
-        audioData.sampleRate > 0 ? static_cast<double>(audioData.sampleRate)
-                                 : hostSampleRate;
-    renderChangedSampleRanges =
-        collectDirtyModificationSampleRanges(projectToRender, renderRate);
-  }
-#endif
   auto &pendingRerun =
       target != nullptr ? modificationRenders[targetKey].pending
       : renderActiveAraRegion ? regionCanvasRenderPendingRerun : araRenderPendingRerun;
@@ -2017,17 +2009,26 @@ void PitchNetAudioProcessor::requestPluginProjectRender(
             view->setStatusMessage(message);
         });
       },
-      [this, controller, renderActiveAraRegion, renderRegionKey, renderRegionRevision,
+      [this, controller, renderActiveAraRegion, canvasRender, renderRegionKey, renderRegionRevision,
        renderModification, renderStartSampleInModification,
-       renderRegionStartSeconds, renderRegionEndSeconds,
-       renderChangedSampleRanges, target](bool success) {
+       renderRegionStartSeconds, renderRegionEndSeconds, target](bool success) {
         if (renderActiveAraRegion) {
           const auto current = araRegions.find(renderRegionKey);
           if (current == araRegions.end() ||
               current->second.revision != renderRegionRevision) {
-            if (target != nullptr) modificationRenders[renderRegionKey].pending.store(false);
-            else regionCanvasRenderPendingRerun.store(false);
-            return; // The host split/replaced this project's note and audio data.
+            // The project's data was replaced, or a track-wide edit rendered it
+            // meanwhile: this result is stale.
+            if (target != nullptr) {
+              modificationRenders[renderRegionKey].pending.store(false);
+              return;
+            }
+            regionCanvasRenderPendingRerun.store(false);
+            // Render the clip again as it is now, unless it is gone.
+            if (current != araRegions.end())
+              canvasRenders.enqueue(renderRegionKey, renderModification);
+            if (!startNextCanvasRender() && mainComponent != nullptr)
+              mainComponent->finishBackendRender(false);
+            return;
           }
         }
         auto *renderedProject = controller != nullptr ? controller->getProject()
@@ -2086,28 +2087,16 @@ void PitchNetAudioProcessor::requestPluginProjectRender(
               // The project is stored in modification time and spans the
               // whole modification, so publish it whole. Each region maps its
               // own span out of it via getStartInAudioModificationSamples().
-              juce::AudioBuffer<float> processedSlice;
-              processedSlice.makeCopyOf(publishedAudio);
-              if (!renderChangedSampleRanges.empty()) {
-                juce::AudioBuffer<float> previousProcessed;
-                double previousRate = 0.0;
-                juce::int64 previousStart = 0;
-                const bool hasPrevious =
-                    renderModification->copyProcessedAudio(
-                        previousProcessed, previousRate, previousStart);
-                if (hasPrevious)
-                  preserveProcessedAudioOutsideRanges(
-                      processedSlice, processedRate,
-                      /*startSampleInModification*/ 0, previousProcessed,
-                      previousRate, previousStart, renderChangedSampleRanges);
-              }
+              //
+              // It holds every earlier edit too: the render starts from the
+              // editor's waveform and crossfades into it. Splicing it into the
+              // previously published audio again cut hard into notes (#51).
+              const auto &processedSlice = publishedAudio;
               ARA_DIAG("publish[render] mod=" + ARA_DIAG_PTR(renderModification) +
                        " key=" + renderRegionKey + " samples=" +
                        juce::String(processedSlice.getNumSamples()) +
                        " rate=" + juce::String(processedRate, 1) + " offset=0" +
-                       " fp=" + juce::String(araDiagFingerprint(processedSlice), 6) +
-                       " changedRanges=" +
-                       juce::String(static_cast<int>(renderChangedSampleRanges.size())));
+                       " fp=" + juce::String(araDiagFingerprint(processedSlice), 6));
               renderModification->setProcessedAudio(
                   processedSlice, processedRate,
                   /*startSampleInModification*/ 0);
@@ -2146,11 +2135,17 @@ void PitchNetAudioProcessor::requestPluginProjectRender(
             ++it->second.revision;
           return;
         }
+        // The window stays in its rendering state until the last clip in line
+        // is done.
+        const bool moreToRender = canvasRender && startNextCanvasRender();
         juce::Component::SafePointer<juce::Component> renderSafeMain(
             mainComponent ? mainComponent->getComponent() : nullptr);
         juce::MessageManager::callAsync(
-            [this, alive = std::weak_ptr<int>(aliveToken), renderSafeMain, success, renderActiveAraRegion,
-             renderRegionStartSeconds]() { if (alive.expired()) return;
+            [this, lifetime = std::weak_ptr<bool>(messageLifetime), renderSafeMain,
+             success, renderActiveAraRegion, moreToRender,
+             renderRegionStartSeconds]() {
+              if (lifetime.expired())
+                return; // The host deleted the plug-in meanwhile.
               if (auto *view =
                       dynamic_cast<IMainView *>(renderSafeMain.getComponent())) {
                 if (success) {
@@ -2165,8 +2160,10 @@ void PitchNetAudioProcessor::requestPluginProjectRender(
                                             : araAnalysisTimelineOffsetSeconds);
                   view->bindRealtimeProcessor(realtimeProcessor);
                 }
-                view->finishBackendRender(success);
-                view->setStatusMessage({});
+                if (!moreToRender) {
+                  view->finishBackendRender(success);
+                  view->setStatusMessage({});
+                }
               } else if (success && !renderActiveAraRegion &&
                          araAnalysisProjectSnapshot) {
                 // The render finished after its editor closed. Refresh once on
@@ -2177,6 +2174,43 @@ void PitchNetAudioProcessor::requestPluginProjectRender(
             });
       },
       pendingRerun, true);
+}
+
+bool PitchNetAudioProcessor::startNextCanvasRender() {
+  const auto next = canvasRenders.finish();
+  if (next.key.isEmpty())
+    return false;
+  // Not from inside the finished render's callback: its controller is still
+  // completing it.
+  juce::MessageManager::callAsync(
+      [this, lifetime = std::weak_ptr<bool>(messageLifetime), next]() {
+        if (!lifetime.expired())
+          renderQueuedClip(next.key, next.target);
+      });
+  return true;
+}
+
+void PitchNetAudioProcessor::renderQueuedClip(
+    const juce::String &key, PitchNetAudioModification *modification) {
+#if JucePlugin_Enable_ARA
+  if (key == activeRegionKey && canvasShowsActiveAraRegion &&
+      mainComponent != nullptr && mainComponent->getProject() != nullptr) {
+    requestPluginProjectRender(*mainComponent->getProject());
+    return;
+  }
+  // The clip has left the canvas since: render it from its stored project, as
+  // a track-wide edit does. Its entry goes when its modification does, so an
+  // entry means the modification is alive.
+  const auto it = araRegions.find(key);
+  if (it != araRegions.end() && it->second.project != nullptr &&
+      modification != nullptr)
+    requestPluginProjectRender(*it->second.project, modification);
+#else
+  juce::ignoreUnused(key, modification);
+#endif
+  // The window does not wait for a clip it no longer shows.
+  if (canvasRenders.isIdle() && mainComponent != nullptr)
+    mainComponent->finishBackendRender(true);
 }
 
 void PitchNetAudioProcessor::updateProjectStateFromEditor(
@@ -2743,6 +2777,10 @@ void PitchNetAudioProcessor::setMainComponent(IMainView *mc) {
     // anything. Push once here so the ruler lines up with the host timeline
     // as soon as the canvas opens, rather than only after the clip is moved.
     pushTimelineDisplayOffset();
+    // The host can replace the window during a render (Cubase does when it
+    // moves between the Lower Zone and its own window).
+    if (!canvasRenders.isIdle())
+      mc->showBackendRender();
 #endif
   } else {
     // The editor is closing, but ARA playback/bounce must keep working
@@ -3421,9 +3459,11 @@ void PitchNetAudioProcessor::updateAraTrackAnalysisQueue(
   }
 
   const bool busy = isAraCanvasWorkerRunning();
-  // Rendering uses this controller's Project too. Let existing synthesis and
-  // model reloads finish before starting a job that replaces that Project.
-  if (!busy && regionCanvasController && regionCanvasController->isInferenceBusy())
+  // Let model reloads and synthesis in flight finish first, rather than
+  // compete with them for the device.
+  if (!busy &&
+      ((regionCanvasController && regionCanvasController->isInferenceBusy()) ||
+       (canvasRenderController && canvasRenderController->isInferenceBusy())))
     return;
   if (!trackAnalysisRunning && (busy || !missing.empty())) {
     trackAnalysisRunning = true;
@@ -3731,12 +3771,14 @@ void PitchNetAudioProcessor::startAraRegionAnalysis(
 
   regionCanvasController->setHostAudioAsync(
       buffer, sampleRate,
-      [this, analysisGeneration](double progress, const juce::String &msg) {
+      [this, lifetime = std::weak_ptr<bool>(messageLifetime),
+       analysisGeneration](double progress, const juce::String &msg) {
         if (regionCanvasAnalysisGeneration.load() != analysisGeneration)
           return;
         juce::MessageManager::callAsync(
-            [this, alive = std::weak_ptr<int>(aliveToken), analysisGeneration, progress, msg]() { if (alive.expired()) return;
-              if (regionCanvasAnalysisGeneration.load() !=
+            [this, lifetime, analysisGeneration, progress, msg]() {
+              if (lifetime.expired() ||
+                  regionCanvasAnalysisGeneration.load() !=
                       analysisGeneration ||
                   !regionCanvasAnalysisPending.load() ||
                   mainComponent == nullptr)
@@ -3955,6 +3997,7 @@ void PitchNetAudioProcessor::forgetAraModification(
   // Project and undo history. The object is still alive here, so its live key
   // is safe to read.
   const auto key = pitchnetModificationKey(*modification);
+  canvasRenders.forget(key);
   for (auto& entry : trackUndoManagers) entry.second->removeContext(key);
   const auto it = araRegions.find(key);
   if (it != araRegions.end()) {
@@ -4342,7 +4385,7 @@ bool PitchNetAudioProcessor::hydratePolyphonicAraProject(
           cancel.get());
       if (cancel->load())
         return;
-      juce::MessageManager::callAsync([this, alive = std::weak_ptr<int>(aliveToken), regionKey, pending, restored, cancel]() { if (alive.expired()) return;
+      juce::MessageManager::callAsync([this, alive = std::weak_ptr<bool>(messageLifetime), regionKey, pending, restored, cancel]() { if (alive.expired()) return;
         if (!cancel->load())
           finishPolyphonicAraRestore(regionKey, pending, restored);
       });
@@ -4652,6 +4695,8 @@ PitchNetAudioProcessor::~PitchNetAudioProcessor() {
     araIncrementalAnalysisController->requestShutdown();
   if (regionCanvasController)
     regionCanvasController->requestShutdown();
+  if (canvasRenderController)
+    canvasRenderController->requestShutdown();
 
   cancelPendingUpdate();
   // The document controller can outlive this processor while the host releases
@@ -4685,6 +4730,8 @@ PitchNetAudioProcessor::~PitchNetAudioProcessor() {
     araIncrementalAnalysisController->requestShutdown();
   if (regionCanvasController)
     regionCanvasController->requestShutdown();
+  if (canvasRenderController)
+    canvasRenderController->requestShutdown();
   cancelPendingUpdate();
 }
 #endif

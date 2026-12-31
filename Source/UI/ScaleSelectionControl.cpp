@@ -1,4 +1,5 @@
 #include "ScaleSelectionControl.h"
+#include "Accessibility/AccessibleControlHelpers.h"
 #include "Components/PitchPopupMenu.h"
 #include "../Utils/Localization.h"
 #include "../Utils/CorrectionMacros.h"
@@ -162,6 +163,13 @@ void ScaleSelectionControl::showPopup()
             safeThis->previewScaleRoot(std::nullopt);
             safeThis->previewScaleMode(std::nullopt);
 
+            if (result == 0)
+            {
+                AccessibilityUI::restoreAccessibilityFocusAfterPopup(
+                    *safeThis, TR("dialog.cancel"));
+                return;
+            }
+
             constexpr int rootMenuBaseId = 7000;
             constexpr int modeMenuBaseId = 7100;
             if (result == 7200 && safeThis->project && !safeThis->projectKeyScope) {
@@ -171,6 +179,7 @@ void ScaleSelectionControl::showPopup()
                     safeThis->onScaleRootChanged(safeThis->project->getScaleRootNote());
                 if (safeThis->onScaleModeChanged)
                     safeThis->onScaleModeChanged(safeThis->project->getPreferredScaleMode());
+                AccessibilityUI::restoreAccessibilityFocusAfterPopup(*safeThis);
                 return;
             }
             if (result == kDetectTuningId)
@@ -194,14 +203,18 @@ void ScaleSelectionControl::showPopup()
                 rootIndex <= static_cast<int>(kRootLabels.size()))
             {
                 safeThis->setScaleRoot(rootIndex - 1);
+                AccessibilityUI::restoreAccessibilityFocusAfterPopup(*safeThis);
                 return;
             }
 
             const int modeIndex = result - modeMenuBaseId;
             if (modeIndex >= 0 &&
                 modeIndex < static_cast<int>(kModeOptions.size()))
+            {
                 safeThis->setScaleMode(
                     kModeOptions[static_cast<size_t>(modeIndex)].mode);
+                AccessibilityUI::restoreAccessibilityFocusAfterPopup(*safeThis);
+            }
         });
 }
 

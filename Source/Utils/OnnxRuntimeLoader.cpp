@@ -11,6 +11,7 @@
 namespace
 {
     HMODULE loadedOnnxRuntime = nullptr;
+    std::wstring loadError;
 
     std::wstring getCurrentModuleDirectory()
     {
@@ -55,7 +56,10 @@ namespace
     {
         const auto moduleDirectory = getCurrentModuleDirectory();
         if (moduleDirectory.empty())
+        {
+            loadError = L"Could not locate PitchNet's own folder.";
             return nullptr;
+        }
 
         // Preload a bundled DirectML.dll so ORT binds to it by name instead of
         // System32's copy, which on Windows 10 is too old for the DML provider.
@@ -65,11 +69,23 @@ namespace
 
         const auto dllPath = moduleDirectory + L"\\onnxruntime.dll";
         if (GetFileAttributesW(dllPath.c_str()) == INVALID_FILE_ATTRIBUTES)
+        {
+            loadError = L"This file is missing:\n" + dllPath +
+                        L"\n\nPlease reinstall PitchNet. If you moved the plug-in, "
+                        L"move the whole PitchNet.vst3 folder.";
             return nullptr;
+        }
 
         const auto handle = LoadLibraryW(dllPath.c_str());
         if (handle == nullptr)
+        {
+            const auto code = GetLastError();
+            loadError = L"Windows could not load this file (error " +
+                        std::to_wstring(code) + L"):\n" + dllPath +
+                        L"\n\nPlease install the latest Microsoft Visual C++ "
+                        L"Redistributable (x64), then reinstall PitchNet.";
             return nullptr;
+        }
 
         return handle;
     }
@@ -101,6 +117,20 @@ namespace OnnxRuntimeLoader
             loadedOnnxRuntime = loadOnnxRuntimeFromLocalDirectory();
         });
     }
+
+    void *getSymbol(const char *name)
+    {
+        ensureLoadedFromLocalDirectory();
+        if (loadedOnnxRuntime == nullptr)
+            return nullptr;
+        return reinterpret_cast<void *>(GetProcAddress(loadedOnnxRuntime, name));
+    }
+
+    std::wstring getLoadError()
+    {
+        ensureLoadedFromLocalDirectory();
+        return loadError;
+    }
 }
 
 #else
@@ -108,6 +138,11 @@ namespace OnnxRuntimeLoader
 namespace OnnxRuntimeLoader
 {
     void ensureLoadedFromLocalDirectory() {}
+
+#if defined(_WIN32)
+    void *getSymbol(const char *) { return nullptr; }
+    std::wstring getLoadError() { return {}; }
+#endif
 }
 
 #endif

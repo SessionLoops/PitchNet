@@ -6,17 +6,22 @@
 #if JUCE_MAC
 #include <mutex>
 #include <dlfcn.h>
+#elif JUCE_WINDOWS
+#include "OnnxRuntimeLoader.h"
+#include <mutex>
 #endif
 
 namespace OnnxRuntime
 {
 namespace
 {
-#if JUCE_MAC
+#if JUCE_MAC || JUCE_WINDOWS
 std::once_flag initialisationFlag;
 bool initialised = false;
 juce::String initialisationError;
+#endif
 
+#if JUCE_MAC
 const OrtApiBase *getApiBase()
 {
   Dl_info imageInfo{};
@@ -58,12 +63,28 @@ const OrtApiBase *getApiBase()
 
   return getApiBase();
 }
+#elif JUCE_WINDOWS
+const OrtApiBase *getApiBase()
+{
+  using GetApiBaseFunction = const OrtApiBase *(ORT_API_CALL *)();
+  auto *function = reinterpret_cast<GetApiBaseFunction>(
+      OnnxRuntimeLoader::getSymbol("OrtGetApiBase"));
+  if (function == nullptr)
+  {
+    initialisationError = juce::String(OnnxRuntimeLoader::getLoadError().c_str());
+    if (initialisationError.isEmpty())
+      initialisationError = "PitchNet's onnxruntime.dll has no OrtGetApiBase symbol";
+    return nullptr;
+  }
+
+  return function();
+}
 #endif
 } // namespace
 
 bool initialise(juce::String *errorMessage)
 {
-#if JUCE_MAC
+#if JUCE_MAC || JUCE_WINDOWS
   std::call_once(initialisationFlag, [] {
     const auto *apiBase = getApiBase();
     const auto *api = apiBase == nullptr ? nullptr : apiBase->GetApi(ORT_API_VERSION);

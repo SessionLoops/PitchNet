@@ -74,6 +74,46 @@ juce::AudioBuffer<float> resampleAudio(const juce::AudioBuffer<float> &input,
   return AudioResampler::resample(input, sourceRate, targetRate);
 }
 
+juce::String writeAudioFile(const juce::AudioBuffer<float> &audio, int sourceRate,
+                            const ExportSettings &settings, const juce::File &file) {
+  const auto exportBuffer = resampleAudio(
+      convertChannels(audio, settings.channels), sourceRate, settings.sampleRate);
+
+  if (file.existsAsFile() && !file.deleteFile())
+    return TR("dialog.failed_delete") + "\n" + file.getFullPathName();
+
+  auto fileStream = std::make_unique<juce::FileOutputStream>(file);
+  if (!fileStream->openedOk())
+    return TR("dialog.failed_open") + "\n" + file.getFullPathName();
+  std::unique_ptr<juce::OutputStream> outputStream = std::move(fileStream);
+
+  juce::AudioFormatManager formatManager;
+  formatManager.registerBasicFormats();
+  auto *format = findFormatForExtension(formatManager, getFormatExtension(settings.format));
+  if (!format)
+    return TR("error.no_exporter") + " " + getFormatDisplayName(settings.format);
+
+  auto writerOptions = juce::AudioFormatWriterOptions{}
+                           .withSampleRate(settings.sampleRate)
+                           .withNumChannels(exportBuffer.getNumChannels())
+                           .withBitsPerSample(settings.bitsPerSample);
+  constexpr int ogg192KbpsQualityOption = 6;
+  if (settings.format == ExportFormat::ogg)
+    writerOptions = writerOptions.withQualityOptionIndex(ogg192KbpsQualityOption);
+
+  auto writer = format->createWriterFor(outputStream, writerOptions);
+  if (!writer)
+    return TR("dialog.failed_create_writer") + "\n" + file.getFullPathName();
+
+  const bool written = writer->writeFromAudioSampleBuffer(
+      exportBuffer, 0, exportBuffer.getNumSamples());
+  writer->flush();
+  writer.reset();
+  if (!written)
+    return TR("dialog.failed_write") + "\n" + file.getFullPathName();
+  return {};
+}
+
 juce::AudioFormat *findFormatForExtension(juce::AudioFormatManager &manager,
                                            const juce::String &extension) {
   const auto normalizedExtension = extension.trimCharactersAtStart(".");
@@ -99,8 +139,12 @@ public:
   ExportSettingsContent(int inputSampleRate,
                         const std::optional<ExportSettings> &savedSettings,
                         std::function<void(std::optional<ExportSettings>)> done)
-      : onDone(std::move(done)) {
+      : onDone(std::move(done)),
+        preFocus(juce::Component::getCurrentlyFocusedComponent()) {
     setOpaque(false);
+    setTitle(TR("export.title"));
+    setFocusContainerType(juce::Component::FocusContainerType::keyboardFocusContainer);
+    setWantsKeyboardFocus(false);
 
     addAndMakeVisible(title);
     title.setText(TR("export.title"), juce::dontSendNotification);
@@ -150,13 +194,40 @@ public:
     configureButton(exportButton);
     cancelButton.addListener(this);
     exportButton.addListener(this);
+
+    auto safeThis = juce::Component::SafePointer<ExportSettingsContent>(this);
+    juce::MessageManager::callAsync([safeThis]
+    {
+      if (auto *self = safeThis.getComponent())
+        if (self->isShowing())
+          self->formatBox.grabKeyboardFocus();
+    });
   }
 
   ~ExportSettingsContent() override {
+    if (!completed && onDone)
+      onDone(std::nullopt);
+    if (auto *prev = preFocus.getComponent())
+      if (prev->isShowing() && prev->getWantsKeyboardFocus())
+        prev->grabKeyboardFocus();
     cancelButton.removeListener(this);
     exportButton.removeListener(this);
     cancelButton.setLookAndFeel(nullptr);
     exportButton.setLookAndFeel(nullptr);
+  }
+
+  bool keyPressed(const juce::KeyPress &key) override {
+    if (key == juce::KeyPress::escapeKey)
+    {
+      finishWith(std::nullopt);
+      return true;
+    }
+    if (key == juce::KeyPress::returnKey)
+    {
+      finishWith(getSettings());
+      return true;
+    }
+    return false;
   }
 
   void paint(juce::Graphics &g) override {
@@ -217,6 +288,7 @@ private:
     label.setColour(juce::Label::textColourId, APP_COLOR_TEXT_PRIMARY);
     label.setFont(AppFont::getFont(15.0f));
     label.setJustificationType(juce::Justification::centredLeft);
+    box.setTitle(labelText);
     box.addItemList(items, 1);
     box.setSelectedId(selectedId, juce::dontSendNotification);
   }
@@ -252,21 +324,26 @@ private:
     return settings;
   }
 
-  void buttonClicked(juce::Button *button) override {
-    auto closeWith = [this](std::optional<ExportSettings> result) {
-      if (onDone)
-        onDone(std::move(result));
-      if (auto *dw = findParentComponentOfClass<juce::DialogWindow>())
-        dw->exitModalState(0);
-    };
+  void finishWith(std::optional<ExportSettings> result) {
+    if (completed)
+      return;
+    completed = true;
+    if (onDone)
+      onDone(std::move(result));
+    if (auto *dw = findParentComponentOfClass<juce::DialogWindow>())
+      dw->exitModalState(0);
+  }
 
+  void buttonClicked(juce::Button *button) override {
     if (button == &exportButton)
-      closeWith(getSettings());
+      finishWith(getSettings());
     else if (button == &cancelButton)
-      closeWith(std::nullopt);
+      finishWith(std::nullopt);
   }
 
   std::function<void(std::optional<ExportSettings>)> onDone;
+  juce::Component::SafePointer<juce::Component> preFocus;
+  bool completed = false;
   juce::Rectangle<int> cardBounds;
   juce::Label title;
   juce::Label formatLabel, sampleRateLabel, bitDepthLabel, channelsLabel;

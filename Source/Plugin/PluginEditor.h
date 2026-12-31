@@ -59,6 +59,10 @@ private:
     // the renderer's assignment when the host made one, otherwise whatever the
     // document controller discovered.
     std::vector<juce::ARAPlaybackRegion*> collectAraPlaybackRegions() const;
+    // Every clip of every track that has PitchNet, for MainView's clip access.
+    std::vector<juce::ARAPlaybackRegion*> collectDocumentClips() const;
+    std::vector<MainViewClipEntry> listAraClips() const;
+    juce::ARAPlaybackRegion* findAraClip(const juce::String& key) const;
     // Diagnostics for the "No regions" case: how many regions each lookup sees.
     size_t documentControllerRegionCount() const;
     size_t documentRegionCount() const;

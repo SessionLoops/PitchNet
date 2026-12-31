@@ -1,4 +1,4 @@
-﻿PitchNet 1.0.5
+﻿PitchNet 1.1.0
 Copyright (c) 2026 Session Loops and contributors.
 
 PitchNet is a modified derivative of HachiTune by the HachiTune contributors.
@@ -98,8 +98,7 @@ Attribution-NonCommercial-ShareAlike 4.0 International license (CC BY-NC-SA
 4.0): https://creativecommons.org/licenses/by-nc-sa/4.0/
 They are a non-commercial component and are not covered by PitchNet's AGPLv3
 license. Do not sell them or charge fees for redistributing them.
-According to OpenVPI, this license does not constrain commercial work produced
-with the vocoder.
+See OpenVPI's terms for details: https://openvpi.github.io/vocoders/
 
 The source code in the openvpi/vocoders repository is separately licensed under
 the GNU Affero General Public License, version 3.

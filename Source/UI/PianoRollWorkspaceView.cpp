@@ -82,6 +82,10 @@ PianoRollWorkspaceView::PianoRollWorkspaceView(PianoRollComponent &piano)
   zoomXSlider.setTextBoxStyle(juce::Slider::NoTextBox, false, 0, 0);
   zoomXSlider.setLookAndFeel(&floatingZoomSliderLookAndFeel);
   zoomXSlider.setRange(MIN_PIXELS_PER_SECOND, MAX_PIXELS_PER_SECOND, 0.1);
+  zoomXSlider.textFromValueFunction = [](double v)
+  {
+    return juce::String(juce::roundToInt(v)) + " px/s";
+  };
   zoomXSlider.setValue(pianoRoll.getPixelsPerSecond(),
                        juce::dontSendNotification);
   zoomXSlider.onValueChange = [this]()
@@ -96,6 +100,10 @@ PianoRollWorkspaceView::PianoRollWorkspaceView(PianoRollComponent &piano)
   zoomYSlider.setTextBoxStyle(juce::Slider::NoTextBox, false, 0, 0);
   zoomYSlider.setLookAndFeel(&floatingZoomSliderLookAndFeel);
   zoomYSlider.setRange(MIN_PIXELS_PER_SEMITONE, MAX_PIXELS_PER_SEMITONE, 0.1);
+  zoomYSlider.textFromValueFunction = [](double v)
+  {
+    return juce::String(juce::roundToInt(v)) + " px/st";
+  };
   zoomYSlider.setValue(pianoRoll.getPixelsPerSemitone(),
                        juce::dontSendNotification);
   zoomYSlider.onValueChange = [this]()
@@ -112,6 +120,10 @@ PianoRollWorkspaceView::PianoRollWorkspaceView(PianoRollComponent &piano)
                             CoordinateMapper::maxBlobHeightScale, 0.01);
   blobHeightSlider.setSkewFactorFromMidPoint(1.0);
   blobHeightSlider.setDoubleClickReturnValue(true, 1.0);
+  blobHeightSlider.textFromValueFunction = [](double v)
+  {
+    return juce::String(juce::roundToInt(v * 100.0)) + "%";
+  };
   blobHeightSlider.setValue(pianoRoll.getBlobHeightScale(),
                             juce::dontSendNotification);
   blobHeightSlider.setTooltip(TR("tooltip.blob_height"));
@@ -161,6 +173,14 @@ PianoRollWorkspaceView::PianoRollWorkspaceView(PianoRollComponent &piano)
   addAndMakeVisible(zoomXSlider);
   addAndMakeVisible(zoomYSlider);
   addAndMakeVisible(blobHeightSlider);
+  addChildComponent(aiButton);
+  addChildComponent(aiPanel);
+  aiButton.setTitle(TR("ai.button_tooltip"));
+  aiButton.setTooltip(TR("ai.button_tooltip"));
+  aiButton.onClick = [this] { aiPanel.setVisible(!aiPanel.isVisible()); };
+  aiButton.onWidthChanged = [this] { layoutAiAccess(); };
+  aiPanel.onClose = [this] { aiPanel.setVisible(false); };
+  aiPanel.onHeightChanged = [this] { layoutAiAccess(); };
 
   overviewCard.setVisible(false);
   overviewPanel.setVisible(false);
@@ -255,6 +275,32 @@ void PianoRollWorkspaceView::resized()
 
   zoomXBackground.setBounds(zoomXBg.toNearestInt());
   zoomYBackground.setBounds(zoomYBg.toNearestInt());
+  layoutAiAccess();
+}
+
+void PianoRollWorkspaceView::layoutAiAccess()
+{
+  // Level with the zoom slider on the other side, clear of the piano keys.
+  const auto overlay = pianoCard.getBounds();
+  const int left = overlay.getX() + PianoRollComponent::pianoKeysWidth + 12;
+  aiButton.setBounds(left,
+                     zoomXSlider.getBounds().getCentreY() - AiAccessButton::height / 2,
+                     aiButton.getPreferredWidth(), AiAccessButton::height);
+  const int panelHeight = aiPanel.getPreferredHeight();
+  aiPanel.setBounds(left, juce::jmax(0, aiButton.getY() - 14 - panelHeight),
+                    AiAccessPanel::width, panelHeight);
+}
+
+void PianoRollWorkspaceView::enableAiAccess(std::function<void(bool)> onAllowChanged)
+{
+  aiPanel.onAllowChanged = std::move(onAllowChanged);
+  aiButton.setVisible(true);
+}
+
+void PianoRollWorkspaceView::setAiAccessAllowed(bool allowed)
+{
+  aiButton.setAllowed(allowed);
+  aiPanel.setAllowed(allowed);
 }
 
 void PianoRollWorkspaceView::setTrackViewModeAvailable(bool available)
@@ -765,4 +811,6 @@ void PianoRollWorkspaceView::refreshLocalisedText()
 {
   autoZoomButton.setTooltip(TR("tooltip.vertical_auto_zoom"));
   blobHeightSlider.setTooltip(TR("tooltip.blob_height"));
+  aiButton.setTitle(TR("ai.button_tooltip"));
+  aiButton.setTooltip(TR("ai.button_tooltip"));
 }

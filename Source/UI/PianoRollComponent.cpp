@@ -1,6 +1,6 @@
 #include "PianoRollComponent.h"
 #include "Accessibility/PianoRollAccessibilityController.h"
-#include "Accessibility/ScreenReaderAnnouncer.h"
+#include "Accessibility/AccessibleControlHelpers.h"
 #include <map>
 #include "../Utils/PitchMacroScope.h"
 #include "../Utils/CorrectionMacros.h"
@@ -2246,7 +2246,7 @@ void PianoRollComponent::finishShape(bool accepted, const NoteShape &shape)
     was.push_back(note->getShape());
   }
   if (was != is)
-    applyRestoreAction(gainedit::noteGains(*project, notes, volumes, volumes, balances, balances,
+    applyAction(gainedit::noteGains(*project, notes, volumes, volumes, balances, balances,
                                            pitchToolController->onAmplitudeEdited, "Note Fades", was, is));
 }
 
@@ -2312,7 +2312,7 @@ void PianoRollComponent::finishLeveling(bool accepted, float quietUp, float loud
       std::vector<float> balances;
       for (const auto *note : levelingNotes)
         balances.push_back(note->getSibilantBalance());
-      applyRestoreAction(gainedit::noteGains(*project, levelingNotes, levelingVolumes, after, balances, balances,
+      applyAction(gainedit::noteGains(*project, levelingNotes, levelingVolumes, after, balances, balances,
                                              pitchToolController->onAmplitudeEdited, "Level Notes"));
     }
   }
@@ -2732,8 +2732,14 @@ void PianoRollComponent::mouseDown(const juce::MouseEvent &e)
                           .withDeletionCheck(*this),
                       [safeThis, choice](int result)
     {
-      if (safeThis == nullptr || !safeThis->project || result == 0)
+      if (safeThis == nullptr)
         return;
+      if (!safeThis->project || result == 0)
+      {
+        AccessibilityUI::restoreAccessibilityFocusAfterPopup(
+            *safeThis, result == 0 ? TR("dialog.cancel") : juce::String{});
+        return;
+      }
       if (*choice == 1)
       {
         safeThis->project->selectAllNotes();
@@ -2755,6 +2761,8 @@ void PianoRollComponent::mouseDown(const juce::MouseEvent &e)
         else
           safeThis->setEditMode(mode);
       }
+      if (safeThis != nullptr)
+        AccessibilityUI::restoreAccessibilityFocusAfterPopup(*safeThis);
     });
     return;
   }
@@ -2805,8 +2813,13 @@ void PianoRollComponent::mouseDown(const juce::MouseEvent &e)
         juce::Component::SafePointer<PianoRollComponent> safeThis(this);
         menu.showMenuAsync(juce::PopupMenu::Options().withDeletionCheck(*this),
                            [safeThis](int result) {
-                             if (safeThis != nullptr && result == 1)
+                             if (safeThis == nullptr)
+                               return;
+                             if (result == 1)
                                safeThis->setChordSegmentation({}, TR("chord_track.detect_again"));
+                             if (safeThis != nullptr)
+                               AccessibilityUI::restoreAccessibilityFocusAfterPopup(
+                                   *safeThis, result == 0 ? TR("dialog.cancel") : juce::String{});
                            });
       }
       return;
@@ -4972,14 +4985,14 @@ void PianoRollComponent::resetNoteEdits(Note &note, NoteRestoreMode mode)
       shapes.push_back(target->getShape());
     }
     if (volumes == zeros && balances == zeros && shapes == flat) return;
-    applyRestoreAction(gainedit::noteGains(
+    applyAction(gainedit::noteGains(
         *project, targets, volumes, zeros, balances, zeros,
         pitchToolController->onAmplitudeEdited, "Restore Amplitude", shapes, flat));
     return;
   }
 
   const bool all = mode == NoteRestoreMode::All;
-  applyRestoreAction(std::make_unique<ResetNoteEditsAction>(
+  applyAction(std::make_unique<ResetNoteEditsAction>(
       *project, targets, all || mode == NoteRestoreMode::Pitch,
       all || mode == NoteRestoreMode::Formant, all,
       all ? "Restore All Edits" : mode == NoteRestoreMode::Formant
@@ -4987,7 +5000,78 @@ void PianoRollComponent::resetNoteEdits(Note &note, NoteRestoreMode mode)
       all ? createResetTimingAction(note) : nullptr));
 }
 
-void PianoRollComponent::applyRestoreAction(std::unique_ptr<UndoableAction> action)
+bool PianoRollComponent::hasUnappliedDrawing() const
+{
+  return pitchDrawingHandler_ != nullptr && pitchDrawingHandler_->isActive();
+}
+
+CommandHost::Chords PianoRollComponent::getChords()
+{
+  const auto grid = getChordGrid();
+  CommandHost::Chords chords;
+  chords.shown = chordLane->getChords(grid);
+  chords.fromHost = chordLane->showsHostChords();
+  if (project != nullptr && project->isPolyphonic() && !chords.fromHost)
+  {
+    chords.detected = chordLane->getDetectedChords(grid);
+    chords.boundaries = chordLane->isSegmentedByUser() ? project->getChordBoundaries()
+                                                       : chordLane->getShownBoundaries(grid);
+  }
+  chords.flats = chordLane->prefersFlats();
+  return chords;
+}
+
+void PianoRollComponent::polyphonicEditsChanged()
+{
+  polyphonicLayer->dropMissingCopies();
+  chordLane->setHover(std::nullopt, std::nullopt);
+  repaint();
+  if (onPolyphonicSelectionChanged)
+    onPolyphonicSelectionChanged();
+}
+
+void PianoRollComponent::selectNotes(const std::vector<juce::int64> &ids)
+{
+  if (project == nullptr)
+    return;
+  if (project->isPolyphonic())
+  {
+    polyphonicLayer->clearSelection();
+    for (const auto id : ids)
+      polyphonicLayer->select(static_cast<int>(id), true);
+  }
+  else
+  {
+    project->deselectAllNotes();
+    Note *only = nullptr;
+    for (const auto id : ids)
+      if (auto *note = project->findNoteById(id))
+      {
+        note->setSelected(true);
+        only = ids.size() == 1 ? note : nullptr;
+      }
+    if (onNoteSelected)
+      onNoteSelected(only);
+    updatePitchToolHandlesFromSelection();
+    updatePreviewButtonBounds();
+  }
+  repaint();
+}
+
+void PianoRollComponent::showTimeRange(double fromSeconds, double toSeconds)
+{
+  const double width = std::max(1, getVisibleContentWidth());
+  // A little room either side.
+  const double margin = (toSeconds - fromSeconds) * 0.05;
+  setPixelsPerSecond(static_cast<float>(width / (toSeconds - fromSeconds + 2.0 * margin)));
+  setScrollX((fromSeconds - margin) * pixelsPerSecond);
+  if (onZoomChanged)
+    onZoomChanged(pixelsPerSecond);
+  if (onScrollChanged)
+    onScrollChanged(scrollX);
+}
+
+void PianoRollComponent::applyAction(std::unique_ptr<UndoableAction> action)
 {
   if (!action)
     return;
@@ -5028,6 +5112,17 @@ void PianoRollComponent::refreshLocalisedText()
   resetButton.setTitle(TR("tooltip.restore_original"));
 }
 
+bool PianoRollComponent::hasResettableEdits(Note &note) const
+{
+  const auto targets = getResetTargetNotes(note);
+  return std::any_of(targets.begin(), targets.end(), [](const Note* n)
+  {
+    return n != nullptr &&
+           (hasPitchEdits(*n) || hasFormantEdits(*n) ||
+            hasAmplitudeEdits(*n) || hasTimingEdits(*n));
+  });
+}
+
 void PianoRollComponent::showResetMenu(Note &note)
 {
   juce::PopupMenu menu;
@@ -5066,13 +5161,22 @@ void PianoRollComponent::showResetMenu(Note &note)
   menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&resetButton),
                      [safeThis, notePtr](int result)
   {
-    if (safeThis == nullptr || !safeThis->project || result == 0)
+    if (safeThis == nullptr)
       return;
+    if (!safeThis->project || result == 0)
+    {
+      AccessibilityUI::restoreAccessibilityFocusAfterPopup(
+          *safeThis, result == 0 ? TR("dialog.cancel") : juce::String{});
+      return;
+    }
     auto& notes = safeThis->project->getNotes();
     if (std::none_of(notes.begin(), notes.end(),
                      [notePtr](const Note& candidate)
                      { return &candidate == notePtr; }))
+    {
+      AccessibilityUI::restoreAccessibilityFocusAfterPopup(*safeThis);
       return;
+    }
     if (result == 1)
       safeThis->resetNoteEdits(*notePtr);
     else if (result == 2)
@@ -5083,6 +5187,8 @@ void PianoRollComponent::showResetMenu(Note &note)
       safeThis->resetNoteEdits(*notePtr, NoteRestoreMode::Amplitude);
     else if (result == 5)
       safeThis->resetNoteEdits(*notePtr, NoteRestoreMode::All);
+    if (safeThis != nullptr)
+      AccessibilityUI::restoreAccessibilityFocusAfterPopup(*safeThis);
   });
 }
 
@@ -5154,7 +5260,7 @@ std::unique_ptr<UndoableAction> PianoRollComponent::createResetTimingAction(Note
 
 void PianoRollComponent::resetNoteTiming(Note &note)
 {
-  applyRestoreAction(createResetTimingAction(note));
+  applyAction(createResetTimingAction(note));
 }
 
 void PianoRollComponent::triggerPreviewForNote(Note &note)
@@ -5239,6 +5345,24 @@ void PianoRollComponent::setHoveredNote(Note *note)
   updatePitchToolHandlesFromSelection();
   updatePreviewButtonBounds();
   repaint();
+}
+
+bool PianoRollComponent::splitNote(Note &note, int frame)
+{
+  cancelPitchDrawingPreview();
+  return noteSplitter->splitNoteAtFrame(&note, frame);
+}
+
+bool PianoRollComponent::mergeNotes(Note &first, Note &second)
+{
+  cancelPitchDrawingPreview();
+  return noteSplitter->mergeNotes(&first, &second);
+}
+
+void PianoRollComponent::levelsChanged()
+{
+  if (pitchToolController && pitchToolController->onAmplitudeEdited)
+    pitchToolController->onAmplitudeEdited();
 }
 
 void PianoRollComponent::noteListChanged()
@@ -5537,9 +5661,14 @@ void PianoRollComponent::showPolyphonicMenu(float worldX, float worldY)
   juce::Component::SafePointer<PianoRollComponent> safeThis(this);
   menu.showMenuAsync(juce::PopupMenu::Options().withDeletionCheck(*this),
                      [safeThis](int result) {
-                       if (safeThis == nullptr || result == 0 ||
-                           !safeThis->isPolyphonicActive())
+                       if (safeThis == nullptr)
                          return;
+                       if (result == 0 || !safeThis->isPolyphonicActive())
+                       {
+                         AccessibilityUI::restoreAccessibilityFocusAfterPopup(
+                             *safeThis, result == 0 ? TR("dialog.cancel") : juce::String{});
+                         return;
+                       }
                        auto &l = *safeThis->polyphonicLayer;
                        switch (result)
                        {
@@ -5556,7 +5685,11 @@ void PianoRollComponent::showPolyphonicMenu(float worldX, float worldY)
                          case restoreOriginal:  l.restoreSelection(Aspect::all); break;
                          default: break;
                        }
-                       safeThis->repaint();
+                       if (safeThis != nullptr)
+                       {
+                         safeThis->repaint();
+                         AccessibilityUI::restoreAccessibilityFocusAfterPopup(*safeThis);
+                       }
                      });
 }
 
@@ -5771,6 +5904,7 @@ void PianoRollComponent::showChordEditor(double projectSeconds)
     };
   }
   chordEditor->setTextToShowWhenEmpty(TR("chord_track.type_hint"), APP_COLOR_TEXT_MUTED);
+  chordEditor->setTitle(TR("a11y.edit_chord_prompt"));
 
   chordEditStart = shown.startSeconds;
   chordEditEnd = shown.endSeconds;
@@ -5890,12 +6024,19 @@ void PianoRollComponent::retuneChordSpan(double startSeconds, double endSeconds,
     showChordMessage(startSeconds, endSeconds,
                      TR("chord_track.already_fits").replace("{chord}", chordName));
   }
+  else if (AccessibilityUI::ScreenReaderAnnouncer::isScreenReaderActive())
+  {
+    // Queue the applied chord announcement so it does not interrupt focus restoration.
+    AccessibilityUI::ScreenReaderAnnouncer::announce(*this, chordName, false);
+  }
   repaint();
 }
 
 void PianoRollComponent::showChordMessage(double startSeconds, double endSeconds,
                                           const juce::String &text)
 {
+  if (text.isNotEmpty() && AccessibilityUI::ScreenReaderAnnouncer::isScreenReaderActive())
+    AccessibilityUI::ScreenReaderAnnouncer::announce(*this, text, false);
   if (chordMessage == nullptr)
   {
     chordMessage = std::make_unique<juce::BubbleMessageComponent>(300);

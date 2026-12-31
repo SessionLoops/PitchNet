@@ -15,6 +15,12 @@ class DarkLookAndFeel : public juce::LookAndFeel_V4
 public:
     DarkLookAndFeel();
 
+    void preparePopupMenuWindow(juce::Component& newWindow) override
+    {
+        if (newWindow.getTitle().isEmpty())
+            newWindow.setTitle("Menu");
+    }
+
     // ── Font overrides ────────────────────────────────────────────
     juce::Font getTextButtonFont(juce::TextButton&, int) override
     {

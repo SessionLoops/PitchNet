@@ -3,6 +3,7 @@
 #include "../../JuceHeader.h"
 #include "../../Utils/Localization.h"
 #include "../../Utils/UI/Theme.h"
+#include "../Accessibility/ScreenReaderAnnouncer.h"
 #include "AppFont.h"
 #include <functional>
 #include <memory>
@@ -25,6 +26,9 @@ public:
         : titleText(title), messageText(message), iconType(iconTypeValue)
     {
         setOpaque(false);
+        setTitle(message.isNotEmpty() ? (title + ", " + message) : title);
+        setFocusContainerType(juce::Component::FocusContainerType::keyboardFocusContainer);
+        setWantsKeyboardFocus(false);
 
         // Add OK button
         okButton = std::make_unique<juce::TextButton>(TR("dialog.ok"));
@@ -41,6 +45,28 @@ public:
         okButton->setColour(juce::TextButton::buttonOnColourId, APP_COLOR_PRIMARY.brighter(0.15f));
 
         setSize(400, 200);
+    }
+
+    void focusOkButton()
+    {
+        if (okButton != nullptr && okButton->isShowing())
+        {
+            okButton->grabKeyboardFocus();
+            if (AccessibilityUI::ScreenReaderAnnouncer::isScreenReaderActive())
+                AccessibilityUI::ScreenReaderAnnouncer::announce(
+                    *okButton, messageText.isNotEmpty() ? (titleText + ", " + messageText) : titleText, false);
+        }
+    }
+
+    bool keyPressed(const juce::KeyPress& key) override
+    {
+        if (key == juce::KeyPress::escapeKey || key == juce::KeyPress::returnKey)
+        {
+            if (onClose != nullptr)
+                onClose();
+            return true;
+        }
+        return false;
     }
 
     void resized() override
@@ -115,7 +141,8 @@ public:
     static void show(juce::Component* parent, const juce::String& title, const juce::String& message, IconType iconType = NoIcon)
     {
         auto* dialog = new StyledMessageDialog(parent, title, message, iconType);
-        dialog->enterModalState(true, nullptr, true);
+        dialog->toFront(false);
+        dialog->enterModalState(false, nullptr, true);
     }
 
 private:
@@ -128,9 +155,11 @@ private:
     {
     public:
         StyledMessageDialog(juce::Component* parent, const juce::String& title, const juce::String& message, StyledMessageBox::IconType iconTypeValue)
-            : juce::DialogWindow(title, APP_COLOR_BACKGROUND, true)
+            : juce::DialogWindow(title, APP_COLOR_BACKGROUND, true),
+              preFocus(juce::Component::getCurrentlyFocusedComponent())
         {
             setOpaque(true);
+            setWantsKeyboardFocus(false);
             setUsingNativeTitleBar(false);
             setResizable(false, false);
 
@@ -149,6 +178,20 @@ private:
                 centreAroundComponent(parent, dialogWidth, dialogHeight);
             else
                 centreWithSize(dialogWidth, dialogHeight);
+
+            auto safeBox = juce::Component::SafePointer<StyledMessageBox>(messageBox.get());
+            juce::MessageManager::callAsync([safeBox]
+            {
+                if (auto* box = safeBox.getComponent())
+                    box->focusOkButton();
+            });
+        }
+
+        ~StyledMessageDialog() override
+        {
+            if (auto* prev = preFocus.getComponent())
+                if (prev->isShowing() && prev->getWantsKeyboardFocus())
+                    prev->grabKeyboardFocus();
         }
 
         void closeButtonPressed() override
@@ -167,6 +210,7 @@ private:
             exitModalState(0);
         }
 
+        juce::Component::SafePointer<juce::Component> preFocus;
         std::unique_ptr<StyledMessageBox> messageBox;
     };
 };

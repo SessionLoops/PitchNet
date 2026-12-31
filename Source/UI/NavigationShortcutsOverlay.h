@@ -4,6 +4,7 @@
 #include "../Utils/Localization.h"
 #include "../Utils/NavigationShortcuts.h"
 #include "Components/StyledWidgets.h"
+#include "Workspace/DraggablePanel.h"
 #include <array>
 #include <functional>
 #include <map>
@@ -92,6 +93,7 @@ public:
 
   void paint(juce::Graphics &g) override;
   void resized() override;
+  void focusFirstControl();
 
   // The editor's command manager, whose keys the Keyboard tab edits.
   void setCommandManager(juce::ApplicationCommandManager *manager);
@@ -138,7 +140,7 @@ private:
   std::unique_ptr<juce::FileChooser> fileChooser;
 
   // The scrolling page: Mouse, then Keyboard.
-  juce::Viewport viewport;
+  FocusScrollingViewport viewport;
   juce::Component page;
   juce::Label mouseHeading;
   juce::Label playbackHeading;
@@ -182,6 +184,8 @@ public:
   void resized() override;
   void mouseDown(const juce::MouseEvent &e) override;
   bool keyPressed(const juce::KeyPress &key) override;
+  bool keyStateChanged(bool isKeyDown) override;
+  void focusFirstControl();
 
   NavigationShortcutsPanel &getPanel() { return panel; }
 

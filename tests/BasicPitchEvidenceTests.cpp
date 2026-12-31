@@ -7,6 +7,10 @@
 #include <cstdio>
 #include <vector>
 
+#if defined(HAVE_ONNXRUNTIME) && defined(ORT_API_MANUAL_INIT)
+#include <onnxruntime_cxx_api.h>
+#endif
+
 namespace
 {
 using Evidence = polyphonic::BasicPitchEvidence;
@@ -47,6 +51,11 @@ void testFrameGeometry()
 
 void testModel(const char* model)
 {
+#if defined(HAVE_ONNXRUNTIME) && defined(ORT_API_MANUAL_INIT)
+    // The test links ONNX Runtime directly, so take the API from there (see
+    // InputTypeClassifierTests).
+    Ort::InitApi(OrtGetApiBase()->GetApi(ORT_API_VERSION));
+#endif
     Evidence bp;
     CHECK(bp.load(model));
     constexpr int rate = Evidence::kSampleRate;

@@ -65,6 +65,7 @@ MidiDragButton::MidiDragButton()
 {
     setMouseCursor(juce::MouseCursor::DraggingHandCursor);
     setRepaintsOnMouseActivity(false);
+    setWantsKeyboardFocus(true);
 }
 
 void MidiDragButton::setButtonText(const juce::String& text)
@@ -73,12 +74,39 @@ void MidiDragButton::setButtonText(const juce::String& text)
         return;
 
     buttonText = text;
+    setTitle(text);
     repaint();
 }
 
 void MidiDragButton::paint(juce::Graphics& g)
 {
-    paintMidiButton(g, getLocalBounds(), buttonText, isEnabled(), hovered, pressed, true);
+    paintMidiButton(g, getLocalBounds(), buttonText, isEnabled(),
+                    hovered || hasKeyboardFocus(true), pressed, true);
+}
+
+bool MidiDragButton::keyPressed(const juce::KeyPress& key)
+{
+    if (!isEnabled())
+        return false;
+    if (key == juce::KeyPress::returnKey || key == juce::KeyPress::spaceKey)
+    {
+        if (onClick)
+            onClick();
+        return true;
+    }
+    return false;
+}
+
+std::unique_ptr<juce::AccessibilityHandler> MidiDragButton::createAccessibilityHandler()
+{
+    juce::AccessibilityActions actions;
+    actions.addAction(juce::AccessibilityActionType::press, [this]
+    {
+        if (isEnabled() && onClick)
+            onClick();
+    });
+    return std::make_unique<juce::AccessibilityHandler>(
+        *this, juce::AccessibilityRole::button, actions);
 }
 
 void MidiDragButton::enablementChanged()

@@ -289,12 +289,16 @@ PitchNetAudioProcessorEditor::PitchNetAudioProcessorEditor(
   // that when the host forwards a key event (see the IPlugView::onKeyDown patch
   // in juce_audio_plugin_client_VST3.cpp), MainComponent is the focused
   // component and its command-key mappings sit in the dispatch chain.
-  setWantsKeyboardFocus(true);
-  setMouseClickGrabsKeyboardFocus(true);
+  setTitle("PitchNet");
+  // The root editor and MainComponent should not be separate Tab stops;
+  // keyboard focus belongs on the piano roll and real interactive controls.
+  setWantsKeyboardFocus(false);
+  setMouseClickGrabsKeyboardFocus(false);
 
   addAndMakeVisible(*mainView->getComponent());
-  mainView->getComponent()->setWantsKeyboardFocus(true);
-  mainView->getComponent()->setMouseClickGrabsKeyboardFocus(true);
+  mainView->getComponent()->setTitle("PitchNet");
+  mainView->getComponent()->setWantsKeyboardFocus(false);
+  mainView->getComponent()->setMouseClickGrabsKeyboardFocus(false);
   audioProcessor.setMainComponent(mainView.get());
   addMouseListener(this, true);
 
@@ -578,6 +582,15 @@ void PitchNetAudioProcessorEditor::setupARAMode() {
     }
     return references;
   });
+
+  // Commands from outside the window reach every clip of the document.
+  mainView->setClipAccess([this] { return listAraClips(); },
+                          [this](const juce::String &key) {
+                            auto *region = findAraClip(key);
+                            if (region != nullptr)
+                              activateAraRegion(region, true);
+                            return region != nullptr;
+                          });
 
   // Clicking inside an inactive region on the canvas makes it active in place.
   mainView->setOnRegionActivationRequested(
@@ -971,6 +984,60 @@ PitchNetAudioProcessorEditor::collectAraPlaybackRegions() const {
                             b->getStartInPlaybackTime();
                    });
   return regions;
+}
+
+std::vector<juce::ARAPlaybackRegion *>
+PitchNetAudioProcessorEditor::collectDocumentClips() const {
+  std::vector<juce::ARAPlaybackRegion *> clips;
+  auto *editorView = getARAEditorView();
+  auto *docController =
+      editorView != nullptr ? editorView->getDocumentController() : nullptr;
+  if (docController == nullptr)
+    return clips;
+  auto *document = static_cast<juce::ARADocument *>(docController->getDocument());
+  if (document == nullptr)
+    return clips;
+  for (auto *sequence : document->getRegionSequences<juce::ARARegionSequence>())
+    if (sequence != nullptr)
+      for (auto *region : sequence->getPlaybackRegions<juce::ARAPlaybackRegion>())
+        if (region != nullptr && region->getAudioModification() != nullptr &&
+            region->getAudioModification()->getAudioSource() != nullptr)
+          clips.push_back(region);
+  std::stable_sort(clips.begin(), clips.end(),
+                   [](juce::ARAPlaybackRegion *a, juce::ARAPlaybackRegion *b) {
+                     const int trackA = a->getRegionSequence()->getOrderIndex();
+                     const int trackB = b->getRegionSequence()->getOrderIndex();
+                     return trackA != trackB ? trackA < trackB
+                                             : a->getStartInPlaybackTime() <
+                                                   b->getStartInPlaybackTime();
+                   });
+  return clips;
+}
+
+std::vector<MainViewClipEntry> PitchNetAudioProcessorEditor::listAraClips() const {
+  std::vector<MainViewClipEntry> entries;
+  const auto activeSelector = audioProcessor.getActiveAraRegionSelector();
+  for (auto *region : collectDocumentClips()) {
+    MainViewClipEntry entry;
+    entry.key = pitchnetRegionSelector(*region);
+    if (const char *name = region->getEffectiveName())
+      entry.name = juce::String::fromUTF8(name).trim();
+    if (const char *track = region->getRegionSequence()->getName())
+      entry.track = juce::String::fromUTF8(track).trim();
+    entry.startSeconds = region->getStartInPlaybackTime();
+    entry.endSeconds = region->getEndInPlaybackTime();
+    entry.active = entry.key == activeSelector;
+    entries.push_back(std::move(entry));
+  }
+  return entries;
+}
+
+juce::ARAPlaybackRegion *
+PitchNetAudioProcessorEditor::findAraClip(const juce::String &key) const {
+  for (auto *region : collectDocumentClips())
+    if (pitchnetRegionSelector(*region) == key)
+      return region;
+  return nullptr;
 }
 
 void PitchNetAudioProcessorEditor::refreshAraRegionList() {
@@ -1465,10 +1532,13 @@ void PitchNetAudioProcessorEditor::publishAraRegionPreviews(
         MainViewTrackEntry track;
         track.colour = araTrackColour(*sequence, track.hasHostColour);
         const auto outline = resolveTrackColour(track, useDawColour);
+        juce::String pinnedName;
+        if (const char *seqName = sequence->getName())
+          pinnedName = juce::String::fromUTF8(seqName).trim();
         for (auto *region :
              sequence->getPlaybackRegions<juce::ARAPlaybackRegion>())
           if (region != nullptr && region->getAudioModification() != nullptr)
-            addPreview(region, pitchnetRegionSelector(*region), {}, false, true,
+            addPreview(region, pitchnetRegionSelector(*region), pinnedName, false, true,
                        outline);
       }
   }
@@ -1843,6 +1913,9 @@ void PitchNetAudioProcessorEditor::requestMainViewKeyboardFocus() {
 
   if (auto *peer = getPeer())
     peer->grabFocus();
+
+  if (mainView->focusInitialAccessibilityTarget())
+    return;
 
   grabKeyboardFocus();
   component->grabKeyboardFocus();

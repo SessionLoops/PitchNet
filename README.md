@@ -217,4 +217,4 @@ The full notices and license texts are in [`THIRD_PARTY_NOTICES.txt`](THIRD_PART
 
 PitchNet's source code is licensed under the AGPLv3; see [`LICENSE`](LICENSE).
 
-Bundled model files keep their own licenses. In particular, the PC-NSF-HiFiGAN vocoder weights are licensed under [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/) and may not be sold. According to [OpenVPI](https://openvpi.github.io/vocoders/), that license does not constrain commercial work produced with the vocoder. See [`THIRD_PARTY_NOTICES.txt`](THIRD_PARTY_NOTICES.txt).
+Bundled model files keep their own licenses. In particular, the PC-NSF-HiFiGAN vocoder weights are licensed under [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/) and may not be sold. For details, see [OpenVPI's terms](https://openvpi.github.io/vocoders/) and [`THIRD_PARTY_NOTICES.txt`](THIRD_PARTY_NOTICES.txt).

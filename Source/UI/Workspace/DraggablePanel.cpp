@@ -1,5 +1,34 @@
 #include "DraggablePanel.h"
 #include "PanelContainer.h"
+#include "../Accessibility/ScreenReaderAnnouncer.h"
+
+FocusScrollingViewport::FocusScrollingViewport()
+{
+    juce::Desktop::getInstance().addFocusChangeListener(this);
+}
+
+FocusScrollingViewport::~FocusScrollingViewport()
+{
+    juce::Desktop::getInstance().removeFocusChangeListener(this);
+}
+
+void FocusScrollingViewport::globalFocusChanged(juce::Component* focused)
+{
+    if (!AccessibilityUI::ScreenReaderAnnouncer::isScreenReaderActive())
+        return;
+
+    auto* content = getViewedComponent();
+    if (focused == nullptr || content == nullptr || !content->isParentOf(focused))
+        return;
+
+    const auto view = getViewArea();
+    const auto bounds = content->getLocalArea(focused, focused->getLocalBounds());
+    const int margin = juce::jlimit(0, 12, view.getHeight() - bounds.getHeight());
+    if (bounds.getY() < view.getY())
+        setViewPosition(view.getX(), bounds.getY() - margin);
+    else if (bounds.getBottom() > view.getBottom())
+        setViewPosition(view.getX(), juce::jmin(bounds.getY(), bounds.getBottom() - view.getHeight() + margin));
+}
 
 DraggablePanel::DraggablePanel(const juce::String& id, const juce::String& panelTitle)
     : panelId(id), title(panelTitle)
@@ -11,6 +40,9 @@ DraggablePanel::DraggablePanel(const juce::String& id, const juce::String& panel
     contentViewport.setScrollBarsShown(true, false);
     contentViewport.setScrollBarThickness(APP_SCROLLBAR_THICKNESS);
     contentViewport.setScrollOnDragMode(juce::Viewport::ScrollOnDragMode::never);
+    // Avoid an unnamed Tab stop on the scroll container itself while keeping
+    // all child controls accessible.
+    contentViewport.setWantsKeyboardFocus(false);
 
     // Same bar as the piano-roll canvas: same width, same colours, and no look
     // and feel of its own so the default renderer draws both. Installing one

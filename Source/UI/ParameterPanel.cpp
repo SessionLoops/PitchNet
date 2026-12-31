@@ -1,4 +1,5 @@
 #include "ParameterPanel.h"
+#include "Accessibility/AccessibleControlHelpers.h"
 #include "../Audio/IO/MidiExporter.h"
 #include "../Utils/Localization.h"
 #include <array>
@@ -1018,40 +1019,57 @@ void ParameterPanel::setProject(Project* proj)
 
 void ParameterPanel::refreshLocalisedText()
 {
+    const auto renderingTitle = TR(showsAnalysisCard ? "panel.analysis" : "panel.rendering");
+    const auto pitchTitle = TR("panel.pitch");
+    const auto timeTitle = TR("panel.time");
+    const auto midiTitle = TR("panel.midi");
+    const auto uiTitle = TR("panel.ui");
+
     languageSectionLabel.setText(TR("panel.language"), juce::dontSendNotification);
     refreshLanguageButtonText();
 
-    pitchSectionLabel.setText(TR("panel.pitch"), juce::dontSendNotification);
-    timeSectionLabel.setText(TR("panel.time"), juce::dontSendNotification);
-    synthesisSectionLabel.setText(TR(showsAnalysisCard ? "panel.analysis" : "panel.rendering"),
-                                  juce::dontSendNotification);
+    pitchSectionLabel.setText(pitchTitle, juce::dontSendNotification);
+    timeSectionLabel.setText(timeTitle, juce::dontSendNotification);
+    synthesisSectionLabel.setText(renderingTitle, juce::dontSendNotification);
     harmonicDetectorToggle.setButtonText(TR("param.detector_harmonic"));
     guidedDetectorToggle.setButtonText(TR("param.detector_guided"));
+    harmonicDetectorToggle.setTitle(renderingTitle + ": " + TR("param.detector_harmonic"));
+    guidedDetectorToggle.setTitle(renderingTitle + ": " + TR("param.detector_guided"));
     harmonicDetectorToggle.setTooltip(TR("tooltip.detector_harmonic"));
     percussiveDetectorToggle.setButtonText(TR("param.detector_percussive"));
     percussiveDetectorToggle.setTooltip(TR("tooltip.detector_percussive"));
     guidedDetectorToggle.setTooltip(TR("tooltip.detector_guided"));
-    uiSectionLabel.setText(TR("panel.ui"), juce::dontSendNotification);
+    uiSectionLabel.setText(uiTitle, juce::dontSendNotification);
     brightnessLabel.setText(TR("param.brightness"), juce::dontSendNotification);
     brightnessSlider.setName(TR("param.brightness"));
-    brightnessSlider.setTitle(TR("param.brightness"));
+    brightnessSlider.setTitle(uiTitle + ": " + TR("param.brightness"));
     showBreathsAndSibilanceToggle.setButtonText(TR("param.show_breaths_and_sibilance"));
+    showBreathsAndSibilanceToggle.setTitle(uiTitle + ": " + TR("param.show_breaths_and_sibilance"));
     showChordTrackToggle.setButtonText(TR("param.show_chord_track"));
+    showChordTrackToggle.setTitle(uiTitle + ": " + TR("param.show_chord_track"));
     shortcutsButton.setButtonText(TR("param.navigation_shortcuts"));
+    shortcutsButton.setTitle(uiTitle + ": " + TR("param.navigation_shortcuts"));
     shortcutsButton.setTooltip(TR("tooltip.navigation_shortcuts"));
     midiDragButton.setButtonText(TR("param.midi_drag"));
+    midiDragButton.setTitle(midiTitle + ": " + TR("param.midi_drag"));
     midiDragButton.setTooltip(TR("tooltip.midi_drag"));
-    midiReferenceSectionLabel.setText(TR("panel.midi"), juce::dontSendNotification);
+    midiReferenceSectionLabel.setText(midiTitle, juce::dontSendNotification);
     midiReferenceVisibilityToggle.setButtonText(TR("param.show_midi_reference"));
+    midiReferenceVisibilityToggle.setTitle(midiTitle + ": " + TR("param.show_midi_reference"));
     midiReferenceAlignToSongToggle.setButtonText(TR("param.midi_reference_align_song"));
+    midiReferenceAlignToSongToggle.setTitle(midiTitle + ": " + TR("param.midi_reference_align_song"));
     midiReferenceAlignToSongToggle.setTooltip(TR("tooltip.midi_reference_align_song"));
     refreshMidiReferenceControls();
 
     chromaticToggle.setButtonText(TR("param.chromatic"));
+    chromaticToggle.setTitle(pitchTitle + ": " + TR("param.chromatic"));
     scaleToggle.setButtonText(TR("param.scale"));
+    scaleToggle.setTitle(pitchTitle + ": " + TR("param.scale"));
 
     vocoderEngineToggle.setButtonText(TR("param.engine_vocoder"));
+    vocoderEngineToggle.setTitle(renderingTitle + ": " + TR("param.engine_vocoder"));
     psolaEngineToggle.setButtonText(TR("param.engine_psola"));
+    psolaEngineToggle.setTitle(renderingTitle + ": " + TR("param.engine_psola"));
     vocoderEngineToggle.setTooltip(TR(aiResynthesisAvailable ? "tooltip.engine_vocoder"
                                                              : "tooltip.engine_vocoder_unavailable"));
     psolaEngineToggle.setTooltip(TR("tooltip.engine_psola"));
@@ -1062,24 +1080,37 @@ void ParameterPanel::refreshLocalisedText()
 
     referenceLabel.setText(TR("param.reference_a4"), juce::dontSendNotification);
     referenceSlider.setName(TR("param.pitch_reference"));
+    referenceSlider.setTitle(pitchTitle + ": " + TR("param.reference_a4"));
 
     snapToSemitonesToggle.setButtonText(TR("param.drag_snap"));
+    snapToSemitonesToggle.setTitle(pitchTitle + ": " + TR("param.drag_snap"));
 
     beatsTimelineToggle.setButtonText(TR("param.beats"));
+    beatsTimelineToggle.setTitle(timeTitle + ": " + TR("param.beats"));
     timeTimelineToggle.setButtonText(TR("param.time_mode"));
+    timeTimelineToggle.setTitle(timeTitle + ": " + TR("param.time_mode"));
     timelineBeatLabel.setText(TR("param.beat"), juce::dontSendNotification);
     timelineTempoLabel.setText(TR("param.tempo"), juce::dontSendNotification);
     timelineTempoSlider.setName(TR("param.tempo"));
+    timelineTempoSlider.setTitle(timeTitle + ": " + TR("param.tempo"));
     timelineGridLabel.setText(TR("param.grid"), juce::dontSendNotification);
     timelineDragSnapToggle.setButtonText(TR("param.timeline_drag_snap"));
+    timelineDragSnapToggle.setTitle(timeTitle + ": " + TR("param.timeline_drag_snap"));
 
     // Values whose text is itself a translated word.
-    dragSnapModeButton.setButtonText(getDragSnapModeLabel(dragSnapMode));
+    const auto dragSnapLabelText = getDragSnapModeLabel(dragSnapMode);
+    dragSnapModeButton.setButtonText(dragSnapLabelText);
+    dragSnapModeButton.setTitle(TR("param.drag_snap") + ": " + dragSnapLabelText);
     const auto doubleClickSnapText = TR("param.double_click_snap");
+    const auto doubleClickValueText = getDoubleClickSnapModeLabel(
+        project ? project->getDoubleClickSnapMode() : DoubleClickSnapMode::PitchCenter);
     doubleClickSnapLabel.setText(doubleClickSnapText, juce::dontSendNotification);
-    doubleClickSnapBox.setTitle(doubleClickSnapText);
-    doubleClickSnapBox.setButtonText(getDoubleClickSnapModeLabel(
-        project ? project->getDoubleClickSnapMode() : DoubleClickSnapMode::PitchCenter));
+    doubleClickSnapBox.setButtonText(doubleClickValueText);
+    doubleClickSnapBox.setTitle(doubleClickSnapText + ": " + doubleClickValueText);
+    const auto beatLabelText = getTimelineBeatLabel(timelineBeatNumerator, timelineBeatDenominator);
+    timelineBeatButton.setTitle(TR("param.beat") + ": " + beatLabelText);
+    const auto gridLabelText = getTimelineGridLabel(timelineGridDivision);
+    timelineGridButton.setTitle(TR("param.grid") + ": " + gridLabelText);
     refreshRenderDeviceRow();
     if (!getLocalBounds().isEmpty())
         resized();
@@ -1112,9 +1143,10 @@ void ParameterPanel::refreshMidiReferenceControls()
     const auto state = project ? project->getMidiReference() : MidiReference::State{};
     const bool loaded = state.guide != nullptr;
     midiReferenceFileButton.setEnabled(project != nullptr);
-    midiReferenceFileButton.setButtonText(
-        loaded ? state.guide->filename : TR("param.midi_reference_import"));
-    midiReferenceFileButton.setTooltip(midiReferenceFileButton.getButtonText());
+    const auto midiFileText = loaded ? state.guide->filename : TR("param.midi_reference_import");
+    midiReferenceFileButton.setButtonText(midiFileText);
+    midiReferenceFileButton.setTitle(TR("panel.midi") + ": " + midiFileText);
+    midiReferenceFileButton.setTooltip(midiFileText);
     midiReferenceTrackButton.setEnabled(loaded);
     midiReferenceVisibilityToggle.setEnabled(loaded);
     midiReferenceVisibilityToggle.setToggleState(state.visible, juce::dontSendNotification);
@@ -1125,6 +1157,9 @@ void ParameterPanel::refreshMidiReferenceControls()
         ? getMidiReferenceTrackLabel(state.guide->tracks[state.selectedTrack])
         : juce::String{};
     midiReferenceTrackButton.setButtonText(trackName);
+    midiReferenceTrackButton.setTitle(trackName.isNotEmpty()
+                                          ? (TR("panel.midi") + ": " + trackName)
+                                          : (TR("panel.midi") + ": " + TR("param.midi_reference_track")));
     midiReferenceTrackButton.setTooltip(trackName);
 }
 
@@ -1150,30 +1185,51 @@ void ParameterPanel::showMidiReferenceTrackMenu()
 
     juce::PopupMenu menu;
     menu.setLookAndFeel(&getPitchPopupLookAndFeel());
+    int selectedId = 0;
     for (size_t index = 0; index < state.guide->tracks.size(); ++index)
     {
+        const int id = static_cast<int>(index) + 1;
+        const bool selected = index == state.selectedTrack;
+        if (selected)
+            selectedId = id;
         const auto label = getMidiReferenceTrackLabel(state.guide->tracks[index]);
-        menu.addCustomItem(static_cast<int>(index) + 1,
+        menu.addCustomItem(id,
                            std::make_unique<HoverMenuItemComponent>(
-                               label, index == state.selectedTrack),
+                               label, selected),
                            nullptr, label);
     }
-    menu.showMenuAsync(juce::PopupMenu::Options()
-                           .withTargetComponent(&midiReferenceTrackButton)
-                           .withMinimumWidth(midiReferenceTrackButton.getWidth()),
+    auto options = juce::PopupMenu::Options()
+                       .withTargetComponent(&midiReferenceTrackButton)
+                       .withMinimumWidth(midiReferenceTrackButton.getWidth());
+    if (selectedId > 0)
+        options = options.withInitiallySelectedItem(selectedId).withItemThatMustBeVisible(selectedId);
+    menu.showMenuAsync(options,
         [safeThis = juce::Component::SafePointer<ParameterPanel>(this),
          revision = midiReferenceRevision](int result)
         {
-            if (!safeThis || revision != safeThis->midiReferenceRevision || result <= 0)
+            if (!safeThis)
                 return;
+            if (revision != safeThis->midiReferenceRevision || result <= 0)
+            {
+                AccessibilityUI::restoreAccessibilityFocusAfterPopup(
+                    safeThis->midiReferenceTrackButton,
+                    result == 0 ? TR("dialog.cancel") : juce::String{});
+                return;
+            }
 
             auto selection = safeThis->project->getMidiReference();
             const auto trackIndex = static_cast<size_t>(result - 1);
             if (!selection.guide || trackIndex >= selection.guide->tracks.size())
+            {
+                AccessibilityUI::restoreAccessibilityFocusAfterPopup(
+                    safeThis->midiReferenceTrackButton);
                 return;
+            }
 
             selection.selectedTrack = trackIndex;
             safeThis->editMidiReference(std::move(selection));
+            AccessibilityUI::restoreAccessibilityFocusAfterPopup(
+                safeThis->midiReferenceTrackButton);
         });
 }
 
@@ -1194,6 +1250,7 @@ void ParameterPanel::refreshLanguageButtonText()
     }
 
     languageSelectorButton.setButtonText(text);
+    languageSelectorButton.setTitle(TR("panel.language") + ": " + text);
 }
 
 void ParameterPanel::showLanguageMenu()
@@ -1204,6 +1261,7 @@ void ParameterPanel::showLanguageMenu()
     menu.setLookAndFeel(&getPitchPopupLookAndFeel());
 
     const auto autoText = TR("lang.system_default");
+    int selectedId = (selectedLanguageCode == "auto") ? kLanguageMenuAutoId : 0;
     menu.addCustomItem(kLanguageMenuAutoId,
                        std::make_unique<HoverMenuItemComponent>(
                            autoText, selectedLanguageCode == "auto"),
@@ -1212,25 +1270,40 @@ void ParameterPanel::showLanguageMenu()
     for (int i = 0; i < static_cast<int>(langs.size()); ++i)
     {
         const auto& lang = langs[static_cast<size_t>(i)];
+        const bool selected = lang.code == selectedLanguageCode;
+        if (selected)
+            selectedId = kLanguageMenuBaseId + i;
         menu.addCustomItem(kLanguageMenuBaseId + i,
                            std::make_unique<HoverMenuItemComponent>(
-                               lang.nativeName, lang.code == selectedLanguageCode),
+                               lang.nativeName, selected),
                            nullptr, lang.nativeName);
     }
 
+    auto options = juce::PopupMenu::Options()
+        .withTargetComponent(&languageSelectorButton)
+        .withParentComponent(this)
+        .withMinimumWidth(languageSelectorButton.getWidth());
+    if (selectedId > 0)
+        options = options.withInitiallySelectedItem(selectedId).withItemThatMustBeVisible(selectedId);
+
     menu.showMenuAsync(
-        juce::PopupMenu::Options()
-            .withTargetComponent(&languageSelectorButton)
-            .withParentComponent(this)
-            .withMinimumWidth(languageSelectorButton.getWidth()),
+        options,
         [safeThis = juce::Component::SafePointer<ParameterPanel>(this)](int result)
         {
-            if (safeThis == nullptr || result == 0)
+            if (safeThis == nullptr)
                 return;
+            if (result == 0)
+            {
+                AccessibilityUI::restoreAccessibilityFocusAfterPopup(
+                    safeThis->languageSelectorButton, TR("dialog.cancel"));
+                return;
+            }
 
             if (result == kLanguageMenuAutoId)
             {
                 safeThis->applyLanguageSelection("auto");
+                AccessibilityUI::restoreAccessibilityFocusAfterPopup(
+                    safeThis->languageSelectorButton);
                 return;
             }
 
@@ -1239,6 +1312,8 @@ void ParameterPanel::showLanguageMenu()
                 Localization::getInstance().getAvailableLanguages();
             if (index < available.size())
                 safeThis->applyLanguageSelection(available[index].code);
+            AccessibilityUI::restoreAccessibilityFocusAfterPopup(
+                safeThis->languageSelectorButton);
         });
 }
 
@@ -1253,6 +1328,9 @@ void ParameterPanel::applyLanguageSelection(const juce::String& languageCode)
         Localization::detectSystemLanguage();
     else
         Localization::getInstance().setLanguage(languageCode);
+
+    // Refresh the button label synchronously so post-selection speech reads the new language.
+    refreshLanguageButtonText();
 
     // Localization broadcasts the change, so this panel and every other
     // listening component re-read their strings. The owner only persists it.
@@ -1321,8 +1399,10 @@ void ParameterPanel::updateGlobalSliders()
 {
     isUpdating = true;
     doubleClickSnapBox.setEnabled(project != nullptr);
-    doubleClickSnapBox.setButtonText(getDoubleClickSnapModeLabel(
-        project ? project->getDoubleClickSnapMode() : DoubleClickSnapMode::PitchCenter));
+    const auto dcLabel = getDoubleClickSnapModeLabel(
+        project ? project->getDoubleClickSnapMode() : DoubleClickSnapMode::PitchCenter);
+    doubleClickSnapBox.setButtonText(dcLabel);
+    doubleClickSnapBox.setTitle(TR("param.double_click_snap") + ": " + dcLabel);
     lastNonChromaticMode = ScaleMode::Major;
 
     if (project != nullptr)
@@ -1367,12 +1447,17 @@ void ParameterPanel::updateGlobalSliders()
 
     referenceSlider.setValue(pitchReferenceHz, juce::dontSendNotification);
     snapToSemitonesToggle.setToggleState(snapToSemitones, juce::dontSendNotification);
-    dragSnapModeButton.setButtonText(getDragSnapModeLabel(dragSnapMode));
+    const auto dragSnapText = getDragSnapModeLabel(dragSnapMode);
+    dragSnapModeButton.setButtonText(dragSnapText);
+    dragSnapModeButton.setTitle(TR("param.drag_snap") + ": " + dragSnapText);
     dragSnapModeButton.setEnabled(snapToSemitones);
-    timelineBeatButton.setButtonText(
-        getTimelineBeatLabel(timelineBeatNumerator, timelineBeatDenominator));
+    const auto beatText = getTimelineBeatLabel(timelineBeatNumerator, timelineBeatDenominator);
+    timelineBeatButton.setButtonText(beatText);
+    timelineBeatButton.setTitle(TR("param.beat") + ": " + beatText);
     timelineTempoSlider.setValue(timelineTempoBpm, juce::dontSendNotification);
-    timelineGridButton.setButtonText(getTimelineGridLabel(timelineGridDivision));
+    const auto gridText = getTimelineGridLabel(timelineGridDivision);
+    timelineGridButton.setButtonText(gridText);
+    timelineGridButton.setTitle(TR("param.grid") + ": " + gridText);
     timelineDragSnapToggle.setToggleState(timelineDragSnap, juce::dontSendNotification);
 
     refreshModeToggles();
@@ -1436,15 +1521,19 @@ void ParameterPanel::refreshAnalysisModeRow()
     analysisModeButton.setEnabled(classified);
     if (!classified)
     {
-        analysisModeButton.setButtonText(TR("param.input_type_none"));
+        const auto noneText = TR("param.input_type_none");
+        analysisModeButton.setButtonText(noneText);
+        analysisModeButton.setTitle(TR("param.input_type") + ": " + noneText);
         analysisModeButton.setTooltip({});
         return;
     }
 
     const auto& state = project->getAnalysisMode();
-    analysisModeButton.setButtonText(TR(state.mode == AnalysisMode::Polyphonic
-                                            ? "param.input_polyphonic"
-                                            : "param.input_vocal"));
+    const auto modeText = TR(state.mode == AnalysisMode::Polyphonic
+                                 ? "param.input_polyphonic"
+                                 : "param.input_vocal");
+    analysisModeButton.setButtonText(modeText);
+    analysisModeButton.setTitle(TR("param.input_type") + ": " + modeText);
 
     // Diagnostic detail while the classifier is being tested (English, like
     // the log line in EditorController::classifyInputType).
@@ -1487,15 +1576,29 @@ void ParameterPanel::showAnalysisModeMenu()
     addItem(kAnalysisModeMenuPolyphonicId, modeName(AnalysisMode::Polyphonic),
             state.userChosen && state.mode == AnalysisMode::Polyphonic);
 
+    const int selectedId = !state.userChosen
+                               ? kAnalysisModeMenuAutoId
+                               : (state.mode == AnalysisMode::Vocal ? kAnalysisModeMenuVocalId
+                                                                    : kAnalysisModeMenuPolyphonicId);
+
     menu.showMenuAsync(
         juce::PopupMenu::Options()
             .withTargetComponent(&analysisModeButton)
             .withParentComponent(this)
-            .withMinimumWidth(analysisModeButton.getWidth()),
+            .withMinimumWidth(analysisModeButton.getWidth())
+            .withInitiallySelectedItem(selectedId)
+            .withItemThatMustBeVisible(selectedId),
         [safeThis = juce::Component::SafePointer<ParameterPanel>(this)](int result)
         {
-            if (safeThis == nullptr || safeThis->project == nullptr)
+            if (safeThis == nullptr)
                 return;
+            if (safeThis->project == nullptr || result == 0)
+            {
+                AccessibilityUI::restoreAccessibilityFocusAfterPopup(
+                    safeThis->analysisModeButton,
+                    result == 0 ? TR("dialog.cancel") : juce::String{});
+                return;
+            }
             auto next = safeThis->project->getAnalysisMode();
             if (result == kAnalysisModeMenuAutoId)
             {
@@ -1511,9 +1614,13 @@ void ParameterPanel::showAnalysisModeMenu()
             }
             else
             {
+                AccessibilityUI::restoreAccessibilityFocusAfterPopup(
+                    safeThis->analysisModeButton);
                 return;
             }
             safeThis->requestAnalysisMode(next);
+            AccessibilityUI::restoreAccessibilityFocusAfterPopup(
+                safeThis->analysisModeButton);
         });
 }
 
@@ -1571,10 +1678,11 @@ void ParameterPanel::refreshRenderDeviceRow()
                             synthesisEngine == SynthesisEngineType::Vocoder &&
                             renderDeviceNames.size() > 1;
 
-    renderDeviceButton.setButtonText(
-        juce::isPositiveAndBelow(renderDeviceIndex, renderDeviceNames.size())
-            ? getRenderDeviceLabel(renderDeviceNames[renderDeviceIndex])
-            : TR("param.default_device"));
+    const auto deviceText = juce::isPositiveAndBelow(renderDeviceIndex, renderDeviceNames.size())
+                                ? getRenderDeviceLabel(renderDeviceNames[renderDeviceIndex])
+                                : TR("param.default_device");
+    renderDeviceButton.setButtonText(deviceText);
+    renderDeviceButton.setTitle(TR("param.device") + ": " + deviceText);
 
     if (shouldShow == renderDeviceRowVisible)
     {
@@ -1602,35 +1710,62 @@ void ParameterPanel::showRenderDeviceMenu()
 
     juce::PopupMenu menu;
     menu.setLookAndFeel(&getPitchPopupLookAndFeel());
+    int selectedId = 0;
     for (int i = 0; i < renderDeviceNames.size(); ++i)
     {
+        const int id = kRenderDeviceMenuBaseId + i;
+        const bool selected = i == renderDeviceIndex;
+        if (selected)
+            selectedId = id;
         const auto label = getRenderDeviceLabel(renderDeviceNames[i]);
-        menu.addCustomItem(kRenderDeviceMenuBaseId + i,
+        menu.addCustomItem(id,
                            std::make_unique<HoverMenuItemComponent>(
-                               label, i == renderDeviceIndex),
+                               label, selected),
                            nullptr, label);
     }
 
+    auto options = juce::PopupMenu::Options()
+        .withTargetComponent(&renderDeviceButton)
+        .withParentComponent(this)
+        .withMinimumWidth(renderDeviceButton.getWidth());
+    if (selectedId > 0)
+        options = options.withInitiallySelectedItem(selectedId).withItemThatMustBeVisible(selectedId);
+
     menu.showMenuAsync(
-        juce::PopupMenu::Options()
-            .withTargetComponent(&renderDeviceButton)
-            .withParentComponent(this)
-            .withMinimumWidth(renderDeviceButton.getWidth()),
+        options,
         [safeThis = juce::Component::SafePointer<ParameterPanel>(this)](int result)
         {
-            if (safeThis == nullptr || result < kRenderDeviceMenuBaseId)
+            if (safeThis == nullptr)
                 return;
+            if (result == 0)
+            {
+                AccessibilityUI::restoreAccessibilityFocusAfterPopup(
+                    safeThis->renderDeviceButton, TR("dialog.cancel"));
+                return;
+            }
+            if (result < kRenderDeviceMenuBaseId)
+            {
+                AccessibilityUI::restoreAccessibilityFocusAfterPopup(
+                    safeThis->renderDeviceButton);
+                return;
+            }
 
             const int index = result - kRenderDeviceMenuBaseId;
             if (!juce::isPositiveAndBelow(index, safeThis->renderDeviceNames.size()))
+            {
+                AccessibilityUI::restoreAccessibilityFocusAfterPopup(
+                    safeThis->renderDeviceButton);
                 return;
-            if (index == safeThis->renderDeviceIndex)
-                return;
-
-            safeThis->renderDeviceIndex = index;
-            safeThis->refreshRenderDeviceRow();
-            if (safeThis->onRenderDeviceChanged)
-                safeThis->onRenderDeviceChanged(index);
+            }
+            if (index != safeThis->renderDeviceIndex)
+            {
+                safeThis->renderDeviceIndex = index;
+                safeThis->refreshRenderDeviceRow();
+                if (safeThis->onRenderDeviceChanged)
+                    safeThis->onRenderDeviceChanged(index);
+            }
+            AccessibilityUI::restoreAccessibilityFocusAfterPopup(
+                safeThis->renderDeviceButton);
         });
 }
 
@@ -1693,7 +1828,9 @@ void ParameterPanel::setDragSnapModeInternal(DragSnapMode mode, bool notify)
 {
     const bool changed = dragSnapMode != mode;
     dragSnapMode = mode;
-    dragSnapModeButton.setButtonText(getDragSnapModeLabel(mode));
+    const auto dragSnapText = getDragSnapModeLabel(mode);
+    dragSnapModeButton.setButtonText(dragSnapText);
+    dragSnapModeButton.setTitle(TR("param.drag_snap") + ": " + dragSnapText);
 
     if (project != nullptr && changed)
         project->setDragSnapMode(mode);
@@ -1743,8 +1880,9 @@ void ParameterPanel::setTimelineBeatSignatureInternal(int numerator, int denomin
 
     timelineBeatNumerator = normalizedNumerator;
     timelineBeatDenominator = normalizedDenominator;
-    timelineBeatButton.setButtonText(
-        getTimelineBeatLabel(timelineBeatNumerator, timelineBeatDenominator));
+    const auto beatText = getTimelineBeatLabel(timelineBeatNumerator, timelineBeatDenominator);
+    timelineBeatButton.setButtonText(beatText);
+    timelineBeatButton.setTitle(TR("param.beat") + ": " + beatText);
 
     if (project != nullptr && changed)
         project->setTimelineBeatSignature(normalizedNumerator, normalizedDenominator);
@@ -1774,7 +1912,9 @@ void ParameterPanel::setTimelineGridDivisionInternal(TimelineGridDivision divisi
         return;
 
     timelineGridDivision = division;
-    timelineGridButton.setButtonText(getTimelineGridLabel(division));
+    const auto gridText = getTimelineGridLabel(division);
+    timelineGridButton.setButtonText(gridText);
+    timelineGridButton.setTitle(TR("param.grid") + ": " + gridText);
 
     if (project != nullptr && changed)
         project->setTimelineGridDivision(division);
@@ -1815,20 +1955,31 @@ void ParameterPanel::showDragSnapModeMenu()
             scaleText, dragSnapMode == DragSnapMode::Scale),
         nullptr, scaleText);
 
+    const int selectedId = (dragSnapMode == DragSnapMode::Scale) ? scaleId : chromaticId;
     menu.showMenuAsync(
         juce::PopupMenu::Options()
             .withTargetComponent(&dragSnapModeButton)
             .withParentComponent(this)
-            .withMinimumWidth(dragSnapModeButton.getWidth()),
+            .withMinimumWidth(dragSnapModeButton.getWidth())
+            .withInitiallySelectedItem(selectedId)
+            .withItemThatMustBeVisible(selectedId),
         [safeThis = juce::Component::SafePointer<ParameterPanel>(this)](int result)
         {
             if (safeThis == nullptr)
                 return;
+            if (result == 0)
+            {
+                AccessibilityUI::restoreAccessibilityFocusAfterPopup(
+                    safeThis->dragSnapModeButton, TR("dialog.cancel"));
+                return;
+            }
             if (result == 7301)
                 safeThis->setDragSnapModeInternal(
                     DragSnapMode::Chromatic, true);
             else if (result == 7302)
                 safeThis->setDragSnapModeInternal(DragSnapMode::Scale, true);
+            AccessibilityUI::restoreAccessibilityFocusAfterPopup(
+                safeThis->dragSnapModeButton);
         });
 }
 
@@ -1842,11 +1993,16 @@ void ParameterPanel::showDoubleClickSnapModeMenu()
     juce::PopupMenu menu;
     menu.setLookAndFeel(&getPitchPopupLookAndFeel());
     const auto selectedMode = project->getDoubleClickSnapMode();
+    int selectedId = 1;
     for (size_t index = 0; index < modes.size(); ++index)
     {
+        const int id = static_cast<int>(index) + 1;
+        const bool selected = modes[index] == selectedMode;
+        if (selected)
+            selectedId = id;
         const auto text = getDoubleClickSnapModeLabel(modes[index]);
-        menu.addCustomItem(static_cast<int>(index) + 1,
-                           std::make_unique<HoverMenuItemComponent>(text, modes[index] == selectedMode),
+        menu.addCustomItem(id,
+                           std::make_unique<HoverMenuItemComponent>(text, selected),
                            nullptr, text);
     }
 
@@ -1854,22 +2010,40 @@ void ParameterPanel::showDoubleClickSnapModeMenu()
         juce::PopupMenu::Options()
             .withTargetComponent(&doubleClickSnapBox)
             .withParentComponent(this)
-            .withMinimumWidth(doubleClickSnapBox.getWidth()),
+            .withMinimumWidth(doubleClickSnapBox.getWidth())
+            .withInitiallySelectedItem(selectedId)
+            .withItemThatMustBeVisible(selectedId),
         [safeThis = juce::Component::SafePointer<ParameterPanel>(this),
          openedProject = project, modes](int result)
         {
-            if (!safeThis || safeThis->project != openedProject ||
-                !juce::isPositiveAndBelow(result - 1, static_cast<int>(modes.size())))
+            if (!safeThis)
                 return;
+            if (result == 0)
+            {
+                AccessibilityUI::restoreAccessibilityFocusAfterPopup(
+                    safeThis->doubleClickSnapBox, TR("dialog.cancel"));
+                return;
+            }
+            if (safeThis->project != openedProject ||
+                !juce::isPositiveAndBelow(result - 1, static_cast<int>(modes.size())))
+            {
+                AccessibilityUI::restoreAccessibilityFocusAfterPopup(
+                    safeThis->doubleClickSnapBox);
+                return;
+            }
 
             const auto mode = modes[static_cast<size_t>(result - 1)];
-            if (openedProject->getDoubleClickSnapMode() == mode)
-                return;
-
-            openedProject->setDoubleClickSnapMode(mode);
-            safeThis->doubleClickSnapBox.setButtonText(getDoubleClickSnapModeLabel(mode));
-            if (safeThis->onDoubleClickSnapModeChanged)
-                safeThis->onDoubleClickSnapModeChanged();
+            if (openedProject->getDoubleClickSnapMode() != mode)
+            {
+                openedProject->setDoubleClickSnapMode(mode);
+                const auto modeLabel = getDoubleClickSnapModeLabel(mode);
+                safeThis->doubleClickSnapBox.setButtonText(modeLabel);
+                safeThis->doubleClickSnapBox.setTitle(TR("param.double_click_snap") + ": " + modeLabel);
+                if (safeThis->onDoubleClickSnapModeChanged)
+                    safeThis->onDoubleClickSnapModeChanged();
+            }
+            AccessibilityUI::restoreAccessibilityFocusAfterPopup(
+                safeThis->doubleClickSnapBox);
         });
 }
 
@@ -1879,12 +2053,16 @@ void ParameterPanel::showTimelineBeatMenu()
     juce::PopupMenu menu;
     menu.setLookAndFeel(&getPitchPopupLookAndFeel());
 
+    int selectedId = 0;
     for (size_t i = 0; i < kTimelineBeatOptions.size(); ++i)
     {
         const auto& option = kTimelineBeatOptions[i];
         const bool selected = timelineBeatNumerator == option.numerator &&
                               timelineBeatDenominator == option.denominator;
-        menu.addCustomItem(menuBaseId + static_cast<int>(i),
+        const int id = menuBaseId + static_cast<int>(i);
+        if (selected)
+            selectedId = id;
+        menu.addCustomItem(id,
                            std::make_unique<HoverMenuItemComponent>(
                                option.label, selected),
                            nullptr, option.label);
@@ -1894,12 +2072,20 @@ void ParameterPanel::showTimelineBeatMenu()
         .withTargetComponent(&timelineBeatButton)
         .withParentComponent(this)
         .withMinimumWidth(timelineBeatButton.getWidth());
+    if (selectedId > 0)
+        options = options.withInitiallySelectedItem(selectedId).withItemThatMustBeVisible(selectedId);
 
     menu.showMenuAsync(options,
                        [safeThis = juce::Component::SafePointer<ParameterPanel>(this)](int result)
                        {
-                           if (safeThis == nullptr || result == 0)
+                           if (safeThis == nullptr)
                                return;
+                           if (result == 0)
+                           {
+                               AccessibilityUI::restoreAccessibilityFocusAfterPopup(
+                                   safeThis->timelineBeatButton, TR("dialog.cancel"));
+                               return;
+                           }
 
                            constexpr int menuBaseId = 7500;
                            const int idx = result - menuBaseId;
@@ -1909,6 +2095,8 @@ void ParameterPanel::showTimelineBeatMenu()
                                safeThis->setTimelineBeatSignatureInternal(
                                    option.numerator, option.denominator, true);
                            }
+                           AccessibilityUI::restoreAccessibilityFocusAfterPopup(
+                               safeThis->timelineBeatButton);
                        });
 }
 
@@ -1918,12 +2106,17 @@ void ParameterPanel::showTimelineGridMenu()
     juce::PopupMenu menu;
     menu.setLookAndFeel(&getPitchPopupLookAndFeel());
 
+    int selectedId = 0;
     for (size_t i = 0; i < kTimelineGridOptions.size(); ++i)
     {
         const auto& option = kTimelineGridOptions[i];
-        menu.addCustomItem(menuBaseId + static_cast<int>(i),
+        const bool selected = timelineGridDivision == option.division;
+        const int id = menuBaseId + static_cast<int>(i);
+        if (selected)
+            selectedId = id;
+        menu.addCustomItem(id,
                            std::make_unique<HoverMenuItemComponent>(
-                               option.label, timelineGridDivision == option.division),
+                               option.label, selected),
                            nullptr, option.label);
     }
 
@@ -1931,12 +2124,20 @@ void ParameterPanel::showTimelineGridMenu()
         .withTargetComponent(&timelineGridButton)
         .withParentComponent(this)
         .withMinimumWidth(timelineGridButton.getWidth());
+    if (selectedId > 0)
+        options = options.withInitiallySelectedItem(selectedId).withItemThatMustBeVisible(selectedId);
 
     menu.showMenuAsync(options,
                        [safeThis = juce::Component::SafePointer<ParameterPanel>(this)](int result)
                        {
-                           if (safeThis == nullptr || result == 0)
+                           if (safeThis == nullptr)
                                return;
+                           if (result == 0)
+                           {
+                               AccessibilityUI::restoreAccessibilityFocusAfterPopup(
+                                   safeThis->timelineGridButton, TR("dialog.cancel"));
+                               return;
+                           }
 
                            constexpr int menuBaseId = 7600;
                            const int idx = result - menuBaseId;
@@ -1945,5 +2146,32 @@ void ParameterPanel::showTimelineGridMenu()
                                safeThis->setTimelineGridDivisionInternal(
                                    kTimelineGridOptions[static_cast<size_t>(idx)].division, true);
                            }
+                           AccessibilityUI::restoreAccessibilityFocusAfterPopup(
+                               safeThis->timelineGridButton);
                        });
+}
+
+void ParameterPanel::focusFirstControl()
+{
+    // Explicitly focus the first visible radio button in the top card (AI Resynthesis / Harmonic)
+    // instead of relying on geometric order in getDefaultComponent().
+    juce::Component* candidates[] = {
+        showsAnalysisCard ? static_cast<juce::Component*>(&harmonicDetectorToggle)
+                          : static_cast<juce::Component*>(&vocoderEngineToggle),
+        showsAnalysisCard ? static_cast<juce::Component*>(&guidedDetectorToggle)
+                          : static_cast<juce::Component*>(&psolaEngineToggle),
+        &analysisModeButton,
+        &languageSelectorButton
+    };
+    for (auto* c : candidates)
+    {
+        if (c != nullptr && c->isShowing() && c->isEnabled() && c->getWantsKeyboardFocus())
+        {
+            c->grabKeyboardFocus();
+            return;
+        }
+    }
+    if (auto traverser = createFocusTraverser())
+        if (auto* first = traverser->getDefaultComponent(this))
+            first->grabKeyboardFocus();
 }

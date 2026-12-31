@@ -32,6 +32,10 @@ juce::AudioBuffer<float> convertChannels(const juce::AudioBuffer<float> &input,
 juce::AudioBuffer<float> resampleAudio(const juce::AudioBuffer<float> &input,
                                         int sourceRate, int targetRate);
 
+// Writes the audio in the format of settings; what went wrong, or nothing.
+juce::String writeAudioFile(const juce::AudioBuffer<float> &audio, int sourceRate,
+                            const ExportSettings &settings, const juce::File &file);
+
 juce::AudioFormat *findFormatForExtension(juce::AudioFormatManager &manager,
                                            const juce::String &extension);
 

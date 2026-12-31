@@ -6,6 +6,7 @@
 #include "../Models/AnalysisMode.h"
 #include "../UI/IMainView.h"
 #include "../Undo/PitchUndoManager.h"
+#include "CanvasRenderQueue.h"
 #include "HostCompatibility.h"
 #include "NonAraCaptureController.h"
 #include <atomic>
@@ -38,10 +39,11 @@ class PitchNetAudioModification;
  * - Pitch Offset: global pitch shift in semitones (-24 to +24 st)
  * - Formant Shift: formant preservation shift (-12 to +12 st)
  */
-class PitchNetAudioProcessor : public juce::AudioProcessor, private juce::AsyncUpdater
+class PitchNetAudioProcessor : public juce::AudioProcessor,
+                               private juce::AsyncUpdater
 #if JucePlugin_Enable_ARA
     ,
-                                public juce::AudioProcessorARAExtension
+                               public juce::AudioProcessorARAExtension
 #endif
 {
 public:
@@ -560,6 +562,16 @@ private:
   // Dedicated controller for per-region canvas analysis, kept separate from the
   // composite araAnalysisController so the two never interfere.
   std::unique_ptr<EditorController> regionCanvasController;
+  // Renders the clips edited on the canvas. Not the analysis controller: an
+  // analysis replaces its controller's Project, which a render in flight is
+  // still using.
+  std::unique_ptr<EditorController> canvasRenderController;
+  CanvasRenderQueue<PitchNetAudioModification *> canvasRenders;
+  // Lets a queued message find out that this processor is gone.
+  std::shared_ptr<bool> messageLifetime = std::make_shared<bool>(true);
+  // Ends the canvas render in flight and starts the next clip in line, if any.
+  bool startNextCanvasRender();
+  void renderQueuedClip(const juce::String &key, PitchNetAudioModification *modification);
   // While a region-local Project is being built, document/composite analysis
   // must not take over the canvas or hide the region's progress popup.
   std::atomic<bool> regionCanvasAnalysisPending{false};
@@ -681,9 +693,5 @@ private:
   // Plugin state version for forward/backward compatibility
   static constexpr int PLUGIN_STATE_VERSION = 1;
 
-
-  // Queued messages hold it weakly: one that comes after this object is gone
-  // does nothing.
-  std::shared_ptr<int> aliveToken = std::make_shared<int>(0);
   JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(PitchNetAudioProcessor)
 };

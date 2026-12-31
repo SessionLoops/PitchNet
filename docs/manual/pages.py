@@ -2,7 +2,7 @@
 # Each page body is an HTML fragment. [[fig:file|caption]] inserts a screenshot
 # from images/ when that file exists.
 
-VERSION = "1.0.5"
+VERSION = "1.1.0"
 
 def ico(name, alt=""):
     return f'<span class="ico"><img src="images/icons/btn-{name}.png" alt="{alt}"></span>'
@@ -71,7 +71,8 @@ The <a href="menus.html">menus</a> also show the shortcut for each command.</div
 <li><a href="getting-started.html">Getting Started</a></li>
 <li><a href="tutorial-first-edit.html">Tutorial: your first vocal edit</a></li>
 <li><a href="projects.html">Opening, saving and exporting</a></li>
-<li><a href="plugin.html">Using the plug-in (ARA and capture)</a></li></ul></div>
+<li><a href="plugin.html">Using the plug-in (ARA and capture)</a></li>
+<li><a href="ai-access.html">AI apps (MCP)</a></li></ul></div>
 <div class="card"><h3>The PitchNet window</h3><ul>
 <li><a href="menus.html">Menu Bar</a></li>
 <li><a href="toolbar.html">Toolbar</a></li>
@@ -210,7 +211,7 @@ In the plug-in, the same commands are reached from the editor's toolbar and righ
 <h2 id="pitchnet">PitchNet menu (macOS)</h2>
 <table><tr><th>Command</th><th>Shortcut</th><th>What it does</th></tr>
 <tr><td>About PitchNet</td><td></td><td>Version, credits and third-party notices.</td></tr>
-<tr><td>Settings&hellip;</td><td><kbd>Cmd</kbd>+<kbd>,</kbd></td><td>Opens <a href="settings.html">Settings</a>.</td></tr>
+<tr><td>Settings&hellip;</td><td><kbd>Cmd</kbd>+<kbd>,</kbd></td><td>Opens <a href="settings.html">Settings</a> (standalone app only).</td></tr>
 <tr><td>Quit PitchNet</td><td><kbd>Cmd</kbd>+<kbd>Q</kbd></td><td>Asks to save unsaved changes, then quits.</td></tr>
 </table>
 
@@ -380,6 +381,7 @@ notes apart, and its vertical position is the note's pitch. The faint waveform b
 <tr><td></td><td>Horizontal Zoom</td><td>The horizontal slider. Changes how much time fits on screen.</td></tr>
 <tr><td>{ico('thumbnail')}</td><td>Overview</td><td>Shows or hides the overview strip.</td></tr>
 </table>
+<p>In the standalone app, the <b>AI</b> button at the bottom left, next to the piano keys, opens <b>AI Access</b>. See <a href="ai-access.html">AI apps (MCP)</a>.</p>
 
 <h3>Scrolling and zooming</h3>
 <table><tr><th>Do this</th><th>To</th></tr>
@@ -879,12 +881,73 @@ follow the clips when you move, copy or trim them.</p>
 </ol>
 <div class="warn"><b>Limits:</b> a capture can be up to 5 minutes long; record the rest in a new take. If the host jumps on the timeline
 during a capture, recording pauses &ndash; stop playback to analyse what was captured.</div>
+
+<h2 id="ai">AI apps in the plug-in</h2>
+<p>The plug-in has no <b>AI</b> button. It follows <b>Allow AI apps to edit</b> as set in the standalone app, read when the plug-in window opens,
+and AI apps can reach it only while that window is open. See <a href="ai-access.html#plugin">AI apps (MCP)</a>.</p>
+""")
+
+# ---------------------------------------------------------------- AI apps
+page("ai-access", "AI Apps (MCP)", """
+<p>AI apps on your computer, such as Claude Code, Codex or any app that speaks the Model Context Protocol (MCP), can read and edit the
+notes you have open in PitchNet. You ask in words, for example &ldquo;Move every note that is more than 30 cents off to the nearest semitone&rdquo;,
+and the app makes the edit in PitchNet. You see every edit, and can undo it.</p>
+
+<h2 id="setup">Turning it on</h2>
+<ol>
+<li>In the standalone app, click the <b>AI</b> button at the bottom left of the piano roll, next to the piano keys. The <b>AI Access</b> panel opens.</li>
+<li>Turn on <b>Allow AI apps to edit</b>. It is off until you turn it on, and PitchNet remembers it.</li>
+<li>Choose your app: <b>Claude</b>, <b>Codex</b> or <b>Other</b>.</li>
+<li>Click <b>Copy</b> and follow the steps in the panel:
+<ul>
+<li><b>Claude</b> or <b>Codex</b>: open Claude Code or Codex and send it what you copied. It is a request that adds PitchNet to the app and checks that it works.</li>
+<li><b>Other</b>: open your AI app's MCP settings and paste what you copied into them (an <code>"mcpServers"</code> entry that starts PitchNet with <code>--mcp</code>).</li>
+</ul></li>
+<li>Open a take in PitchNet and ask the AI app for an edit. If its PitchNet tools only appear in a new session, start one.</li>
+</ol>
+<p>Close the panel with its <b>X</b> button. To stop AI apps, turn <b>Allow AI apps to edit</b> off again.</p>
+<div class="note"><b>Only on this computer:</b> PitchNet accepts AI apps only from this computer and this user account.</div>
+
+<h2 id="button">The AI button</h2>
+<ul>
+<li>The button is <b>orange</b> while AI apps may connect, and grey while AI access is off.</li>
+<li>For a few seconds after an AI edit it says what happened, for example <b>Changed 12 notes</b>, <b>Undone by AI app</b> or <b>Redone by AI app</b>.</li>
+</ul>
+
+<h2 id="can-do">What AI apps can do</h2>
+<p>AI apps work through the same commands as the PitchNet window. Each request is one undo step, so <kbd>Cmd</kbd>+<kbd>Z</kbd> takes it back.</p>
+<table><tr><th>Area</th><th>What AI apps can do</th></tr>
+<tr><td>Notes</td><td>Read the notes; change pitch, timing and level; split and merge notes; snap them to the nearest semitone, scale note or MIDI reference note; <a href="correct-pitch.html#macro">Correct Pitch</a>; restore what was recorded.</td></tr>
+<tr><td>Vocal takes</td><td>Sibilants, vibrato, pitch drift, formant, slopes and smoothing; read the pitch curve and draw a new one; read and change the level of <a href="breaths-sibilance.html">breaths</a>.</td></tr>
+<tr><td>Polyphonic takes</td><td>Mute notes, copy notes to another time or pitch, <a href="polyphonic.html#assignment">Note Assignment</a>, and the <a href="chord-track.html">Chord Track</a>.</td></tr>
+<tr><td>Project</td><td>Key, scale, tuning reference, tempo, time signature and engine; the <a href="midi.html#reference">MIDI reference</a>; analyse a take as vocal or polyphonic.</td></tr>
+<tr><td>Files (standalone app)</td><td>Open a file, save the project and export.</td></tr>
+<tr><td>Playback and view</td><td>Play, pause, stop, move the playhead, set the loop, select notes and show a part of the take.</td></tr>
+<tr><td>History</td><td>Undo and redo.</td></tr>
+</table>
+
+<h3>What is left to you</h3>
+<ul>
+<li>Opening a file over unsaved edits.</li>
+<li>Analysing a take again when that would drop your edits. In the plug-in, analysing again is always left to you.</li>
+<li>In the plug-in: tempo, time signature, the host's chord track, and opening, saving and exporting &ndash; those belong to the DAW.</li>
+<li>Audio devices, language and keyboard shortcuts.</li>
+</ul>
+
+<h2 id="plugin">In the plug-in</h2>
+<p>The plug-in has no <b>AI</b> button: it follows <b>Allow AI apps to edit</b> as set in the standalone app, read when the plug-in window opens.
+AI apps can reach the plug-in only while its window is open. In <a href="plugin.html#ara">ARA mode</a> they can list the DAW's clips that use PitchNet
+and open one to work on; in <a href="plugin.html#capture">Capture mode</a> they work on the captured take.</p>
+
+<h2 id="several">Several PitchNet windows</h2>
+<p>When more than one PitchNet window is open (for example the standalone app and a plug-in), the AI app asks PitchNet for the list and picks the one to work on.</p>
 """)
 
 # ---------------------------------------------------------------- Settings
 page("settings", "Settings", """
 <p>Open Settings with <b>PitchNet &rsaquo; Settings</b> (macOS) or <b>File &rsaquo; Settings</b> (Windows/Linux), or press <kbd>Cmd</kbd>+<kbd>,</kbd>.
-In the standalone app it holds the audio output settings; in the plug-in the host handles audio. Close it with the <b>X</b> button.</p>
+It holds the audio output settings. Close it with the <b>X</b> button.</p>
+<div class="note"><b>Plug-in:</b> the plug-in has no Settings, because the host handles audio. There <kbd>Cmd</kbd>+<kbd>,</kbd> goes to your DAW.</div>
 [[fig:settings.png|The Settings window in the standalone app.]]
 
 <table><tr><th>Setting</th><th>What it does</th></tr>
@@ -937,7 +1000,7 @@ When it is off, <kbd>Space</kbd> pauses where playback is.</p>
 <h2 id="keyboard">Keyboard</h2>
 <p>Every command with a key is listed by category, with its key.</p>
 <ul>
-<li>To change a key, click it (it shows <i>Press a key&hellip; (click to cancel)</i>) and press the new key. If another command had that key, it moves over,
+<li>To change a key, click it or press <kbd>Enter</kbd> (it shows <i>Press a key&hellip; (click to cancel)</i>) and press the new key, or press <kbd>Tab</kbd> to cancel. If another command had that key, it moves over,
 and the popup says which command now has no key.</li>
 <li>Click <b>&times;</b> beside a command to remove its key.</li>
 <li>In the plug-in on macOS and Windows, <b>Play/Pause</b> shows <i>Space (handled by your DAW)</i>: <kbd>Space</kbd> plays and stops the DAW itself.
@@ -968,7 +1031,7 @@ page("shortcuts", "Keyboard Shortcuts", """
 <tr><td><kbd>Cmd</kbd>+<kbd>S</kbd></td><td>Save Project</td></tr>
 <tr><td><kbd>Shift</kbd>+<kbd>Cmd</kbd>+<kbd>S</kbd></td><td>Save Project As&hellip;</td></tr>
 <tr><td><kbd>Cmd</kbd>+<kbd>E</kbd></td><td>Export Audio&hellip;</td></tr>
-<tr><td><kbd>Cmd</kbd>+<kbd>,</kbd></td><td>Settings</td></tr>
+<tr><td><kbd>Cmd</kbd>+<kbd>,</kbd></td><td>Settings (standalone app; in the plug-in it goes to the DAW)</td></tr>
 <tr><td><kbd>Cmd</kbd>+<kbd>Q</kbd></td><td>Quit</td></tr>
 </table>
 <h2>Edit</h2>
@@ -997,18 +1060,20 @@ page("shortcuts", "Keyboard Shortcuts", """
 <h2 id="accessibility">Accessibility (Screen Reader)</h2>
 <p>These piano-roll shortcuts are active only when a screen reader (NVDA, JAWS, Narrator or VoiceOver) is running.
 While active, <kbd>,</kbd> and <kbd>.</kbd> (or <kbd>Option</kbd>+<kbd>1</kbd>&ndash;<kbd>0</kbd>) choose which property
-<kbd>Up</kbd> and <kbd>Down</kbd> edit, and every change is spoken aloud. The commands below that have a name in
+<kbd>Cmd</kbd>+<kbd>Up</kbd> and <kbd>Cmd</kbd>+<kbd>Down</kbd> edit, and every change is spoken aloud. The commands below that have a name in
 <a href="preferences.html#keyboard">Preferences</a> are listed there under <b>Accessibility</b> while a screen reader is running, and their keys can be changed.</p>
 <table><tr><th>Shortcut</th><th>Command</th></tr>
 <tr><td><kbd>F6</kbd> / <kbd>Shift</kbd>+<kbd>F6</kbd></td><td>Cycle focus between Toolbar, Piano Roll, Parameters Panel and Tracks Panel</td></tr>
 <tr><td><kbd>Shift</kbd>+<kbd>Cmd</kbd>+<kbd>P</kbd></td><td>Show or hide the Parameters panel</td></tr>
-<tr><td><kbd>Left</kbd> / <kbd>Right</kbd></td><td>Select previous / next note (hold <kbd>Shift</kbd> to extend selection)</td></tr>
+<tr><td><kbd>Left</kbd> / <kbd>Right</kbd></td><td>Select previous / next note (hold <kbd>Shift</kbd> to extend selection). In polyphonic takes, steps through each note inside a chord before moving to the next chord</td></tr>
 <tr><td><kbd>Cmd</kbd>+<kbd>Home</kbd> / <kbd>Cmd</kbd>+<kbd>End</kbd></td><td>Jump to first / last note</td></tr>
-<tr><td><kbd>Up</kbd> / <kbd>Down</kbd></td><td>Adjust the active property (<kbd>Shift</kbd> for coarse step, <kbd>Option</kbd> for fine step)</td></tr>
+<tr><td><kbd>N</kbd> / <kbd>Shift</kbd>+<kbd>N</kbd></td><td>Jump to next / previous out-of-tune note</td></tr>
+<tr><td><kbd>Option</kbd>+<kbd>[</kbd> / <kbd>Option</kbd>+<kbd>]</kbd></td><td>Jump to previous / next chord group (polyphonic takes)</td></tr>
+<tr><td><kbd>Cmd</kbd>+<kbd>Up</kbd> / <kbd>Down</kbd></td><td>Adjust the active property (<kbd>Shift</kbd>+<kbd>Cmd</kbd> for fine step, <kbd>Option</kbd>+<kbd>Cmd</kbd> for chromatic step bypassing scale snap, <kbd>Option</kbd>+<kbd>Shift</kbd> for coarse step)</td></tr>
 <tr><td><kbd>,</kbd> / <kbd>.</kbd></td><td>Cycle active editing property (Pitch, Fine Pitch, Note Start/End/Duration, Pitch Drift, Vibrato, Formant, Amplitude, Sibilant Balance, Tilt, Smooth)</td></tr>
 <tr><td><kbd>F</kbd></td><td>Toggle between Pitch and Fine Pitch mode</td></tr>
 <tr><td><kbd>Option</kbd>+<kbd>1</kbd>&ndash;<kbd>9</kbd>, <kbd>Option</kbd>+<kbd>0</kbd></td><td>Select editing property directly</td></tr>
-<tr><td><kbd>Option</kbd>+<kbd>Left</kbd> / <kbd>Right</kbd></td><td>Nudge Note Start (<kbd>Option</kbd>+<kbd>Shift</kbd>+<kbd>Left</kbd>/<kbd>Right</kbd> for Note End)</td></tr>
+<tr><td><kbd>Cmd</kbd>+<kbd>Left</kbd> / <kbd>Right</kbd></td><td>Nudge Note End (<kbd>Shift</kbd>+<kbd>Cmd</kbd>+<kbd>Left</kbd>/<kbd>Right</kbd> for Note Start)</td></tr>
 <tr><td><kbd>Q</kbd> / <kbd>Shift</kbd>+<kbd>Q</kbd></td><td>Snap selected notes to pitch centre / open Correct Pitch Macro</td></tr>
 <tr><td><kbd>K</kbd> / <kbd>Shift</kbd>+<kbd>K</kbd></td><td>Split selected note at playhead / merge selected notes</td></tr>
 <tr><td><kbd>R</kbd> / <kbd>Shift</kbd>+<kbd>R</kbd></td><td>Restore pitch edits / restore all edits on selected notes</td></tr>
@@ -1019,9 +1084,10 @@ While active, <kbd>,</kbd> and <kbd>.</kbd> (or <kbd>Option</kbd>+<kbd>1</kbd>&n
 <tr><td><kbd>G</kbd> / <kbd>Shift</kbd>+<kbd>G</kbd></td><td>Move playhead to selected note / select note at playhead</td></tr>
 <tr><td><kbd>[</kbd> / <kbd>]</kbd></td><td>Step playhead backward / forward (hold <kbd>Shift</kbd> for full bar)</td></tr>
 <tr><td><kbd>B</kbd> / <kbd>C</kbd></td><td>Toggle Breath note navigation / Chord Track navigation</td></tr>
-<tr><td><kbd>S</kbd> / <kbd>I</kbd> / <kbd>T</kbd></td><td>Speak pitch and cents / full note inspector / timeline and transport status</td></tr>
+<tr><td><kbd>S</kbd> / <kbd>I</kbd> / <kbd>Shift</kbd>+<kbd>I</kbd> / <kbd>T</kbd></td><td>Speak pitch and cents / full note inspector / reference track comparison (in Track view) / timeline and transport status</td></tr>
 <tr><td><kbd>H</kbd></td><td>Speak keyboard shortcut help</td></tr>
 </table>
+<p>In the <b>Tracks</b> panel, use <kbd>Up</kbd> and <kbd>Down</kbd> to move through tracks, <kbd>Enter</kbd> or <kbd>Space</kbd> to switch the active track, and <kbd>P</kbd> to pin or unpin a track as a reference.</p>
 <p>For mouse actions with modifier keys, see <a href="mouse.html">Mouse and trackpad</a>.</p>
 """)
 
@@ -1069,6 +1135,7 @@ page("glossary", "Glossary", """
 <dl>
 <dt id="analysis"><b>Analysis</b></dt><dd>Detecting the pitch, voicing and notes of a recording. See <a href="analysis.html">How analysis works</a>.</dd>
 <dt><b>ARA</b></dt><dd>Audio Random Access: a plug-in extension that lets PitchNet read audio straight from the host. See <a href="plugin.html#ara">ARA mode</a>.</dd>
+<dt><b>AI Access</b></dt><dd>The panel behind the <b>AI</b> button that lets AI apps on your computer read and edit the open take. See <a href="ai-access.html">AI apps (MCP)</a>.</dd>
 <dt><b>Base pitch</b></dt><dd>The smooth curve made by the notes' pitches, without the detail inside each note.</dd>
 <dt><b>Breath note</b></dt><dd>A breath between notes, drawn as its own note so its level can be changed.</dd>
 <dt><b>Cent</b></dt><dd>One hundredth of a semitone.</dd>
@@ -1077,6 +1144,7 @@ page("glossary", "Glossary", """
 <dt><b>Formant</b></dt><dd>Resonances of the voice that give it its tone colour and vowel sound, independent of pitch.</dd>
 <dt><b>Frame</b></dt><dd>The unit of analysis: 512 samples (about 11.6&nbsp;ms at 44.1&nbsp;kHz).</dd>
 <dt><b>GAME</b></dt><dd>The neural note-segmentation model PitchNet uses to split pitch into notes.</dd>
+<dt><b>MCP</b></dt><dd>Model Context Protocol: the way AI apps such as Claude and Codex use tools in other programs. PitchNet offers its editing as MCP tools. See <a href="ai-access.html">AI apps (MCP)</a>.</dd>
 <dt id="note"><b>Note</b></dt><dd>A stretch of audio at one pitch, shown as a blob in the piano roll. Notes are what you edit.</dd>
 <dt><b>Pitch Center</b></dt><dd>The average pitch of a note, which Double Click Snap and Correct Pitch move to a target.</dd>
 <dt><b>Pitch Drift</b></dt><dd>Slow pitch wandering within a note.</dd>
@@ -1119,6 +1187,10 @@ click it in <a href="preferences.html#keyboard">Preferences</a> and press a key.
 <p>Yes. Turn on <b>Space stops and returns to where playback started</b> in <a href="preferences.html#playback">Preferences</a>.</p>
 <h3>The wheel scrolls or zooms differently from my DAW.</h3>
 <p>Change which modifier each wheel action takes in <a href="preferences.html#mouse">Preferences</a>, and save it as a shortcut set.</p>
+<h3>My AI app can't reach PitchNet.</h3>
+<p>Check that PitchNet is open with <b>Allow AI apps to edit</b> turned on (the <b>AI</b> button is orange), and in the plug-in that its window is open.
+If several PitchNet windows are open, the AI app asks which one to work on. If the app's tools only appear in a new session, start one.
+See <a href="ai-access.html">AI apps (MCP)</a>.</p>
 <h3>PitchNet does not appear in Pro Tools.</h3>
 <p>In Pro Tools versions before 2024.6, which do not host third-party ARA plug-ins, PitchNet appears as a regular AAX insert; use
 <a href="plugin.html#capture">Capture mode</a>. Builds before 1.0.1 did not appear in those versions at all, so update PitchNet. AAX is only included in builds made with the AAX SDK.</p>
@@ -1133,6 +1205,7 @@ click it in <a href="preferences.html#keyboard">Preferences</a> and press a key.
 <tr><td>Project opened, but applying saved pitch edits failed</td><td>Click <b>Re-analyze</b> to rebuild the pitch data.</td></tr>
 <tr><td>No notes to export</td><td>Open and analyse audio before exporting MIDI.</td></tr>
 <tr><td>Could not open file for writing / Failed to write audio data</td><td>Choose another export folder, or check that the file is not open in another app.</td></tr>
+<tr><td>PitchNet could not open a connection for AI apps.</td><td>AI access stays off. Try turning it on again; if it keeps failing, the log has details.</td></tr>
 <tr><td>5-minute capture limit reached</td><td>Stop playback to analyse; record the remainder in a new take.</td></tr>
 </table>
 
@@ -1208,7 +1281,7 @@ The vocal in the screenshots is from the <a href="https://zenodo.org/record/5578
 # ---------------------------------------------------------------- Navigation
 NAV = [
     ("Manual", ["index"]),
-    ("Using PitchNet", ["getting-started", "tutorial-first-edit", "projects", "plugin"]),
+    ("Using PitchNet", ["getting-started", "tutorial-first-edit", "projects", "plugin", "ai-access"]),
     ("PitchNet Window", ["menus", "toolbar", "edit-tools", "piano-roll", "parameters", "tracks"]),
     ("Editing", ["note-handles", "correct-pitch", "pitch-drawing", "timing", "breaths-sibilance"]),
     ("Analysis & Sound", ["analysis", "polyphonic", "rendering", "chord-track", "midi"]),

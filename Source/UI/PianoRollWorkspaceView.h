@@ -1,10 +1,12 @@
 #pragma once
 
 #include "Sliders.h"
+#include "Accessibility/AccessibleControlHelpers.h"
 
 #include "../JuceHeader.h"
 #include "../Models/Project.h"
 #include "../Utils/Localization.h"
+#include "AiAccess.h"
 #include "Buttons.h"
 #include "PianoRollComponent.h"
 #include "PianoRoll/OverviewPanel.h"
@@ -44,6 +46,11 @@ public:
   PianoRollComponent &getPianoRoll() { return pianoRoll; }
   std::function<void()> onAutoZoomRequested;
 
+  // AI access, at the bottom left; hidden until enabled (standalone only).
+  void enableAiAccess(std::function<void(bool allow)> onAllowChanged);
+  void setAiAccessAllowed(bool allowed);
+  void showAiMessage(const juce::String &text) { aiButton.showMessage(text); }
+
 private:
   class FloatingControlBackground final : public juce::Component
   {
@@ -52,6 +59,7 @@ private:
   };
 
   void showPolyphonicPitchPopup();
+  void layoutAiAccess();
   void updateOverviewVisibility();
   void updateOverviewAnimation();
   PianoRollComponent &pianoRoll;
@@ -62,18 +70,37 @@ private:
 
   Button autoZoomButton;
   ToggleButton overviewToggleButton;
+  AiAccessButton aiButton;
+  AiAccessPanel aiPanel;
   bool trackViewModeAvailable = false;
   bool overviewVisible = false;
   bool overviewFollowsProject = true;
   bool pitchCenterSnapToScale = false;
 
+  struct AccessibleZoomSlider final : public juce::Slider
+  {
+    AccessibleZoomSlider()
+    {
+      setWantsKeyboardFocus(true);
+      setMouseClickGrabsKeyboardFocus(false);
+    }
+
+    bool keyPressed(const juce::KeyPress &key) override
+    {
+      if (AccessibilityUI::ScreenReaderAnnouncer::isScreenReaderActive() &&
+          AccessibilityUI::handleAccessibleSliderKeyPress(*this, key))
+        return true;
+      return juce::Slider::keyPressed(key);
+    }
+  };
+
   FloatingZoomSliderLookAndFeel floatingZoomSliderLookAndFeel;
   FloatingControlBackground zoomXBackground;
   FloatingControlBackground zoomYBackground;
   FloatingControlBackground blobHeightBackground;
-  juce::Slider zoomXSlider;
-  juce::Slider zoomYSlider;
-  juce::Slider blobHeightSlider;
+  AccessibleZoomSlider zoomXSlider;
+  AccessibleZoomSlider zoomYSlider;
+  AccessibleZoomSlider blobHeightSlider;
   juce::Rectangle<float> zoomXBg;
   juce::Rectangle<float> zoomYBg;
   juce::Rectangle<float> toggleBg;

@@ -1,8 +1,20 @@
 #include "FourierFilterDialog.h"
+#include "../Accessibility/AccessibleControlHelpers.h"
 #include "../../Utils/Localization.h"
 #include <algorithm>
 #include <cmath>
 #include <utility>
+
+namespace
+{
+const juce::Identifier preFocusProperty{"fourierPreFocus"};
+
+struct PreviousFocus final : juce::ReferenceCountedObject
+{
+  juce::Component::SafePointer<juce::Component> component{
+      juce::Component::getCurrentlyFocusedComponent()};
+};
+}
 
 FourierFilterDialog::FourierFilterDialog(
     const std::vector<Note*>& selectedNotes,
@@ -11,6 +23,7 @@ FourierFilterDialog::FourierFilterDialog(
   : notes(selectedNotes),
     frameRateHz(frameRateHz),
     applyCallback(onApply) {
+  getProperties().set(preFocusProperty, juce::var(new PreviousFocus()));
 
   // Combine deltaPitch from all notes into single curve
   for (auto* note : notes) {
@@ -20,15 +33,25 @@ FourierFilterDialog::FourierFilterDialog(
     }
   }
 
+  setTitle(TR("fourier.title"));
+  setFocusContainerType(juce::Component::FocusContainerType::keyboardFocusContainer);
+  setWantsKeyboardFocus(false);
+
   // Configure sliders
+  lowpassSlider.setTitle(TR("fourier.lowpass"));
+  lowpassSlider.setWantsKeyboardFocus(true);
   lowpassSlider.setRange(0.1, 20.0, 0.1);
+  lowpassSlider.setTextValueSuffix(" Hz");
   lowpassSlider.setValue(8.0);  // Default
   lowpassSlider.setSliderStyle(juce::Slider::LinearHorizontal);
   lowpassSlider.setTextBoxStyle(juce::Slider::TextBoxRight, false, 60, 20);
   lowpassSlider.onValueChange = [this]() { onSliderValueChanged(); };
   addAndMakeVisible(lowpassSlider);
 
+  highpassSlider.setTitle(TR("fourier.highpass"));
+  highpassSlider.setWantsKeyboardFocus(true);
   highpassSlider.setRange(0.01, 10.0, 0.01);
+  highpassSlider.setTextValueSuffix(" Hz");
   highpassSlider.setValue(0.5);  // Default
   highpassSlider.setSliderStyle(juce::Slider::LinearHorizontal);
   highpassSlider.setTextBoxStyle(juce::Slider::TextBoxRight, false, 60, 20);
@@ -57,9 +80,49 @@ FourierFilterDialog::FourierFilterDialog(
   updateFilter();
 
   setSize(600, 500);
+
+  auto safeThis = juce::Component::SafePointer<FourierFilterDialog>(this);
+  juce::MessageManager::callAsync([safeThis]
+  {
+    if (auto* d = safeThis.getComponent())
+      if (d->isShowing())
+        d->lowpassSlider.grabKeyboardFocus();
+  });
+}
+
+bool FourierFilterDialog::keyPressed(const juce::KeyPress& key)
+{
+  if (key == juce::KeyPress::escapeKey)
+  {
+    onCancelClicked();
+    return true;
+  }
+  if (key == juce::KeyPress::returnKey)
+  {
+    onOkClicked();
+    return true;
+  }
+  if (key.getKeyCode() == juce::KeyPress::tabKey)
+    return false;
+  const auto mods = key.getModifiers();
+  if (mods.isAltDown() && !mods.isCtrlDown() && !mods.isCommandDown() && !mods.isShiftDown() &&
+      (key.getKeyCode() == juce::KeyPress::F4Key ||
+       key.getKeyCode() == juce::KeyPress::tabKey))
+    return false;
+  return true;
+}
+
+bool FourierFilterDialog::keyStateChanged(bool /*isKeyDown*/)
+{
+  return true;
 }
 
 FourierFilterDialog::~FourierFilterDialog() {
+  const auto* preFocus = static_cast<PreviousFocus*>(getProperties()[preFocusProperty].getObject());
+  if (preFocus != nullptr)
+    if (auto* prev = preFocus->component.getComponent();
+        prev != nullptr && prev->isShowing() && prev->isEnabled() && prev->getWantsKeyboardFocus())
+      prev->grabKeyboardFocus();
 }
 
 void FourierFilterDialog::updateFilter() {

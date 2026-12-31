@@ -341,6 +341,9 @@ void SettingsManager::loadConfig()
         if (configObj->hasProperty("followPlayback"))
           followPlayback =
               static_cast<bool>(configObj->getProperty("followPlayback"));
+        if (configObj->hasProperty("aiAccessAllowed"))
+          aiAccessAllowed =
+              static_cast<bool>(configObj->getProperty("aiAccessAllowed"));
       }
     }
   }
@@ -413,6 +416,7 @@ void SettingsManager::saveConfig()
   config->setProperty("liveAuditionEnabled", liveAuditionEnabled);
   config->setProperty("liveAuditionPolyphonicEnabled", liveAuditionPolyphonicEnabled);
   config->setProperty("followPlayback", followPlayback);
+  config->setProperty("aiAccessAllowed", aiAccessAllowed);
 
   if (exportSettings)
   {

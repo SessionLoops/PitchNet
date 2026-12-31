@@ -1,5 +1,6 @@
 #pragma once
 
+#include "OfflineLockWait.h"
 #include "../Audio/RealtimePitchProcessor.h"
 #include "../JuceHeader.h"
 #include "AraChordTrack.h"
@@ -174,7 +175,11 @@ private:
   // rendered. Output buffer must be pre-cleared. This is the ONLY source of
   // ARA transport playback — no realtime-engine fallback.
   bool renderProcessedRegions(juce::AudioBuffer<float> &buffer,
-                              juce::int64 timeInSamples, int numSamples);
+                              juce::int64 timeInSamples, int numSamples,
+                              bool offline);
+  // Separate, so that giving up on one lock does not give up on the other.
+  OfflineLockWait modelLockWait;
+  OfflineLockWait processedAudioLockWait;
   void syncHostLoopState(PitchNetDocumentController *docCtrl,
                          const juce::AudioPlayHead::PositionInfo &posInfo,
                          bool shouldSyncUi);

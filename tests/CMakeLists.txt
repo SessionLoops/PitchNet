@@ -21,8 +21,10 @@ set(PITCHNET_TEST_SOURCES
     AraTempoMapTests.cpp
     AraNoteContentTests.cpp
     BreathSibilanceTests.cpp
+    CanvasRenderQueueTests.cpp
     CommitPhaseAlignTests.cpp
     DrawnNoteCentreTests.cpp
+    EditorControllerLifetimeTests.cpp
     FileNameMusicInfoTests.cpp
     FormantShiftTests.cpp
     HostSyncTempoTests.cpp
@@ -34,6 +36,7 @@ set(PITCHNET_TEST_SOURCES
     RmvpeTests.cpp
     NonAraLifecycleTests.cpp
     NoteUndoTests.cpp
+    OfflineLockWaitTests.cpp
     OctaveErrorRepairTests.cpp
     OriginalWaveformRestoreTests.cpp
     PeakCeilingTests.cpp
@@ -48,6 +51,7 @@ set(PITCHNET_TEST_SOURCES
     PsolaStressTests.cpp
     ProjectModificationRangeTests.cpp
     TimelineCoordinateTests.cpp
+    TransportControllerLifetimeTests.cpp
     VisualWaveformEnvelopeTests.cpp
     VocoderChunkingTests.cpp)
 
@@ -163,3 +167,17 @@ add_test(NAME ProjectFileUiTests COMMAND ProjectFileUiTests)
 add_executable(pitchnet_takes EXCLUDE_FROM_ALL ../tools/quality/takes.cpp)
 target_link_libraries(pitchnet_takes PRIVATE pitchnet_core)
 target_compile_features(pitchnet_takes PRIVATE cxx_std_17)
+add_executable(McpServerTests McpServerTests.cpp)
+target_link_libraries(McpServerTests PRIVATE pitchnet_core)
+target_compile_features(McpServerTests PRIVATE cxx_std_17)
+add_test(NAME McpServerTests COMMAND McpServerTests)
+
+add_executable(AiCommandsUiTests AiCommandsUiTests.cpp)
+target_link_libraries(AiCommandsUiTests PRIVATE pitchnet_ui)
+target_compile_features(AiCommandsUiTests PRIVATE cxx_std_17)
+add_test(NAME AiCommandsUiTests COMMAND AiCommandsUiTests)
+
+add_executable(AiToolsUiTests AiToolsUiTests.cpp)
+target_link_libraries(AiToolsUiTests PRIVATE pitchnet_ui)
+target_compile_features(AiToolsUiTests PRIVATE cxx_std_17)
+add_test(NAME AiToolsUiTests COMMAND AiToolsUiTests)
