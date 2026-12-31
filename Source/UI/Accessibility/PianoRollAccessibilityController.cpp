@@ -997,6 +997,21 @@ bool PianoRollAccessibilityController::handleKeyPress(const juce::KeyPress& key)
         return false;
     }
 
+    // Bracket keys for playhead stepping. Checked before the Alt/Ctrl+Alt guards so
+    // layouts where '[' / ']' / '{' / '}' require AltGr (Ctrl+Alt on Windows) or
+    // Option (Alt on macOS) still step the playhead.
+    const juce::juce_wchar rawChar = key.getTextCharacter();
+    if (rawChar == '[' || rawChar == '{')
+    {
+        flushPendingCommit();
+        return stepPlayhead(-1, shift || rawChar == '{');
+    }
+    if (rawChar == ']' || rawChar == '}')
+    {
+        flushPendingCommit();
+        return stepPlayhead(1, shift || rawChar == '}');
+    }
+
     // Alt+Shift+Up/Down: coarse step (octave). Chromatic semitone is on the remappable
     // Ctrl+Alt+Up/Down command; Alt+Shift+Left/Right stay free for DAW grid cursor keys.
     if (alt && !ctrl)
@@ -1069,19 +1084,6 @@ bool PianoRollAccessibilityController::handleKeyPress(const juce::KeyPress& key)
             return true;
         }
         return false;
-    }
-
-    // Bracket keys for playhead stepping
-    const juce::juce_wchar rawChar = key.getTextCharacter();
-    if (rawChar == '[' || rawChar == '{')
-    {
-        flushPendingCommit();
-        return stepPlayhead(-1, shift || rawChar == '{');
-    }
-    if (rawChar == ']' || rawChar == '}')
-    {
-        flushPendingCommit();
-        return stepPlayhead(1, shift || rawChar == '}');
     }
 
     return false;

@@ -304,7 +304,9 @@ static void testMouseDownFlushAndPolySelectionGuard()
     // flushes the +1 semitone shift onto note 0 before the mouse click runs.
     layer.select(0, false);
     CHECK(controller->handleKeyPress(ctrlUp));
-    roll.mouseDown(makeMouseEvent(roll, {50.0f, 100.0f}));
+    const auto clickEvent = makeMouseEvent(roll, {50.0f, 100.0f});
+    roll.mouseDown(clickEvent);
+    roll.mouseUp(clickEvent);
 
     const auto info0AfterMouse = layer.getNoteInfo(0);
     const auto info1AfterMouse = layer.getNoteInfo(1);
@@ -452,6 +454,21 @@ static void testRightBracketStepsPlayhead()
   const juce::KeyPress rightBracket(']', juce::ModifierKeys::noModifiers, ']');
   CHECK(controller->handleKeyPress(rightBracket));
   CHECK(requestedSeek > 0.0);
+
+  // European Windows layouts (e.g. German/Spanish) type '[' / ']' via AltGr,
+  // which Windows reports as Ctrl+Alt modifiers alongside the text character.
+  const double afterPlainStep = requestedSeek;
+  roll.setCursorTime(afterPlainStep);
+  const auto altGrMods = juce::ModifierKeys(juce::ModifierKeys::ctrlModifier | juce::ModifierKeys::altModifier);
+  const juce::KeyPress altGrRightBracket('9', altGrMods, ']');
+  CHECK(controller->handleKeyPress(altGrRightBracket));
+  CHECK(requestedSeek > afterPlainStep);
+
+  const double afterAltGrRight = requestedSeek;
+  roll.setCursorTime(afterAltGrRight);
+  const juce::KeyPress altGrLeftBracket('8', altGrMods, '[');
+  CHECK(controller->handleKeyPress(altGrLeftBracket));
+  CHECK(requestedSeek < afterAltGrRight);
 }
 
 int main()
