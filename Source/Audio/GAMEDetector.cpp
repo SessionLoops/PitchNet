@@ -374,7 +374,11 @@ std::vector<GAMEDetector::NoteEvent> GAMEDetector::detectNotesWithProgress(
         std::vector<std::vector<NoteEvent>> chunkNotes(chunks.size());
         std::mutex progressMutex;
         double finished = 0.0;
-        runPieces(chunks.size(), chunksAtOnce, [&](size_t ci)
+        // The memory of one grows with the square of its length: about 1 GB for
+        // the longest, so only two of those at a time.
+        const bool longOnes = std::any_of(chunks.begin(), chunks.end(), [this](const ChunkRange &c)
+                                          { return c.endSample - c.startSample > maxChunkSamples() / 2; });
+        runPieces(chunks.size(), longOnes ? std::min(2, chunksAtOnce) : chunksAtOnce, [&](size_t ci)
         {
             const auto &chunk = chunks[ci];
             const std::vector<float> chunkWaveform(
