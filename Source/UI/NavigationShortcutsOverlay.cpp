@@ -201,12 +201,34 @@ private:
   bool capturing = false;
 };
 
+// Transparent container that groups a command category for screen readers
+// (UIA Group) so Tabbing into a new section announces the category name once.
+class KeyShortcutsEditor::CategoryGroup : public juce::Component
+{
+public:
+  explicit CategoryGroup(const juce::String &categoryName)
+  {
+    setInterceptsMouseClicks(false, true);
+    setWantsKeyboardFocus(false);
+    // Required by JUCE so AccessibilityHandler::getChildren() exposes child controls under this group
+    // without trapping Tab navigation (unlike keyboardFocusContainer).
+    setFocusContainerType(juce::Component::FocusContainerType::focusContainer);
+    setTitle(categoryName);
+  }
+
+  std::unique_ptr<juce::AccessibilityHandler> createAccessibilityHandler() override
+  {
+    return std::make_unique<juce::AccessibilityHandler>(*this, juce::AccessibilityRole::group);
+  }
+};
+
 KeyShortcutsEditor::KeyShortcutsEditor() = default;
 
 KeyShortcutsEditor::~KeyShortcutsEditor()
 {
-  for (auto &row : rows)
-    row.clear->setLookAndFeel(nullptr);
+  for (auto &section : sections)
+    for (auto &row : section.rows)
+      row.clear->setLookAndFeel(nullptr);
 }
 
 void KeyShortcutsEditor::setCommandManager(juce::ApplicationCommandManager *manager)
@@ -217,12 +239,11 @@ void KeyShortcutsEditor::setCommandManager(juce::ApplicationCommandManager *mana
 
 void KeyShortcutsEditor::rebuild()
 {
-  for (auto &row : rows)
-    row.clear->setLookAndFeel(nullptr);
+  for (auto &section : sections)
+    for (auto &row : section.rows)
+      row.clear->setLookAndFeel(nullptr);
   removeAllChildren();
-  headers.clear();
-  rows.clear();
-  entries.clear();
+  sections.clear();
 
   if (commandManager == nullptr)
     return;
@@ -237,12 +258,14 @@ void KeyShortcutsEditor::rebuild()
     if (commands.empty())
       continue;
 
-    auto header = std::make_unique<juce::Label>();
-    header->setText(category, juce::dontSendNotification);
-    styleSectionLabel(*header);
-    addAndMakeVisible(*header);
-    entries.push_back({header.get(), -1});
-    headers.push_back(std::move(header));
+    Section section;
+    section.group = std::make_unique<CategoryGroup>(category);
+    addAndMakeVisible(*section.group);
+
+    section.header = std::make_unique<juce::Label>();
+    section.header->setText(category, juce::dontSendNotification);
+    styleSectionLabel(*section.header);
+    section.group->addAndMakeVisible(*section.header);
 
     for (auto id : commands)
     {
@@ -253,7 +276,7 @@ void KeyShortcutsEditor::rebuild()
       row.name = std::make_unique<juce::Label>();
       row.name->setText(info->shortName, juce::dontSendNotification);
       styleRowLabel(*row.name);
-      addAndMakeVisible(*row.name);
+      section.group->addAndMakeVisible(*row.name);
 
       const bool readOnly =
           (info->flags & juce::ApplicationCommandInfo::readOnlyInKeyEditor) != 0;
@@ -261,17 +284,18 @@ void KeyShortcutsEditor::rebuild()
       row.keys->setEnabled(!readOnly);
       row.keys->onKeyChosen = [this, id](const juce::KeyPress &key)
       { assignKey(id, key); };
-      addAndMakeVisible(*row.keys);
+      section.group->addAndMakeVisible(*row.keys);
 
       row.clear = std::make_unique<juce::TextButton>(juce::String::fromUTF8("\xc3\x97"));
       styleButton(*row.clear);
       row.clear->setEnabled(!readOnly);
       row.clear->onClick = [this, id] { clearKeys(id); };
-      addAndMakeVisible(*row.clear);
+      section.group->addAndMakeVisible(*row.clear);
 
-      entries.push_back({nullptr, static_cast<int>(rows.size())});
-      rows.push_back(std::move(row));
+      section.rows.push_back(std::move(row));
     }
+
+    sections.push_back(std::move(section));
   }
 
   refreshKeys();
@@ -296,22 +320,25 @@ void KeyShortcutsEditor::refreshKeys()
 {
   if (commandManager == nullptr)
     return;
-  for (auto &row : rows)
+  for (auto &section : sections)
   {
-    const auto cmdName = row.name->getText();
-    const auto keys = describeKeys(row.command);
-    row.keys->setButtonText(keys);
-    const auto note = emptyKeyNotes.find(row.command);
-    const bool showNote = keys.isEmpty() && note != emptyKeyNotes.end();
-    row.keys->emptyText = showNote ? note->second.first : juce::String();
-    // Include the command name in the accessible titles for both key and clear buttons.
-    row.keys->setTitle(keys.isNotEmpty()
-                           ? (cmdName + ", " + keys)
-                           : (showNote ? (cmdName + ", " + note->second.first) : cmdName));
-    row.keys->setTooltip(showNote ? note->second.second : juce::String());
-    row.keys->repaint();
-    row.clear->setTooltip(TR("shortcuts.clear_key"));
-    row.clear->setTitle(TR("shortcuts.clear_key") + ": " + cmdName);
+    for (auto &row : section.rows)
+    {
+      const auto cmdName = row.name->getText();
+      const auto keys = describeKeys(row.command);
+      row.keys->setButtonText(keys);
+      const auto note = emptyKeyNotes.find(row.command);
+      const bool showNote = keys.isEmpty() && note != emptyKeyNotes.end();
+      row.keys->emptyText = showNote ? note->second.first : juce::String();
+      // Include the command name in the accessible titles for both key and clear buttons.
+      row.keys->setTitle(keys.isNotEmpty()
+                             ? (cmdName + ", " + keys)
+                             : (showNote ? (cmdName + ", " + note->second.first) : cmdName));
+      row.keys->setTooltip(showNote ? note->second.second : juce::String());
+      row.keys->repaint();
+      row.clear->setTooltip(TR("shortcuts.clear_key"));
+      row.clear->setTitle(TR("shortcuts.clear_key") + ": " + cmdName);
+    }
   }
 }
 
@@ -417,10 +444,12 @@ int KeyShortcutsEditor::getPreferredHeight() const
 {
   int height = 0;
   bool first = true;
-  for (const auto &entry : entries)
-    height += entry.header != nullptr
-                  ? kKeyHeaderHeight + (std::exchange(first, false) ? 0 : kKeyHeaderGap)
-                  : kKeyRowHeight;
+  for (const auto &section : sections)
+  {
+    if (!std::exchange(first, false))
+      height += kKeyHeaderGap;
+    height += kKeyHeaderHeight + static_cast<int>(section.rows.size()) * kKeyRowHeight;
+  }
   return height;
 }
 
@@ -432,23 +461,26 @@ void KeyShortcutsEditor::resized()
 
   int y = 0;
   bool first = true;
-  for (const auto &entry : entries)
+  for (auto &section : sections)
   {
-    if (entry.header != nullptr)
+    if (!std::exchange(first, false))
+      y += kKeyHeaderGap;
+    const int sectionHeight =
+        kKeyHeaderHeight + static_cast<int>(section.rows.size()) * kKeyRowHeight;
+    section.group->setBounds(0, y, width, sectionHeight);
+    section.header->setBounds(0, 0, width, kKeyHeaderHeight);
+
+    int localY = kKeyHeaderHeight;
+    for (auto &row : section.rows)
     {
-      if (!std::exchange(first, false))
-        y += kKeyHeaderGap;
-      entry.header->setBounds(0, y, width, kKeyHeaderHeight);
-      y += kKeyHeaderHeight;
-      continue;
+      auto area = juce::Rectangle<int>(0, localY, width, kKeyRowHeight);
+      row.clear->setBounds(area.removeFromRight(clearWidth).reduced(0, 3));
+      area.removeFromRight(6);
+      row.keys->setBounds(area.removeFromRight(keyWidth).reduced(0, 3));
+      row.name->setBounds(area);
+      localY += kKeyRowHeight;
     }
-    auto &row = rows[static_cast<size_t>(entry.row)];
-    auto area = juce::Rectangle<int>(0, y, width, kKeyRowHeight);
-    row.clear->setBounds(area.removeFromRight(clearWidth).reduced(0, 3));
-    area.removeFromRight(6);
-    row.keys->setBounds(area.removeFromRight(keyWidth).reduced(0, 3));
-    row.name->setBounds(area);
-    y += kKeyRowHeight;
+    y += sectionHeight;
   }
 }
 

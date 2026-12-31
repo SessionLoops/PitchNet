@@ -44,6 +44,7 @@ public:
 
 private:
   class KeyButton;
+  class CategoryGroup;
 
   struct Row
   {
@@ -52,10 +53,11 @@ private:
     std::unique_ptr<KeyButton> keys;
     std::unique_ptr<juce::TextButton> clear;
   };
-  struct Entry
+  struct Section
   {
-    juce::Label *header = nullptr; // a category heading, or
-    int row = -1;                  // a command's row
+    std::unique_ptr<CategoryGroup> group;
+    std::unique_ptr<juce::Label> header;
+    std::vector<Row> rows;
   };
 
   void rebuild();
@@ -68,9 +70,7 @@ private:
 
   juce::ApplicationCommandManager *commandManager = nullptr;
   std::map<juce::CommandID, std::pair<juce::String, juce::String>> emptyKeyNotes;
-  std::vector<std::unique_ptr<juce::Label>> headers;
-  std::vector<Row> rows;
-  std::vector<Entry> entries;
+  std::vector<Section> sections;
 
   JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(KeyShortcutsEditor)
 };
