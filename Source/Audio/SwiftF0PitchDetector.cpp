@@ -4,7 +4,9 @@
 #include "../Utils/OnnxThreading.h"
 #include "../Utils/AudioResampler.h"
 
+#include "../Utils/Pieces.h"
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <thread>
 
@@ -48,13 +50,10 @@ bool SwiftF0PitchDetector::loadModel(const juce::File &modelPath)
                                          "SwiftF0PitchDetector");
     Ort::SessionOptions options;
     options.SetGraphOptimizationLevel(GraphOptimizationLevel::ORT_ENABLE_ALL);
-    options.EnableCpuMemArena();
-    options.EnableMemPattern();
-    // More than ~4-6 threads does not help this model (per upstream notes).
-    const int threads = static_cast<int>(
-        std::clamp(std::thread::hardware_concurrency() / 2, 1u, 4u));
-    // Pools sleep between calls; analysis is bursty.
-    OnnxThreading::configure(options, threads);
+    // Windows run side by side with a thread each (runWindows), which beats
+    // one window on several threads for a model this small.
+    options.DisableCpuMemArena();
+    OnnxThreading::configure(options, 1);
 
 #ifdef _WIN32
     std::wstring path = modelPath.getFullPathName().toWideCharPointer();
@@ -151,18 +150,23 @@ bool SwiftF0PitchDetector::runWindows(const std::vector<float> &signal,
   const int n = std::max(1, len / HOP_SIZE);
   f0.assign(static_cast<size_t>(n), 0.0f);
   conf.assign(static_cast<size_t>(n), 0.0f);
-  std::vector<float> pitch, confidence;
-
-  for (int start = 0; start < n; start += kWindowFrames)
+  std::atomic<bool> ok{true};
+  runPieces(static_cast<size_t>((n + kWindowFrames - 1) / kWindowFrames),
+            OnnxThreading::fastCores(OnnxThreading::defaultIntraOpThreads()), [&](size_t window)
   {
+    const int start = static_cast<int>(window) * kWindowFrames;
     const int end = std::min(start + kWindowFrames, n);
     const int left = std::max(0, start - kLeftFrames);
     const int from = left * HOP_SIZE;
     const int to = end < n ? std::min(len, (end + kLookaheadFrames) * HOP_SIZE)
                            : len;
+    std::vector<float> pitch, confidence;
     if (!runWindow(signal.data() + from, to - from, fmin, fmax, pitch,
                    confidence))
-      return false;
+    {
+      ok = false;
+      return;
+    }
     const int produced = static_cast<int>(confidence.size());
     for (int f = start; f < end; ++f)
     {
@@ -172,8 +176,8 @@ bool SwiftF0PitchDetector::runWindows(const std::vector<float> &signal,
       f0[static_cast<size_t>(f)] = pitch[static_cast<size_t>(local)];
       conf[static_cast<size_t>(f)] = confidence[static_cast<size_t>(local)];
     }
-  }
-  return true;
+  });
+  return ok;
 }
 
 void SwiftF0PitchDetector::fillBackwards(const std::vector<float> &signal,

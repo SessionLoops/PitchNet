@@ -79,6 +79,7 @@ public:
 
 private:
     bool loaded = false;
+    int chunksAtOnce = 1;
 
     // D3PM and inference parameters.
     //
