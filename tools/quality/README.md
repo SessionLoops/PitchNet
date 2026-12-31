@@ -34,6 +34,10 @@ rating among versions of the same phrase: cycles alike +0.38 to +0.40, harmonics
 (in the highs -0.33), vowel peaks +0.17, the rest within 0.10. All together (gradient boosting, systems never seen): 0.48 a clip, 0.70 a system;
 of two versions rated 1 or more apart it picks the better one 72 % of the time (76 % with the original beside it).
 
+`vocal_compare.py` compares a moved voice with its recording, by measures that hold still when the move is perfect. `--prove` checks that on ten
+made-up voices whose perfect move is known, and that each of six known faults (tone 2 dB off, vowels 5 % off, breath 2 dB off, harmonics out of
+step) reads worse at -7, -3, +3 and +7. The balance of 14 bands failed this and is not used: a perfect move reads as badly as a faulty one.
+
 Limits: it finds plain faults. Among good versions it cannot replace ears (six of nine of one listener's picks right, by differences too small to
 trust). Closeness to the original is no better a guide. Cycles alike, harmonics in step and tone change move with the pitch itself, so compare moves
 of the same size only.
