@@ -2307,9 +2307,9 @@ void MainComponent::focusInitialControl()
   {
     if (screenReaderActive)
     {
-      if (auto *handler = pianoRoll.getAccessibilityHandler())
+      if (auto *handler = pianoRoll.getAccessibilityHandler();
+          handler != nullptr && !handler->hasFocus(false))
       {
-        handler->giveAwayFocus();
         handler->grabFocus();
       }
     }

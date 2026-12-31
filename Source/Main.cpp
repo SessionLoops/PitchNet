@@ -184,7 +184,7 @@ public:
       splashWindow = nullptr;
       if (AccessibilityUI::ScreenReaderAnnouncer::isScreenReaderActive()) {
         if (juce::Process::isForegroundProcess())
-          mainWindow->toFront(true);
+          mainWindow->toFront(false);
 
         // Defer initial focus until activation after closing the splash window.
         juce::Component::SafePointer<MainWindow> safeWindow(mainWindow.get());
