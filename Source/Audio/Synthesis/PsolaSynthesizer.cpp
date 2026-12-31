@@ -3,6 +3,8 @@
 #define _USE_MATH_DEFINES
 
 #include "PsolaSynthesizer.h"
+#include "SmallPitch.h"
+#include <cstdlib>
 
 #include <juce_dsp/juce_dsp.h>
 
@@ -783,6 +785,7 @@ void PsolaSynthesizer::matchLevel(std::vector<float> &output,
       static_cast<int>(request.pitchRatio.size()) < frames)
     return;
   const int samples = std::min(static_cast<int>(output.size()), frames * request.hopSize);
+  if (const char *e = std::getenv("PN_NAT"); e == nullptr || (std::atoi(e) & 2)) smallpitch::intoSound(output, request, samples);
   applyLocalGainMatch(output, request, samples);
   const bool cleaned = cleanBetweenHarmonics(output, request, samples);
   if (matchHarmonics(output, request, samples, true) || cleaned)
