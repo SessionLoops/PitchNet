@@ -35,11 +35,14 @@ set(PITCHNET_TEST_SOURCES
     OfflineLockWaitTests.cpp
     OctaveErrorRepairTests.cpp
     OriginalWaveformRestoreTests.cpp
+    PeakCeilingTests.cpp
     PitchDrawingTests.cpp
     PitchCurveGapTests.cpp
     PitchCurveEdgeTests.cpp
     PitchDriftTests.cpp
     PluginStateArchiveTests.cpp
+    HarmonicLevelTests.cpp
+    UntouchedNotesTests.cpp
     TimelineCoordinateTests.cpp
     TransportControllerLifetimeTests.cpp
     VisualWaveformEnvelopeTests.cpp
