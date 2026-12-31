@@ -681,5 +681,9 @@ private:
   // Plugin state version for forward/backward compatibility
   static constexpr int PLUGIN_STATE_VERSION = 1;
 
+
+  // Queued messages hold it weakly: one that comes after this object is gone
+  // does nothing.
+  std::shared_ptr<int> aliveToken = std::make_shared<int>(0);
   JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(PitchNetAudioProcessor)
 };

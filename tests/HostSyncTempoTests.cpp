@@ -60,5 +60,21 @@ int main()
     sync.updateFromPositionInfo(stopped, 48000.0);
     CHECK(sync.getCurrentState().tempo.bpm == 95.0);
     CHECK(sync.getCurrentState().tempo.timeSigNumerator == 3);
+    // A message still queued when the service goes away (the plug-in taken off
+    // a track while the song plays) must not reach the callback's owner.
+    int late = 0;
+    {
+        HostSyncService gone;
+        gone.setTransportCallback([&](const auto&) { ++late; });
+        gone.setPositionCallback([&](double) { ++late; });
+        gone.setTempoCallback([&](const auto&) { ++late; });
+        gone.setLoopCallback([&](const auto&) { ++late; });
+        info.setTimeInSeconds(3.0);
+        info.setIsLooping(true);
+        gone.updateFromPositionInfo(info, 48000.0);
+    }
+    drain();
+    CHECK(late == 0);
+
     std::cout << "Host tempo sync regressions passed\n";
 }

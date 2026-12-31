@@ -1561,7 +1561,7 @@ void PitchNetAudioProcessor::startCapturePolyphonicRestore() {
         *pending, std::move(*source), rate, cancel.get());
     if (cancel->load())
       return;
-    juce::MessageManager::callAsync([this, pending, restored, cancel]() {
+    juce::MessageManager::callAsync([this, alive = std::weak_ptr<int>(aliveToken), pending, restored, cancel]() { if (alive.expired()) return;
       if (!cancel->load())
         finishCapturePolyphonicRestore(pending, restored);
     });
@@ -2149,8 +2149,8 @@ void PitchNetAudioProcessor::requestPluginProjectRender(
         juce::Component::SafePointer<juce::Component> renderSafeMain(
             mainComponent ? mainComponent->getComponent() : nullptr);
         juce::MessageManager::callAsync(
-            [this, renderSafeMain, success, renderActiveAraRegion,
-             renderRegionStartSeconds]() {
+            [this, alive = std::weak_ptr<int>(aliveToken), renderSafeMain, success, renderActiveAraRegion,
+             renderRegionStartSeconds]() { if (alive.expired()) return;
               if (auto *view =
                       dynamic_cast<IMainView *>(renderSafeMain.getComponent())) {
                 if (success) {
@@ -3735,7 +3735,7 @@ void PitchNetAudioProcessor::startAraRegionAnalysis(
         if (regionCanvasAnalysisGeneration.load() != analysisGeneration)
           return;
         juce::MessageManager::callAsync(
-            [this, analysisGeneration, progress, msg]() {
+            [this, alive = std::weak_ptr<int>(aliveToken), analysisGeneration, progress, msg]() { if (alive.expired()) return;
               if (regionCanvasAnalysisGeneration.load() !=
                       analysisGeneration ||
                   !regionCanvasAnalysisPending.load() ||
@@ -4342,7 +4342,7 @@ bool PitchNetAudioProcessor::hydratePolyphonicAraProject(
           cancel.get());
       if (cancel->load())
         return;
-      juce::MessageManager::callAsync([this, regionKey, pending, restored, cancel]() {
+      juce::MessageManager::callAsync([this, alive = std::weak_ptr<int>(aliveToken), regionKey, pending, restored, cancel]() { if (alive.expired()) return;
         if (!cancel->load())
           finishPolyphonicAraRestore(regionKey, pending, restored);
       });

@@ -1836,7 +1836,7 @@ void IncrementalSynthesizer::synthesizeRegion(ProgressCallback onProgress,
           peakceiling::apply(synthesizedAudio, originalPeak, formantSampleRate);
 
           juce::MessageManager::callAsync(
-              [this, capturedCancelFlag, capturedProject, capturedStartFrame,
+              [this, alive = std::weak_ptr<int>(aliveToken), capturedCancelFlag, capturedProject, capturedStartFrame,
                capturedEndFrame, hopSize, currentJobId, onComplete, elapsedText,
                hasDirtyNoteAnchors, f0DirtyStart, f0DirtyEnd, capturedNoteCount,
                expectedSamples, hasGlobalFormant, usePsola,
@@ -1847,7 +1847,7 @@ void IncrementalSynthesizer::synthesizeRegion(ProgressCallback onProgress,
                voicedFrames = std::move(voicedFrames),
                recordedF0 = std::move(recordedF0),
                audioMovePatches = std::move(audioMovePatches),
-               synthesizedAudio = std::move(synthesizedAudio)]() mutable {
+               synthesizedAudio = std::move(synthesizedAudio)]() mutable { if (alive.expired()) return;
             // A newer edit may have started while the formant pass ran.
             if (currentJobId != jobId.load())
               return;

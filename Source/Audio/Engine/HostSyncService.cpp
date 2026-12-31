@@ -268,10 +268,11 @@ void HostSyncService::notifyTransportChange(const TransportState& state)
         if (cb && *cb)
         {
             TransportState stateCopy = state;
-            juce::MessageManager::callAsync([cb, stateCopy, state_ptr]()
+            juce::MessageManager::callAsync([weak = std::weak_ptr(cb), stateCopy, state_ptr]()
             {
+                const auto cb = weak.lock(); // empty once the service is gone
                 state_ptr->transportPending.store(false, std::memory_order_release);
-                if (*cb)
+                if (cb && *cb)
                     (*cb)(stateCopy);
             });
         }
@@ -292,12 +293,13 @@ void HostSyncService::notifyPositionUpdate(double seconds)
         auto cb = std::atomic_load(&positionCallback);
         if (cb && *cb)
         {
-            juce::MessageManager::callAsync([cb, state_ptr]()
+            juce::MessageManager::callAsync([weak = std::weak_ptr(cb), state_ptr]()
             {
+                const auto cb = weak.lock(); // empty once the service is gone
                 state_ptr->positionPending.store(false, std::memory_order_release);
                 // Use latest position from atomic state
                 double latestSeconds = state_ptr->positionSeconds.load(std::memory_order_relaxed);
-                if (*cb)
+                if (cb && *cb)
                     (*cb)(latestSeconds);
             });
         }
@@ -318,8 +320,9 @@ void HostSyncService::notifyTempoChange(const TempoInfo& tempo)
         auto cb = std::atomic_load(&tempoCallback);
         if (cb && *cb)
         {
-            juce::MessageManager::callAsync([cb, state_ptr]()
+            juce::MessageManager::callAsync([weak = std::weak_ptr(cb), state_ptr]()
             {
+                const auto cb = weak.lock(); // empty once the service is gone
                 state_ptr->tempoPending.store(false, std::memory_order_release);
                 // Deliver the latest values, including changes coalesced while queued.
                 TempoInfo latest;
@@ -328,7 +331,7 @@ void HostSyncService::notifyTempoChange(const TempoInfo& tempo)
                 latest.timeSigDenominator = state_ptr->timeSigDenominator.load(std::memory_order_relaxed);
                 latest.hasBpm = state_ptr->hasBpm.load(std::memory_order_relaxed);
                 latest.hasTimeSignature = state_ptr->hasTimeSignature.load(std::memory_order_relaxed);
-                if (*cb)
+                if (cb && *cb)
                     (*cb)(latest);
             });
         }
@@ -345,9 +348,10 @@ void HostSyncService::notifyLoopChange(const LoopInfo& loop)
     if (cb && *cb)
     {
         LoopInfo loopCopy = loop;
-        juce::MessageManager::callAsync([cb, loopCopy]()
+        juce::MessageManager::callAsync([weak = std::weak_ptr(cb), loopCopy]()
         {
-            if (*cb)
+            const auto cb = weak.lock(); // empty once the service is gone
+            if (cb && *cb)
                 (*cb)(loopCopy);
         });
     }

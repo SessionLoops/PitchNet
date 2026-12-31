@@ -13,8 +13,9 @@ PluginTransportController::PluginTransportController()
             if (cb && *cb)
             {
                 bool playing = state.isPlaying;
-                juce::MessageManager::callAsync([cb, playing]() {
-                    if (*cb)
+                juce::MessageManager::callAsync([weak = std::weak_ptr(cb), playing]() {
+                    const auto cb = weak.lock(); // empty once the service is gone
+                    if (cb && *cb)
                         (*cb)(playing);
                 });
             }
@@ -25,8 +26,9 @@ PluginTransportController::PluginTransportController()
         auto cb = std::atomic_load(&positionCallback);
         if (cb && *cb)
         {
-            juce::MessageManager::callAsync([cb, timeInSeconds]() {
-                if (*cb)
+            juce::MessageManager::callAsync([weak = std::weak_ptr(cb), timeInSeconds]() {
+                const auto cb = weak.lock(); // empty once the service is gone
+                if (cb && *cb)
                     (*cb)(timeInSeconds);
             });
         }
@@ -119,8 +121,9 @@ void PluginTransportController::processPendingRequests(juce::AudioPlayHead* play
         auto cb = std::atomic_load(&positionCallback);
         if (cb && *cb)
         {
-            juce::MessageManager::callAsync([cb, seekPos]() {
-                if (*cb)
+            juce::MessageManager::callAsync([weak = std::weak_ptr(cb), seekPos]() {
+                const auto cb = weak.lock(); // empty once the service is gone
+                if (cb && *cb)
                     (*cb)(seekPos);
             });
         }
@@ -205,8 +208,9 @@ void PluginTransportController::setPlayStateCallback(PlayStateCallback callback)
             if (cb && *cb)
             {
                 bool playing = state.isPlaying;
-                juce::MessageManager::callAsync([cb, playing]() {
-                    if (*cb)
+                juce::MessageManager::callAsync([weak = std::weak_ptr(cb), playing]() {
+                    const auto cb = weak.lock(); // empty once the service is gone
+                    if (cb && *cb)
                         (*cb)(playing);
                 });
             }
@@ -221,8 +225,9 @@ void PluginTransportController::setPositionCallback(PositionCallback callback)
         auto cb = std::atomic_load(&positionCallback);
         if (cb && *cb)
         {
-            juce::MessageManager::callAsync([cb, timeInSeconds]() {
-                if (*cb)
+            juce::MessageManager::callAsync([weak = std::weak_ptr(cb), timeInSeconds]() {
+                const auto cb = weak.lock(); // empty once the service is gone
+                if (cb && *cb)
                     (*cb)(timeInSeconds);
             });
         }
