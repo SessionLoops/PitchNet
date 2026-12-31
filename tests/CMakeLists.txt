@@ -15,6 +15,7 @@
 set(PITCHNET_TEST_SOURCES
     AnalysisModeSerializationTests.cpp
     PolyphonicSerializationTests.cpp
+    AnalysisStressTests.cpp
     AraRegionMergeTests.cpp
     AraRegionSliceTests.cpp
     AraChordTrackTests.cpp
@@ -79,6 +80,8 @@ target_sources(PitchCurveEdgeTests PRIVATE
 target_sources(NoteUndoTests PRIVATE
     ../Source/UI/PianoRoll/NoteSplitter.cpp)
 
+target_compile_definitions(AnalysisStressTests PRIVATE
+    PITCHNET_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/..")
 target_compile_definitions(RmvpeTests PRIVATE
     PITCHNET_RMVPE_MODEL="${CMAKE_CURRENT_SOURCE_DIR}/../Resources/models/rmvpe.onnx")
 target_compile_definitions(LowNoteTests PRIVATE
