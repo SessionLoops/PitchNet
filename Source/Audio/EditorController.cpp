@@ -758,7 +758,7 @@ void EditorController::setHostAudioAsync(
 
   const auto jobId = hostAnalysisJobId.fetch_add(1) + 1;
 
-  loaderThread = std::thread([this, buffer, sampleRate, onProgress, onComplete, jobId,
+  loaderThread = std::thread([this, buffer = juce::AudioBuffer<float>(buffer), sampleRate, onProgress, onComplete, jobId,
                               options = std::move(options)]() mutable
                              {
     if (cancelLoadingFlag.load() || hostAnalysisJobId.load() != jobId)
