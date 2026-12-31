@@ -2,6 +2,7 @@
 #include "Accessibility/AccessibleControlHelpers.h"
 #include "Accessibility/PianoRollAccessibilityController.h"
 #include "Accessibility/ScreenReaderAnnouncer.h"
+#include "Dialogs/QuantizePitchDialog.h"
 #include "GpuDeviceList.h"
 #include "Main/ExportHelper.h"
 #include "Main/MacMenuIconHelper.h"
@@ -945,6 +946,69 @@ MainComponent::MainComponent(bool enableAudioDevice)
 #else
   if (!isPluginMode() && menuHandler)
   {
+    menuHandler->setOnMenuOpening([this](const juce::String& menuName) {
+      menuBarLookAndFeel.setActiveMenuTitle(menuName);
+    });
+    menuHandler->setOnMenuBarActivated([this](bool isActive) {
+      if (isActive)
+        return;
+
+      menuBarLookAndFeel.setSelectFirstItemOnOpen(false);
+      menuBarLookAndFeel.setActiveMenuTitle({});
+      auto restoreTarget = preMenuFocusComponent;
+      preMenuFocusComponent = nullptr;
+      if (!AccessibilityUI::ScreenReaderAnnouncer::isScreenReaderActive())
+        return;
+
+      juce::Component::SafePointer<MainComponent> safeThis(this);
+      // Wait until the popup window is torn down.
+      juce::Timer::callAfterDelay(50, [safeThis, restoreTarget]() {
+        if (safeThis == nullptr ||
+            !AccessibilityUI::ScreenReaderAnnouncer::isScreenReaderActive() ||
+            !juce::Process::isForegroundProcess() ||
+            safeThis->isCurrentlyBlockedByAnotherModalComponent() ||
+            juce::Component::getNumCurrentlyModalComponents() > 0 ||
+            safeThis->fileChooser != nullptr || QuantizePitchDialog::isPopupOpen() ||
+            safeThis->analysisProgressPopup.isVisible())
+          return;
+
+        auto *peer = safeThis->getPeer();
+        if (peer == nullptr || !peer->isFocused())
+          return;
+
+        if ((safeThis->settingsOverlay != nullptr && safeThis->settingsOverlay->isVisible()) ||
+            (safeThis->shortcutsOverlay != nullptr && safeThis->shortcutsOverlay->isVisible()))
+          return;
+
+        auto *target = restoreTarget.getComponent();
+        if (target == nullptr || !target->isShowing() || !target->isEnabled() ||
+            target == &safeThis->menuBar || safeThis->menuBar.isParentOf(target))
+          target = safeThis->pianoRoll.isShowing() ? &safeThis->pianoRoll : nullptr;
+        if (target == nullptr)
+          return;
+
+        auto *current = juce::Component::getCurrentlyFocusedComponent();
+        if (current != nullptr && current != target && current != safeThis.getComponent() &&
+            current != safeThis->getTopLevelComponent() && current != &safeThis->menuBar &&
+            !safeThis->menuBar.isParentOf(current))
+          return;
+
+        if (target->hasKeyboardFocus(false))
+        {
+          if (auto *handler = target->getAccessibilityHandler())
+          {
+            handler->giveAwayFocus();
+            handler->grabFocus();
+          }
+        }
+        else
+        {
+          target->grabKeyboardFocus();
+          if (auto *handler = target->getAccessibilityHandler(); handler != nullptr && !handler->hasFocus(false))
+            handler->grabFocus();
+        }
+      });
+    });
     menuBar.setModel(menuHandler.get());
     menuBar.setLookAndFeel(&menuBarLookAndFeel);
     addAndMakeVisible(menuBar);
@@ -1607,6 +1671,18 @@ MainComponent::MainComponent(bool enableAudioDevice)
   // Add command manager key mappings as a KeyListener
   // This enables automatic keyboard shortcut dispatch
   addKeyListener(commandManager->getKeyMappings());
+#if !JUCE_MAC
+  if (!isPluginMode())
+  {
+    // Register after key mappings so JUCE invokes this listener first on Alt+<key>
+    // (newest-first) and disarms the solo-Alt menu trigger before commands consume the key.
+    altMenuKeyListener.onTrigger = [this] {
+      if (commandManager != nullptr)
+        commandManager->invokeDirectly(CommandIDs::openFileMenu, false);
+    };
+    addKeyListener(&altMenuKeyListener);
+  }
+#endif
   // The root container itself should not catch Tab (otherwise NVDA speaks an empty PitchNet item).
   setWantsKeyboardFocus(false);
 
@@ -1911,9 +1987,14 @@ MainComponent::~MainComponent()
 #else
   if (!isPluginMode() && menuHandler)
   {
+    menuHandler->setOnMenuBarActivated(nullptr);
+    menuHandler->setOnMenuOpening(nullptr);
     menuBar.setModel(nullptr);
     menuBar.setLookAndFeel(nullptr);
   }
+#endif
+#if !JUCE_MAC
+  removeKeyListener(&altMenuKeyListener);
 #endif
   removeKeyListener(commandManager->getKeyMappings());
   stopTimer();
@@ -2160,7 +2241,7 @@ void MainComponent::timerCallback()
 bool MainComponent::focusInitialAccessibilityTarget()
 {
   if (juce::Component::getNumCurrentlyModalComponents() > 0 ||
-      fileChooser != nullptr ||
+      fileChooser != nullptr || QuantizePitchDialog::isPopupOpen() ||
       isEditorOverlayVisible(settingsOverlay.get(), shortcutsOverlay.get(), analysisProgressPopup))
     return false;
 
@@ -2181,7 +2262,7 @@ bool MainComponent::focusInitialAccessibilityTarget()
 bool MainComponent::keyPressed(const juce::KeyPress &key)
 {
   if (juce::Component::getNumCurrentlyModalComponents() > 0 ||
-      fileChooser != nullptr ||
+      fileChooser != nullptr || QuantizePitchDialog::isPopupOpen() ||
       isEditorOverlayVisible(settingsOverlay.get(), shortcutsOverlay.get(), analysisProgressPopup))
     return false;
 
@@ -2205,6 +2286,43 @@ bool MainComponent::keyPressed(const juce::KeyPress &key)
   }
 
   return false;
+}
+
+void MainComponent::focusInitialControl()
+{
+  if (!pianoRoll.isShowing() || juce::Component::getNumCurrentlyModalComponents() > 0 ||
+      fileChooser != nullptr || QuantizePitchDialog::isPopupOpen() || analysisProgressPopup.isVisible() ||
+      (settingsOverlay != nullptr && settingsOverlay->isVisible()) ||
+      (shortcutsOverlay != nullptr && shortcutsOverlay->isVisible()))
+    return;
+
+  auto *focused = juce::Component::getCurrentlyFocusedComponent();
+  if (focused != nullptr && focused != this && focused != getTopLevelComponent() &&
+      focused != &pianoRoll)
+    return;
+
+  syncAccessibilityCommandRegistration();
+  const bool screenReaderActive = AccessibilityUI::ScreenReaderAnnouncer::isScreenReaderActive();
+  if (pianoRoll.hasKeyboardFocus(false))
+  {
+    if (screenReaderActive)
+    {
+      if (auto *handler = pianoRoll.getAccessibilityHandler();
+          handler != nullptr && !handler->hasFocus(false))
+      {
+        handler->grabFocus();
+      }
+    }
+  }
+  else
+  {
+    pianoRoll.grabKeyboardFocus();
+    if (screenReaderActive)
+    {
+      if (auto *handler = pianoRoll.getAccessibilityHandler(); handler != nullptr && !handler->hasFocus(false))
+        handler->grabFocus();
+    }
+  }
 }
 
 void MainComponent::cycleLandmarkFocus(bool reverse)
@@ -3052,6 +3170,8 @@ void MainComponent::exportFile()
                 StyledMessageBox::show(
                     safeThis.getComponent(), TR("dialog.export_failed"), error,
                     StyledMessageBox::WarningIcon);
+              } else {
+                AccessibilityUI::ScreenReaderAnnouncer::announce(*safeThis.getComponent(), TR("progress.export_complete"));
               }
             }); })
               .detach();
@@ -3186,7 +3306,11 @@ void MainComponent::exportMidiFile()
   }
   else if (!isEditorOverlayVisible(settingsOverlay.get(), shortcutsOverlay.get(), analysisProgressPopup))
   {
-    AccessibilityUI::restoreAccessibilityFocusAfterPopup(pianoRoll);
+    AccessibilityUI::restoreAccessibilityFocusAfterPopup(pianoRoll, TR("progress.export_complete"));
+  }
+  else
+  {
+    AccessibilityUI::ScreenReaderAnnouncer::announce(*this, TR("progress.export_complete"));
   }
 #else
   fileChooser = std::make_unique<juce::FileChooser>(
@@ -3253,7 +3377,9 @@ void MainComponent::exportMidiFile()
               StyledMessageBox::WarningIcon);
         } else if (!isEditorOverlayVisible(safeThis->settingsOverlay.get(), safeThis->shortcutsOverlay.get(),
                                            safeThis->analysisProgressPopup)) {
-          AccessibilityUI::restoreAccessibilityFocusAfterPopup(safeThis->pianoRoll);
+          AccessibilityUI::restoreAccessibilityFocusAfterPopup(safeThis->pianoRoll, TR("progress.export_complete"));
+        } else {
+          AccessibilityUI::ScreenReaderAnnouncer::announce(*safeThis.getComponent(), TR("progress.export_complete"));
         }
       });
 #endif
@@ -5790,6 +5916,13 @@ void MainComponent::getAllCommands(juce::Array<juce::CommandID> &commands)
       CommandIDs::activateTimingTool};
 
   commands.addArray(commandArray, sizeof(commandArray) / sizeof(commandArray[0]));
+#if !JUCE_MAC
+  if (!isPluginMode())
+  {
+    commands.add(CommandIDs::openFileMenu);
+    commands.add(CommandIDs::openEditMenu);
+  }
+#endif
 
   if (accessibilityCommandsRegistered && pianoRoll.getAccessibilityController() != nullptr)
   {
@@ -5945,6 +6078,21 @@ void MainComponent::getCommandInfo(juce::CommandID commandID,
   case CommandIDs::showAbout:
     result.setInfo(TR("command.about"), TR("command.about.desp"), TR("menu.view"), 0);
     break;
+
+#if !JUCE_MAC
+  case CommandIDs::openFileMenu:
+    result.setInfo(TR("menu.file"), TR("menu.file"), TR("menu.file"), juce::ApplicationCommandInfo::hiddenFromKeyEditor);
+    result.addDefaultKeypress(juce::KeyPress::F10Key, juce::ModifierKeys::noModifiers);
+    result.addDefaultKeypress('f', juce::ModifierKeys::altModifier);
+    result.setActive(!isPluginMode() && menuHandler != nullptr);
+    break;
+
+  case CommandIDs::openEditMenu:
+    result.setInfo(TR("menu.edit"), TR("menu.edit"), TR("menu.edit"), juce::ApplicationCommandInfo::hiddenFromKeyEditor);
+    result.addDefaultKeypress('e', juce::ModifierKeys::altModifier);
+    result.setActive(!isPluginMode() && menuHandler != nullptr);
+    break;
+#endif
 
   case CommandIDs::showDeltaPitch:
     result.setInfo(TR("command.show_delta_pitch"), TR("command.show_delta_pitch.desp"), TR("menu.view"), 0);
@@ -6473,6 +6621,22 @@ bool MainComponent::perform(const ApplicationCommandTarget::InvocationInfo &info
     if (toolGroupEnabled)
       setEditMode(EditMode::Timing);
     return true;
+
+#if !JUCE_MAC
+  case CommandIDs::openFileMenu:
+  case CommandIDs::openEditMenu:
+    if (isPluginMode() || menuHandler == nullptr || QuantizePitchDialog::isPopupOpen() ||
+        juce::Component::getNumCurrentlyModalComponents() > 0 ||
+        dynamic_cast<juce::TextEditor *>(juce::Component::getCurrentlyFocusedComponent()) != nullptr ||
+        (settingsOverlay != nullptr && settingsOverlay->isVisible()) ||
+        (shortcutsOverlay != nullptr && shortcutsOverlay->isVisible()))
+      return false;
+    preMenuFocusComponent = juce::Component::getCurrentlyFocusedComponent();
+    menuBarLookAndFeel.setSelectFirstItemOnOpen(true);
+    menuBarLookAndFeel.setActiveMenuTitle(TR(info.commandID == CommandIDs::openFileMenu ? "menu.file" : "menu.edit"));
+    menuBar.showMenu(info.commandID == CommandIDs::openFileMenu ? 0 : 1);
+    return true;
+#endif
 
   // Accessibility commands
   case CommandIDs::a11yNextLandmark:

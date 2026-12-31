@@ -3,6 +3,7 @@
 
 #include "JuceHeader.h"
 #include "Mcp/McpBridge.h"
+#include "UI/Accessibility/ScreenReaderAnnouncer.h"
 #include "UI/MainComponent.h"
 #include "UI/StyledComponents.h"
 #include "Utils/AppLogger.h"
@@ -181,6 +182,26 @@ public:
       LOG("Creating MainWindow...");
       mainWindow = std::make_unique<MainWindow>(getApplicationName());
       splashWindow = nullptr;
+      if (AccessibilityUI::ScreenReaderAnnouncer::isScreenReaderActive()) {
+        if (juce::Process::isForegroundProcess())
+          mainWindow->toFront(false);
+
+        // Defer initial focus until activation after closing the splash window.
+        juce::Component::SafePointer<MainWindow> safeWindow(mainWindow.get());
+        juce::Timer::callAfterDelay(100, [safeWindow]() {
+          if (safeWindow == nullptr ||
+              !AccessibilityUI::ScreenReaderAnnouncer::isScreenReaderActive() ||
+              !juce::Process::isForegroundProcess() ||
+              safeWindow->isCurrentlyBlockedByAnotherModalComponent())
+            return;
+
+          auto *peer = safeWindow->getPeer();
+          if (peer == nullptr || !peer->isFocused())
+            return;
+
+          safeWindow->focusInitialControl();
+        });
+      }
       LOG("MainWindow created and visible");
 
       if (fileToOpen != juce::File{})
@@ -213,7 +234,9 @@ public:
                          false) // Don't add to desktop yet
     {
       LOG("MainWindow: constructor start");
+#if JUCE_MAC
       setName({});
+#endif
 
       // Ensure window is opaque - this must be set before any
       // transparency-related operations
@@ -293,6 +316,11 @@ public:
     void openFile(const juce::File &file) {
       if (mainComponent != nullptr)
         mainComponent->openFileFromPath(file);
+    }
+
+    void focusInitialControl() {
+      if (mainComponent != nullptr)
+        mainComponent->focusInitialControl();
     }
 
   private:

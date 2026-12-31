@@ -4,6 +4,7 @@
 #include "../JuceHeader.h"
 #include "../Utils/Constants.h"
 #include "../Utils/Localization.h"
+#include "Accessibility/AccessibleControlHelpers.h"
 #include "Main/SettingsManager.h"
 #include "StyledComponents.h"
 #include <functional>
@@ -67,6 +68,18 @@ public:
   static juce::StringArray getAvailableDevices();
 
 private:
+  class AccessibleToggleButton final : public juce::ToggleButton
+  {
+  public:
+    using juce::ToggleButton::ToggleButton;
+
+    std::unique_ptr<juce::AccessibilityHandler> createAccessibilityHandler() override
+    {
+      return AccessibilityUI::createCleanToggleHandler(
+          *this, juce::AccessibilityRole::toggleButton);
+    }
+  };
+
   class SettingsLookAndFeel : public DarkLookAndFeel
   {
   public:
@@ -149,19 +162,19 @@ private:
   juce::Label pitchDetectorLabel;
   StyledComboBox pitchDetectorComboBox;
   juce::Label gameChunksDebugLabel;
-  juce::ToggleButton segmentsDebugToggle;
+  AccessibleToggleButton segmentsDebugToggle;
   juce::Label gameValuesDebugLabel;
-  juce::ToggleButton gameValuesDebugToggle;
+  AccessibleToggleButton gameValuesDebugToggle;
   juce::Label noteFramesDebugLabel;
-  juce::ToggleButton noteFramesDebugToggle;
+  AccessibleToggleButton noteFramesDebugToggle;
   juce::Label uvInterpolationDebugLabel;
-  juce::ToggleButton uvInterpolationDebugToggle;
+  AccessibleToggleButton uvInterpolationDebugToggle;
   juce::Label actualF0DebugLabel;
-  juce::ToggleButton actualF0DebugToggle;
+  AccessibleToggleButton actualF0DebugToggle;
   juce::Label cleanedF0DebugLabel;
-  juce::ToggleButton cleanedF0DebugToggle;
+  AccessibleToggleButton cleanedF0DebugToggle;
   juce::Label vocoderF0DebugLabel;
-  juce::ToggleButton vocoderF0DebugToggle;
+  AccessibleToggleButton vocoderF0DebugToggle;
 
   juce::Label infoLabel;
 

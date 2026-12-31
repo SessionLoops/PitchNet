@@ -325,6 +325,28 @@ SettingsComponent::SettingsComponent(
     updateAudioDeviceTypes();
   }
 
+  deviceComboBox.setTitle(deviceLabel.getText());
+  gpuDeviceComboBox.setTitle(gpuDeviceLabel.getText());
+  pitchDetectorComboBox.setTitle(pitchDetectorLabel.getText());
+  audioDeviceTypeComboBox.setTitle(audioDeviceTypeLabel.getText());
+  audioOutputComboBox.setTitle(audioOutputLabel.getText());
+  sampleRateComboBox.setTitle(sampleRateLabel.getText());
+  bufferSizeComboBox.setTitle(bufferSizeLabel.getText());
+  outputChannelsComboBox.setTitle(outputChannelsLabel.getText());
+
+  auto configureDebugToggle = [](juce::ToggleButton &toggle, const juce::Label &label)
+  {
+    toggle.setTitle(label.getText());
+    toggle.setMouseClickGrabsKeyboardFocus(false);
+  };
+  configureDebugToggle(segmentsDebugToggle, gameChunksDebugLabel);
+  configureDebugToggle(gameValuesDebugToggle, gameValuesDebugLabel);
+  configureDebugToggle(noteFramesDebugToggle, noteFramesDebugLabel);
+  configureDebugToggle(uvInterpolationDebugToggle, uvInterpolationDebugLabel);
+  configureDebugToggle(actualF0DebugToggle, actualF0DebugLabel);
+  configureDebugToggle(cleanedF0DebugToggle, cleanedF0DebugLabel);
+  configureDebugToggle(vocoderF0DebugToggle, vocoderF0DebugLabel);
+
   activeTab = pluginMode ? SettingsTab::General : SettingsTab::Audio;
 
   // Load saved settings
@@ -1424,6 +1446,22 @@ void SettingsComponent::refreshLocalisedText()
 
     updateAudioOutputDevices(true);
   }
+
+  deviceComboBox.setTitle(deviceLabel.getText());
+  gpuDeviceComboBox.setTitle(gpuDeviceLabel.getText());
+  pitchDetectorComboBox.setTitle(pitchDetectorLabel.getText());
+  audioDeviceTypeComboBox.setTitle(audioDeviceTypeLabel.getText());
+  audioOutputComboBox.setTitle(audioOutputLabel.getText());
+  sampleRateComboBox.setTitle(sampleRateLabel.getText());
+  bufferSizeComboBox.setTitle(bufferSizeLabel.getText());
+  outputChannelsComboBox.setTitle(outputChannelsLabel.getText());
+  segmentsDebugToggle.setTitle(gameChunksDebugLabel.getText());
+  gameValuesDebugToggle.setTitle(gameValuesDebugLabel.getText());
+  noteFramesDebugToggle.setTitle(noteFramesDebugLabel.getText());
+  uvInterpolationDebugToggle.setTitle(uvInterpolationDebugLabel.getText());
+  actualF0DebugToggle.setTitle(actualF0DebugLabel.getText());
+  cleanedF0DebugToggle.setTitle(cleanedF0DebugLabel.getText());
+  vocoderF0DebugToggle.setTitle(vocoderF0DebugLabel.getText());
 
   resized();
   repaint();

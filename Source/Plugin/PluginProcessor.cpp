@@ -250,22 +250,26 @@ PitchNetAudioProcessor::createParameterLayout() {
   // Output Gain — post-processing volume in dB
   params.push_back(std::make_unique<juce::AudioParameterFloat>(
       juce::ParameterID{PARAM_OUTPUT_GAIN, 1}, "Output Gain",
-      juce::NormalisableRange<float>(-24.0f, 12.0f, 0.1f), 0.0f));
+      juce::NormalisableRange<float>(-24.0f, 12.0f, 0.1f), 0.0f,
+      juce::AudioParameterFloatAttributes().withLabel("dB")));
 
   // Dry/Wet — blend between original and processed (0-100%)
   params.push_back(std::make_unique<juce::AudioParameterFloat>(
       juce::ParameterID{PARAM_DRY_WET, 1}, "Dry/Wet",
-      juce::NormalisableRange<float>(0.0f, 100.0f, 0.1f), 100.0f));
+      juce::NormalisableRange<float>(0.0f, 100.0f, 0.1f), 100.0f,
+      juce::AudioParameterFloatAttributes().withLabel("%")));
 
   // Global Pitch Offset — semitone shift applied to entire project
   params.push_back(std::make_unique<juce::AudioParameterFloat>(
       juce::ParameterID{PARAM_PITCH_OFFSET, 1}, "Pitch Offset",
-      juce::NormalisableRange<float>(-24.0f, 24.0f, 0.01f), 0.0f));
+      juce::NormalisableRange<float>(-24.0f, 24.0f, 0.01f), 0.0f,
+      juce::AudioParameterFloatAttributes().withLabel("st")));
 
   // Formant Shift — formant preservation shift in semitones
   params.push_back(std::make_unique<juce::AudioParameterFloat>(
       juce::ParameterID{PARAM_FORMANT_SHIFT, 1}, "Formant Shift",
-      juce::NormalisableRange<float>(-12.0f, 12.0f, 0.01f), 0.0f));
+      juce::NormalisableRange<float>(-12.0f, 12.0f, 0.01f), 0.0f,
+      juce::AudioParameterFloatAttributes().withLabel("st")));
 
   return {params.begin(), params.end()};
 }
