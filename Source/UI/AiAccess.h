@@ -24,6 +24,7 @@ public:
     // Says what an AI app just did for a few seconds, in place of "AI".
     void showMessage(const juce::String& text);
     int getPreferredWidth() const;
+    bool keyPressed(const juce::KeyPress& key) override;
     static constexpr int height = 28;
 
     std::function<void()> onWidthChanged;
