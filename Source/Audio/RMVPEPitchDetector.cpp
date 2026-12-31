@@ -2,9 +2,9 @@
 #include "../Utils/AppLogger.h"
 #include "../Utils/OnnxThreading.h"
 #include "../Utils/AudioResampler.h"
+#include "../Utils/Pieces.h"
 #include <algorithm>
-#include <atomic>
-#include <mutex>
+#include <stdexcept>
 #include <chrono>
 #include <cmath>
 #include <thread>
@@ -462,54 +462,23 @@ std::vector<float> RMVPEPitchDetector::extractF0(const float *audio,
     }
 
     std::vector<float> f0(static_cast<size_t>(frames), 0.0f);
-    std::atomic<size_t> next{0};
-    std::atomic<bool> failed{false};
-    std::mutex errorMutex;
-    const auto work = [&]
+    runPieces(pieces.size(), piecesAtOnce, [&](size_t i)
     {
-      try
-      {
-        for (size_t i; !failed.load() && (i = next.fetch_add(1)) < pieces.size();)
-        {
-          const auto piece = pieces[i];
-          const int first = std::max(0, piece.from - kContext);
-          const int end = std::min(frames, piece.to + kContext);
-          const int start = first * HOP_SIZE;
-          const int length = std::min(total, (end - 1) * HOP_SIZE) - start;
-          std::vector<float> sound(static_cast<size_t>(std::max(length, WINDOW_LENGTH)), 0.0f);
-          std::copy(audio16k.begin() + start, audio16k.begin() + start + length, sound.begin());
-          juce::String error;
-          const auto part = extractF0Chunk(sound.data(), static_cast<int>(sound.size()), threshold, error);
-          if (part.empty())
-          {
-            failed = true;
-            const std::lock_guard<std::mutex> lock(errorMutex);
-            lastError = error;
-            return;
-          }
-          for (int f = piece.from; f < piece.to; ++f)
-            if (isWanted(f) && f - first < static_cast<int>(part.size()))
-              f0[static_cast<size_t>(f)] = part[static_cast<size_t>(f - first)];
-        }
-      }
-      catch (const std::exception &e) // Ort::Exception too
-      {
-        failed = true;
-        const std::lock_guard<std::mutex> lock(errorMutex);
-        lastError = juce::String(e.what());
-      }
-    };
-    std::vector<std::thread> others;
-    for (size_t i = 1; i < std::min(pieces.size(), static_cast<size_t>(std::max(1, piecesAtOnce))); ++i)
-      others.emplace_back(work);
-    work();
-    for (auto &t : others)
-      t.join();
-    if (failed)
-    {
-      LOG("RMVPE inference failed: " + lastError);
-      return {};
-    }
+      const auto piece = pieces[i];
+      const int first = std::max(0, piece.from - kContext);
+      const int end = std::min(frames, piece.to + kContext);
+      const int start = first * HOP_SIZE;
+      const int length = std::min(total, (end - 1) * HOP_SIZE) - start;
+      std::vector<float> sound(static_cast<size_t>(std::max(length, WINDOW_LENGTH)), 0.0f);
+      std::copy(audio16k.begin() + start, audio16k.begin() + start + length, sound.begin());
+      juce::String error;
+      const auto part = extractF0Chunk(sound.data(), static_cast<int>(sound.size()), threshold, error);
+      if (part.empty())
+        throw std::runtime_error(error.toStdString());
+      for (int f = piece.from; f < piece.to; ++f)
+        if (isWanted(f) && f - first < static_cast<int>(part.size()))
+          f0[static_cast<size_t>(f)] = part[static_cast<size_t>(f - first)];
+    });
     return f0;
   }
   catch (const std::exception &e)
