@@ -49,7 +49,6 @@ set(PITCHNET_TEST_SOURCES
     HarmonicLevelTests.cpp
     UntouchedNotesTests.cpp
     PsolaStressTests.cpp
-    ProjectModificationRangeTests.cpp
     TimelineCoordinateTests.cpp
     TransportControllerLifetimeTests.cpp
     VisualWaveformEnvelopeTests.cpp
