@@ -20,3 +20,20 @@ scores per take, engine and shift; `takes.cpp` lists what each column means. Rec
     cmake -B build-q -DCMAKE_BUILD_TYPE=Release -DPITCHNET_BUILD_TESTS=ON
     cmake --build build-q --target pitchnet_takes -j
     build-q/tests/pitchnet_takes --synthetic --roundtrip [--keep <folder>] take1.wav take2.wav
+
+## What a real voice sounds like, without a right answer: `vocal_quality.py`
+
+    python3 tools/quality/vocal_quality.py take.wav moved.wav      # 18 numbers a file (numpy, scipy, soundfile)
+    python3 tools/quality/vocal_quality.py --selftest take.wav ... # known faults put in; each must move its number the right way
+
+Pitch trembling, vibrato, how alike neighbouring cycles are (three bands), harmonics in step, breath swelling with each cycle, level flutter,
+tone change, vowel peaks, balance, consonants, note starts, silence, air. `--selftest`: 7 of 7 faults on 40 of 40 vocadito takes.
+
+Checked against listeners, 2026-12-31 (SingMOS-Pro, Tang et al., CC BY 4.0: 7,981 sung clips, 5 or more ratings each). Rank correlation with the
+rating among versions of the same phrase: cycles alike +0.38 to +0.40, harmonics in step +0.37, breath with the cycle +0.36, level flutter -0.38
+(in the highs -0.33), vowel peaks +0.17, the rest within 0.10. All together (gradient boosting, systems never seen): 0.48 a clip, 0.70 a system;
+of two versions rated 1 or more apart it picks the better one 72 % of the time (76 % with the original beside it).
+
+Limits: it finds plain faults. Among good versions it cannot replace ears (six of nine of one listener's picks right, by differences too small to
+trust). Closeness to the original is no better a guide. Cycles alike, harmonics in step and tone change move with the pitch itself, so compare moves
+of the same size only.
