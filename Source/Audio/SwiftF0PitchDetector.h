@@ -66,6 +66,11 @@ public:
   /** Per-frame confidence from the most recent extractF0() call. */
   const std::vector<float> &getLastConfidence() const { return lastConfidence; }
 
+  /** Puts this detector's frames where another's curve (frameTime seconds a
+   *  frame) found nothing. */
+  static void fillGaps(std::vector<float> &curve, double frameTime,
+                       const std::vector<float> &swiftF0);
+
 private:
   bool loaded = false;
   juce::String lastError;

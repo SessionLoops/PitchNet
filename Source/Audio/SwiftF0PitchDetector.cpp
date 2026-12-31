@@ -336,3 +336,24 @@ std::vector<float> SwiftF0PitchDetector::extractF0(const float *audio,
   return {};
 #endif
 }
+
+void SwiftF0PitchDetector::fillGaps(std::vector<float> &curve, double frameTime,
+                                    const std::vector<float> &swiftF0)
+{
+  const int n = static_cast<int>(swiftF0.size());
+  for (size_t k = 0; k < curve.size() && n > 0; ++k)
+  {
+    if (curve[k] > 0.0f)
+      continue;
+    const double at = static_cast<double>(k) * frameTime / FRAME_TIME;
+    const int i = std::min(static_cast<int>(at), n - 1);
+    const int j = std::min(i + 1, n - 1);
+    const float t = static_cast<float>(std::min(at - i, 1.0));
+    const float a = swiftF0[static_cast<size_t>(i)];
+    const float b = swiftF0[static_cast<size_t>(j)];
+    // Between two frames of one note; else the nearer frame as it is.
+    curve[k] = a > 0.0f && b > 0.0f && std::abs(std::log2(a / b)) < 0.25f
+                   ? a * std::pow(b / a, t)
+                   : (t < 0.5f ? a : b);
+  }
+}
