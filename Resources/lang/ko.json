@@ -456,5 +456,6 @@
   "a11y.ref.interval_octave": "옥타브",
   "a11y.ref.ms_short": "{sign}{ms} ms",
   "a11y.help_short": "좌우 방향키로 음표 선택. Ctrl+상하로 활성 속성 조정, Ctrl+Shift로 센트 미세 조정, Ctrl+Alt로 반음 이동. 쉼표와 마침표로 속성 전환. H로 도움말 읽기.",
-  "a11y.help_full": "피아노 롤 단축키: 좌우 방향키로 음표 선택. Ctrl+Home 및 Ctrl+End로 처음 또는 마지막 음표로 이동. Ctrl+상하로 활성 속성 조정. Ctrl+Shift+상하로 1센트 단위 조정. Ctrl+Alt+상하로 스케일 무시 반음 이동. Ctrl+좌우로 음표 끝 이동, Ctrl+Shift+좌우로 시작 이동. 쉼표와 마침표로 속성 전환. S로 음정과 센트 읽기. I로 음표 전체 정보. T로 타임라인. N 및 Shift+N으로 음정이 벗어난 음표 이동. P로 미리듣기. Q로 피치 스냅. K로 스마트 분할, Shift+I로 레퍼런스 트랙과 비교. R로 초기화. F6으로 패널 전환."
+  "a11y.help_full": "피아노 롤 단축키: 좌우 방향키로 음표 선택. Ctrl+Home 및 Ctrl+End로 처음 또는 마지막 음표로 이동. Ctrl+상하로 활성 속성 조정. Ctrl+Shift+상하로 1센트 단위 조정. Ctrl+Alt+상하로 스케일 무시 반음 이동. Ctrl+좌우로 음표 끝 이동, Ctrl+Shift+좌우로 시작 이동. 쉼표와 마침표로 속성 전환. S로 음정과 센트 읽기. I로 음표 전체 정보. T로 타임라인. N 및 Shift+N으로 음정이 벗어난 음표 이동. P로 미리듣기. Q로 피치 스냅. K로 스마트 분할, Shift+I로 레퍼런스 트랙과 비교. R로 초기화. F6으로 패널 전환.",
+  "a11y.no_edits_to_restore": "복원할 편집이 없습니다"
 }

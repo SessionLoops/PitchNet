@@ -461,5 +461,6 @@
   "a11y.ref.interval_octave": "八度",
   "a11y.ref.ms_short": "{sign}{ms} ms",
   "a11y.help_short": "左右方向鍵選擇音符。Ctrl+上下鍵調整目前屬性，Ctrl+Shift 微調音分，Ctrl+Alt 半音步進。逗號和句號切換屬性。H 播報說明。",
-  "a11y.help_full": "鋼琴捲簾快速鍵：左右方向鍵選擇音符。Ctrl+Home 和 Ctrl+End 跳到首尾音符。Ctrl+上下鍵調整目前屬性。Ctrl+Shift+上下鍵以 1 音分微調。Ctrl+Alt+上下鍵忽略調式按半音移動。Ctrl+左右鍵移動音符結束位置，Ctrl+Shift+左右鍵移動開始位置。逗號和句號切換屬性。S 播報音高與音分。I 播報音符完整資訊。T 播報時間軸。N 和 Shift+N 跳轉到走音音符。P 試聽音符。Q 吸附音高。K 智慧切分音符，Shift+I 與參考音軌比較。R 重設屬性。F6 切換面板。"
+  "a11y.help_full": "鋼琴捲簾快速鍵：左右方向鍵選擇音符。Ctrl+Home 和 Ctrl+End 跳到首尾音符。Ctrl+上下鍵調整目前屬性。Ctrl+Shift+上下鍵以 1 音分微調。Ctrl+Alt+上下鍵忽略調式按半音移動。Ctrl+左右鍵移動音符結束位置，Ctrl+Shift+左右鍵移動開始位置。逗號和句號切換屬性。S 播報音高與音分。I 播報音符完整資訊。T 播報時間軸。N 和 Shift+N 跳轉到走音音符。P 試聽音符。Q 吸附音高。K 智慧切分音符，Shift+I 與參考音軌比較。R 重設屬性。F6 切換面板。",
+  "a11y.no_edits_to_restore": "沒有可還原的編輯"
 }
