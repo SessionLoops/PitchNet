@@ -18,7 +18,7 @@ KEYS = ["tremor", "vib_regular", "glide", "like_low", "like_mid", "like_high", "
         "flux", "formants", "tilt", "presence", "hiss", "rise", "gaps", "air"]
 MEANING = dict(tremor="small pitch movement inside notes, cents", vib_regular="vibrato: share in one single rate, 0 to 1",
     glide="pitch speed, cents per 10 ms (90th percentile)", like_low="cycles alike, under 1 kHz, dB", like_mid="cycles alike, 1 to 3 kHz, dB",
-    like_high="cycles alike, 3 to 7.5 kHz, dB", pulse="harmonics in step: peakiness of the flattened wave", breath_pulse="breath swells with each cycle, 0 to 1",
+    like_high="cycles alike, 3 to 7.5 kHz, dB", pulse="harmonics in step: sound gathered at one place in each cycle, 0 to 1", breath_pulse="breath swells with each cycle, 0 to 1",
     rough="level flutter 20 to 70 Hz, dB", rough_high="the same, 2 to 7.5 kHz, dB", flux="tone change per 10 ms, dB", formants="vowel peaks: spread of the smooth spectrum, dB",
     tilt="2 to 4 kHz against 0.2 to 1 kHz, dB", presence="4 to 7.5 kHz against 0.2 to 1 kHz, dB", hiss="consonants: 4 to 7.5 kHz, loudest 5 % against the voice, dB",
     rise="fastest level rises, dB per 10 ms", gaps="quietest 10 % against the voice, dB", air="8 to 16 kHz against 0.2 to 1 kHz, dB")
@@ -88,14 +88,15 @@ def measure(x, rate):
     S = np.fft.rfft(f[ok] * WIN, 2048); A = np.abs(S) + 1e-9; fr = np.arange(A.shape[1]) * FS / 2048
     # harmonics in step: the spectrum flattened (its smooth outline taken off), phases kept; sharp pulses when in step
     C = np.fft.irfft(np.log(A)); n = 40; C[:, n:-n] = 0; env = np.fft.rfft(C).real
-    band = (fr > 150) & (fr < 4000); w = np.fft.irfft(np.where(band, S / np.exp(env), 0))[:, 160:N - 160]
-    out["pulse"] = float(np.median((w ** 4).mean(1) / (w ** 2).mean(1) ** 2))
+    ph = np.exp(-2j * np.pi * np.arange(N)[None] / lag[ok][:, None])
+    band = (fr > 700) & (fr < 3800); w = np.fft.irfft(np.where(band, S / np.exp(env), 0))[:, :N] ** 2
+    out["pulse"] = float(np.median(np.abs((w * ph).sum(1)) / w.sum(1)))
     v = (fr > 200) & (fr < 6000); e = env[:, v] * 8.686; out["formants"] = float(np.median(np.std(e - np.array([np.polyval(np.polyfit(fr[v][::16], q[::16], 1), fr[v]) for q in e]), axis=1)))
     # levels; breath in the top swelling with each cycle
     P = A ** 2; p = lambda lo, hi: P[:, (fr >= lo) & (fr < hi)].sum(1)
     base = p(200, 1000); out["tilt"] = float(np.median(10 * np.log10(p(2000, 4000) / base))); out["presence"] = float(np.median(10 * np.log10(p(4000, 7500) / base)))
     top = sosfiltfilt(butter(4, [3500, 7500], "band", fs=FS, output="sos"), x); ft = _frames(top ** 2)[ok] * WIN
-    ph = np.exp(-2j * np.pi * np.arange(N)[None] / lag[ok][:, None]); out["breath_pulse"] = float(np.median(np.abs((ft * ph).sum(1)) / (ft.sum(1) + 1e-15)))
+    out["breath_pulse"] = float(np.median(np.abs((ft * ph).sum(1)) / (ft.sum(1) + 1e-15)))
     # level flutter, on the envelope over whole cycles
     for key, y in (("rough", x), ("rough_high", sosfiltfilt(butter(4, [2000, 7500], "band", fs=FS, output="sos"), x))):
         L = max(8, int(np.median(lag[ok]))); q = np.convolve(np.convolve(y ** 2, np.ones(L) / L, "same"), np.ones(L) / L, "same") + 1e-12
