@@ -486,6 +486,124 @@ bool cleanBetweenHarmonicsPass(std::vector<float> &output,
   return any;
 }
 
+/// Gives the breath back that moving a voice up takes. Classic's pulses
+/// overlap more, and the vocoder sings a little too clean, so what lies between
+/// the harmonics comes out 1 to 5 dB under the recording's. Each space between
+/// two harmonics is raised to the level the recording has at that frequency, by
+/// up to kMostDb; the harmonics are not touched. Only on voiced, raised sound.
+void restoreBreathPass(std::vector<float> &output, const PsolaSynthesizer::Request &request,
+                       int numOutSamples, int order, bool lowVoices) {
+  constexpr double kFromHz = 300.0, kTopHz = 14000.0, kLongWindowBelowHz = 150.0;
+  constexpr double kMostDb = 5.0, kAimDb = -0.5, kGuardBins = 2.0;
+  const int size = 1 << order, step = size / 8, half = size / 2;
+  juce::dsp::FFT fft(order);
+  std::vector<float> window(static_cast<size_t>(size));
+  for (int i = 0; i < size; ++i)
+    window[static_cast<size_t>(i)] = static_cast<float>(0.5 - 0.5 * std::cos(2.0 * M_PI * i / size));
+  const double binHz = static_cast<double>(request.sampleRate) / size;
+  const double top = std::min(kTopHz, 0.45 * request.sampleRate);
+  const int sourceSize = static_cast<int>(request.source.size());
+  std::vector<float> shifted(2 * static_cast<size_t>(size)), original(shifted.size());
+  std::vector<float> change(static_cast<size_t>(numOutSamples), 0.0f);
+  auto load = [&](std::vector<float> &into, const auto &from, int centre, int length) {
+    std::fill(into.begin(), into.end(), 0.0f);
+    for (int i = 0; i < size; ++i) {
+      const int k = centre + i - half;
+      if (k >= 0 && k < length)
+        into[static_cast<size_t>(i)] = from[static_cast<size_t>(k)] * window[static_cast<size_t>(i)];
+    }
+  };
+  // Mean power in the middle of the spaces, over bands of a third of an octave:
+  // a single space is too noisy to go by.
+  constexpr int kBands = 18;
+  auto edge = [&](int b) { return kFromHz * std::pow(top / kFromHz, static_cast<double>(b) / kBands); };
+  auto floorOf = [&](const std::vector<float> &x, double f, double *power) {
+    double sum[kBands] = {}; int count[kBands] = {};
+    const double perBand = kBands / std::log(top / kFromHz);
+    for (int k = static_cast<int>(kFromHz / binHz); k < std::min(half, static_cast<int>(top / binHz)); ++k) {
+      const double hz = k * binHz, h = hz / f, away = std::abs(h - std::round(h)) * f / binHz;
+      if (away < 0.3 * f / binHz)
+        continue;
+      const int b = std::clamp(static_cast<int>(std::log(hz / kFromHz) * perBand), 0, kBands - 1);
+      const double re = x[static_cast<size_t>(2 * k)], im = x[static_cast<size_t>(2 * k + 1)];
+      sum[b] += re * re + im * im;
+      ++count[b];
+    }
+    for (int b = 0; b < kBands; ++b)
+      power[b] = count[b] > 0 ? sum[b] / count[b] : 0.0;
+  };
+  bool any = false;
+  double have[kBands], want[kBands], slowHave[kBands] = {}, slowWant[kBands] = {};
+  const double norm = 1.0 / 3.0; // the sum of the squared windows, 8 per window
+  const double keep = std::exp(-step / (0.06 * request.sampleRate));
+  for (int f = 0; f * step < numOutSamples + half; ++f) {
+    const double frame = static_cast<double>(f * step) / request.hopSize;
+    if (frame >= request.numOutputFrames)
+      break;
+    const double at = dspSynthesis::sampleSourceFrame(request.sourceFrame, frame, request.numOutputFrames);
+    const double ratio = dspSynthesis::samplePitchRatio(request.pitchRatio, frame, request.numOutputFrames);
+    const int source = static_cast<int>(std::lround(at * request.hopSize)) - request.sourceStartSample;
+    const double f0 = f0AtFrame(request.sourceF0, at), f1 = f0 * ratio, st = 12.0 * std::log2(std::max(1.0e-3, ratio));
+    if (source < 0 || source >= sourceSize || !voicedAtFrame(request.sourceVoiced, at) ||
+        !(f0 > 40.0 && f0 < 2000.0) || st < 0.25) {
+      std::fill(slowHave, slowHave + kBands, 0.0);
+      std::fill(slowWant, slowWant + kBands, 0.0);
+      continue;
+    }
+    if ((f0 < kLongWindowBelowHz) != lowVoices || 0.2 * f0 / binHz < 1.0)
+      continue;
+    load(shifted, output, f * step, numOutSamples);
+    load(original, request.source, source, sourceSize);
+    fft.performRealOnlyForwardTransform(shifted.data());
+    fft.performRealOnlyForwardTransform(original.data());
+    floorOf(shifted, f1, have);
+    floorOf(original, f0, want);
+    double raise[kBands];
+    const double amount = std::min(1.0, st); // nothing at no shift
+    for (int b = 0; b < kBands; ++b) {
+      const bool first = slowWant[b] <= 0.0;
+      slowHave[b] = first ? have[b] : keep * slowHave[b] + (1.0 - keep) * have[b];
+      slowWant[b] = first ? want[b] : keep * slowWant[b] + (1.0 - keep) * want[b];
+      raise[b] = slowHave[b] > 0.0 && slowWant[b] > 0.0
+                     ? amount * std::clamp(10.0 * std::log10(slowWant[b] / slowHave[b]) + kAimDb, 0.0, kMostDb)
+                     : 0.0;
+    }
+    any = true;
+    const double perBand = kBands / std::log(top / kFromHz);
+    for (int k = 0; k <= half; ++k) {
+      const double hz = k * binHz;
+      double g = 1.0;
+      if (hz > 0.8 * kFromHz && hz < 1.1 * top) {
+        const double b = std::clamp(std::log(hz / kFromHz) * perBand - 0.5, 0.0, kBands - 1.0);
+        const int low = std::min(kBands - 2, static_cast<int>(b));
+        const double db = raise[low] + (raise[low + 1] - raise[low]) * (b - low);
+        const double h = hz / f1, away = std::abs(h - std::round(h)) * f1 / binHz;
+        const double ends = std::clamp((hz / kFromHz - 0.8) / 0.2, 0.0, 1.0) * std::clamp((1.1 - hz / top) / 0.1, 0.0, 1.0);
+        g = std::pow(10.0, db * ends * std::clamp((away - kGuardBins) / 1.5, 0.0, 1.0) / 20.0);
+      }
+      shifted[static_cast<size_t>(2 * k)] *= static_cast<float>(g - 1.0);
+      shifted[static_cast<size_t>(2 * k + 1)] *= static_cast<float>(g - 1.0);
+    }
+    fft.performRealOnlyInverseTransform(shifted.data());
+    for (int i = 0; i < size; ++i) {
+      const int k = f * step + i - half;
+      if (k >= 0 && k < numOutSamples)
+        change[static_cast<size_t>(k)] += static_cast<float>(norm * shifted[static_cast<size_t>(i)] * window[static_cast<size_t>(i)]);
+    }
+  }
+  if (any)
+    for (int n = 0; n < numOutSamples; ++n)
+      output[static_cast<size_t>(n)] += change[static_cast<size_t>(n)];
+}
+
+void restoreBreath(std::vector<float> &output, const PsolaSynthesizer::Request &request, int numOutSamples) {
+  if (request.sampleRate <= 0 || request.hopSize <= 0 || request.sourceF0.empty() || numOutSamples <= 0)
+    return;
+  const int longOrder = request.sampleRate > 64000 ? 13 : 12;
+  restoreBreathPass(output, request, numOutSamples, longOrder, true);
+  restoreBreathPass(output, request, numOutSamples, longOrder - 1, false);
+}
+
 bool cleanBetweenHarmonics(std::vector<float> &output,
                            const PsolaSynthesizer::Request &request, int numOutSamples) {
   if (request.sampleRate <= 0 || request.hopSize <= 0 || request.sourceF0.empty() || numOutSamples <= 0)
@@ -789,6 +907,7 @@ void PsolaSynthesizer::matchLevel(std::vector<float> &output,
     applyLocalGainMatch(output, request, samples);
   // The neural vocoder keeps the balance on downward shifts by itself.
   matchTreble(output, request, samples, true);
+  restoreBreath(output, request, samples);
   holdConsonants(output, request, samples);
   keepHardStarts(output, request, samples);
 }
@@ -1239,27 +1358,9 @@ PsolaSynthesizer::render(const Request &request,
     // source position = destination + shift, the same for the whole grain
     const FractionalShift shift(centre - placed);
 
-    // Raising the pitch uses pulses more than once. Mix the two source pulses
-    // either side of the read position by how near each is, so the voice
-    // changes from pulse to pulse instead of holding one and jumping to the
-    // next. Lowering the pitch does not repeat pulses, and mixing there only
-    // dulls the breath, so it takes the nearest one.
-    double otherAmount = 0.0;
-    double otherCentre = centre;
-    if (voiced) {
-      const double up = std::clamp((ratioAt(outputPosition) - 1.0) / 0.05, 0.0, 1.0);
-      const int other = sourcePosition >= centre ? index + 1 : index - 1;
-      if (up > 0.0 && other >= 0 && other < static_cast<int>(marks.size())) {
-        const double there = marks[static_cast<size_t>(other)] +
-                             fraction[static_cast<size_t>(other)];
-        const double gap = std::abs(there - centre);
-        if (gap > 1.0 && gap < 1.5 * grainHalf) {
-          otherAmount = up * std::clamp(std::abs(sourcePosition - centre) / gap, 0.0, 0.5);
-          otherCentre = there;
-        }
-      }
-    }
-    const FractionalShift otherShift(otherCentre - placed);
+    // Raising the pitch uses some pulses twice. Each is used as it is: mixing
+    // the two either side of the read position keeps the voice, which is alike
+    // in both, but halves the breath, which is not (4 dB lost at +3 st).
     const int firstDest = static_cast<int>(std::ceil(placed - grainHalf));
     for (int destination = firstDest; destination < placed + grainHalf; ++destination) {
       if (destination < 0 || destination >= paddedLength)
@@ -1275,10 +1376,7 @@ PsolaSynthesizer::render(const Request &request,
       const float window =
           static_cast<float>(0.5 - 0.5 * std::cos(2.0 * M_PI * phase));
 
-      float value = shift.read(x, destination);
-      if (otherAmount > 0.0)
-        value += static_cast<float>(otherAmount) *
-                 (otherShift.read(x, destination) - value);
+      const float value = shift.read(x, destination);
       padded[static_cast<size_t>(destination)] += value * window;
       envelope[static_cast<size_t>(destination)] += window;
     }
@@ -1336,6 +1434,7 @@ PsolaSynthesizer::render(const Request &request,
   if (matchHarmonics(output, request, numOutSamples, false))
     applyLocalGainMatch(output, request, numOutSamples);
   matchTreble(output, request, numOutSamples, false);
+  restoreBreath(output, request, numOutSamples);
 
   return output;
 }
