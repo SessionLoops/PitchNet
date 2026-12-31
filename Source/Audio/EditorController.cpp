@@ -1645,7 +1645,10 @@ void EditorController::analyzeAudioImpl(
       return;
     const auto t0 = std::chrono::steady_clock::now();
     extractedF0 =
-        swiftF0Model->extractF0(samples, numSamples, audioData.sampleRate);
+        swiftF0Model->extractF0(samples, numSamples, audioData.sampleRate,
+                                SwiftF0PitchDetector::DEFAULT_THRESHOLD,
+                                SwiftF0PitchDetector::F0_MIN,
+                                SwiftF0PitchDetector::F0_MAX, true);
     pitchInferenceError = swiftF0Model->getLastError();
     LOG("SwiftF0: " + juce::String(static_cast<int>(extractedF0.size())) +
         " frames in " +
