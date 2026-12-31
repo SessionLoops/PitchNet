@@ -83,9 +83,9 @@ void checkFinite(const Buffer& x, const char* what)
 struct Editor
 {
     std::unique_ptr<EditorController> controller = std::make_unique<EditorController>(false);
-    Editor()
+    explicit Editor(bool polyphonic)
     {
-        controller->setPolyphonicAnalysisEnabled(true);
+        controller->setPolyphonicAnalysisEnabled(polyphonic);
         controller->reloadInferenceModels(false);
     }
 
@@ -119,7 +119,7 @@ struct Editor
     }
 };
 
-void oddSound(juce::Random& random)
+void oddSound(juce::Random& random, bool polyphonic)
 {
     const float nan = std::numeric_limits<float>::quiet_NaN(), inf = std::numeric_limits<float>::infinity();
     struct Case { const char* name; double rate; std::function<Buffer(double)> make; };
@@ -141,7 +141,7 @@ void oddSound(juce::Random& random)
     for (const auto& c : cases)
     {
         std::cout << "  " << c.name << std::flush;
-        Editor editor;
+        Editor editor(polyphonic);
         const auto x = c.make(c.rate);
         if (!editor.analyse(x, c.rate))
         {
@@ -180,7 +180,7 @@ void anyMoment(juce::Random& random, int cases)
     for (int k = 0; k < cases; ++k)
     {
         // Two at once share the models; either may go first, at any point.
-        Editor a, b;
+        Editor a(random.nextInt(4) == 0), b(random.nextInt(4) == 0);
         a.controller->setHostAudioAsync(x, 44100, [](double, const juce::String&) {}, [](const Buffer&) {});
         b.controller->setHostAudioAsync(y, 48000, [](double, const juce::String&) {}, [](const Buffer&) {});
         const int wait = random.nextInt(1500);
@@ -232,7 +232,10 @@ int main(int argc, char** argv)
         return 0;
     }
     juce::Random random(argc > 2 ? juce::String(argv[2]).getIntValue() : 1);
-    oddSound(random);
+    std::cout << "as chords\n";
+    oddSound(random, true);
+    std::cout << "as a voice\n";
+    oddSound(random, false);
     anyMoment(random, argc > 1 ? juce::String(argv[1]).getIntValue() : 40);
     pump(200);
     std::cout << "Analysis stress tests passed\n";
