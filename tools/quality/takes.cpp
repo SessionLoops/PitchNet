@@ -469,7 +469,7 @@ int main(int argc, char** argv)
     {
         const juce::String a(argv[i]); const auto next = [&] { return juce::String(i + 1 < argc ? argv[++i] : ""); };
         if (a == "--engines") engines = juce::StringArray::fromTokens(next(), ",", ""); else if (a == "--shifts") shifts = juce::StringArray::fromTokens(next(), ",", "");
-        else if (a == "--seconds") seconds = next().getDoubleValue(); else if (a == "--roundtrip") roundTrip = true; else if (a == "--synthetic") synthetic = true; else if (a == "--phrase") phrase = true; else if (a == "--classify") classify = true; else if (a == "--notes") { notes = true; seconds = 1.0e6; } else if (a == "--f0") { notes = curve = true; seconds = 1.0e6; } else if (a == "--swift") swift = true; else if (a == "--times") editor_times = true; else if (a == "--room") room = true; else if (a == "--noise") noise = true; else if (a == "--few") phrase = few = true;
+        else if (a == "--seconds") seconds = next().getDoubleValue(); else if (a == "--roundtrip") roundTrip = true; else if (a == "--synthetic") synthetic = true; else if (a == "--phrase") phrase = true; else if (a == "--classify") classify = true; else if (a == "--notes") { notes = true; seconds = 1.0e6; } else if (a == "--f0") { notes = curve = true; seconds = 1.0e6; } else if (a == "--swift") swift = true; else if (a == "--rmvpe") swift = false; else if (a == "--times") editor_times = true; else if (a == "--room") room = true; else if (a == "--noise") noise = true; else if (a == "--few") phrase = few = true;
         else if (a == "--keep") { keep = juce::File(next()); keep.createDirectory(); } else files.add(a);
     }
     juce::String error;
