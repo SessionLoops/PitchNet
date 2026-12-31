@@ -270,6 +270,9 @@ private:
   mutable std::mutex modelPtrMutex;
   std::shared_ptr<SharedInferenceModels> sharedModels;
   std::shared_ptr<FCPEPitchDetector> fcpePitchDetector;
+  // RMVPE on the wanted frames: loaded for it, and let go when no other track needs it.
+  std::vector<float> runRmvpe(RMVPEPitchDetector &model, SharedInferenceModels *models, const float *samples,
+                              int numSamples, int sampleRate, const std::vector<char> &wanted);
   std::shared_ptr<RMVPEPitchDetector> rmvpePitchDetector;
   std::shared_ptr<SwiftF0PitchDetector> swiftF0PitchDetector;
   std::shared_ptr<GAMEDetector> gameDetector;
@@ -306,7 +309,7 @@ private:
   juce::File basicPitchModelPath;
   juce::File yamnetModelPath;
   juce::File gameModelDir;
-  PitchDetectorType pitchDetectorType = PitchDetectorType::SwiftF0;
+  PitchDetectorType pitchDetectorType = PitchDetectorType::RMVPE;
   SynthesisEngineType synthesisEngineType = defaultSynthesisEngineType();
   juce::String device = "CPU";
   int deviceId = 0;

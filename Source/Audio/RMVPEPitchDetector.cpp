@@ -1,7 +1,10 @@
 #include "RMVPEPitchDetector.h"
 #include "../Utils/AppLogger.h"
 #include "../Utils/OnnxThreading.h"
+#include "../Utils/AudioResampler.h"
 #include <algorithm>
+#include <atomic>
+#include <mutex>
 #include <chrono>
 #include <cmath>
 #include <thread>
@@ -20,15 +23,22 @@ Ort::SessionOptions createCpuFallbackSessionOptions()
 {
   Ort::SessionOptions sessionOptions;
   sessionOptions.SetGraphOptimizationLevel(GraphOptimizationLevel::ORT_ENABLE_ALL);
-  sessionOptions.EnableCpuMemArena();
-
-  OnnxThreading::configure(sessionOptions,
-                           OnnxThreading::defaultIntraOpThreads());
-  sessionOptions.EnableMemPattern();
+  // Pieces run side by side with a thread each (extractF0). Without the arena
+  // their memory goes back when they end.
+  sessionOptions.DisableCpuMemArena();
+  OnnxThreading::configure(sessionOptions, 1);
   return sessionOptions;
 }
 } // namespace
 #endif
+
+void RMVPEPitchDetector::unload()
+{
+  loaded = false;
+#ifdef HAVE_ONNXRUNTIME
+  onnxSession.reset();
+#endif
+}
 
 bool RMVPEPitchDetector::loadModel(const juce::File &modelPath,
                                    GPUProvider provider, int deviceId)
@@ -41,19 +51,24 @@ bool RMVPEPitchDetector::loadModel(const juce::File &modelPath,
     onnxEnv = std::make_unique<Ort::Env>(ORT_LOGGING_LEVEL_WARNING,
                                          "RMVPEPitchDetector");
 
+#ifdef __APPLE__
+    // Core ML takes this model slower than the processor does.
+    if (provider == GPUProvider::CoreML)
+      provider = GPUProvider::CPU;
+#endif
+    piecesAtOnce = 1;
     Ort::SessionOptions sessionOptions;
     sessionOptions.SetGraphOptimizationLevel(
         GraphOptimizationLevel::ORT_ENABLE_ALL);
-    sessionOptions.EnableCpuMemArena();
 
     if (provider == GPUProvider::CPU)
     {
-      OnnxThreading::configure(sessionOptions,
-                               OnnxThreading::defaultIntraOpThreads());
-      sessionOptions.EnableMemPattern();
+      sessionOptions = createCpuFallbackSessionOptions();
+      piecesAtOnce = OnnxThreading::fastCores(OnnxThreading::defaultIntraOpThreads());
     }
     else
     {
+      sessionOptions.EnableCpuMemArena();
       OnnxThreading::configure(sessionOptions, 1);
     }
 
@@ -197,8 +212,6 @@ bool RMVPEPitchDetector::loadModel(const juce::File &modelPath,
       }
     }
 
-    inputTensorScratch.reserve(2);
-
     loaded = true;
     return true;
   }
@@ -283,34 +296,14 @@ std::vector<float> RMVPEPitchDetector::resampleTo16k(const float *audio,
                                                      int srcRate)
 {
   if (srcRate == SAMPLE_RATE)
-  {
     return std::vector<float>(audio, audio + numSamples);
-  }
 
-  // Linear interpolation resampling
-  double ratio = static_cast<double>(SAMPLE_RATE) / srcRate;
-  int outSamples = static_cast<int>(numSamples * ratio);
-
-  std::vector<float> resampled(outSamples);
-
-  for (int i = 0; i < outSamples; ++i)
-  {
-    double srcPos = i / ratio;
-    int srcIdx = static_cast<int>(srcPos);
-    double frac = srcPos - srcIdx;
-
-    if (srcIdx + 1 < numSamples)
-    {
-      resampled[i] = static_cast<float>(audio[srcIdx] * (1.0 - frac) +
-                                        audio[srcIdx + 1] * frac);
-    }
-    else if (srcIdx < numSamples)
-    {
-      resampled[i] = audio[srcIdx];
-    }
-  }
-
-  return resampled;
+  float *channels[1] = {const_cast<float *>(audio)};
+  const juce::AudioBuffer<float> input(channels, 1, numSamples);
+  const auto output = AudioResampler::resample(
+      input, static_cast<double>(srcRate), static_cast<double>(SAMPLE_RATE));
+  const float *out = output.getReadPointer(0);
+  return std::vector<float>(out, out + output.getNumSamples());
 }
 
 std::vector<std::vector<float>>
@@ -427,7 +420,8 @@ std::vector<float> RMVPEPitchDetector::decodeF0(const float *hidden,
 
 std::vector<float> RMVPEPitchDetector::extractF0(const float *audio,
                                                  int numSamples, int sampleRate,
-                                                 float threshold)
+                                                 float threshold,
+                                                 const std::vector<char> &wanted)
 {
 #ifdef HAVE_ONNXRUNTIME
   lastError.clear();
@@ -439,62 +433,84 @@ std::vector<float> RMVPEPitchDetector::extractF0(const float *audio,
 
   try
   {
-    // Step 1: Resample to 16kHz
-    auto audio16k = resampleTo16k(audio, numSamples, sampleRate);
-
-    // Process in chunks to avoid stack overflow for long audio
-    // Max chunk: 30 seconds at 16kHz = 480000 samples
-    constexpr int MAX_CHUNK_SAMPLES = 16000 * 30;
-    constexpr int OVERLAP_SAMPLES = 16000; // 1 second overlap
-
-    if (static_cast<int>(audio16k.size()) <= MAX_CHUNK_SAMPLES)
+    const auto audio16k = resampleTo16k(audio, numSamples, sampleRate);
+    const int total = static_cast<int>(audio16k.size());
+    if (total <= 0)
     {
-      // Short audio: process directly
-      return extractF0Chunk(audio16k.data(), static_cast<int>(audio16k.size()),
-                            threshold);
+      lastError = "RMVPE received an empty audio buffer";
+      return {};
+    }
+    const int frames = total / HOP_SIZE + 1;
+
+    // The model hears this much on each side of the frames that are used.
+    constexpr int kContext = 100; // 1 s
+    constexpr int kPiece = 800;   // 8 s
+    struct Piece { int from, to; };
+    std::vector<Piece> pieces;
+    const auto isWanted = [&](int f)
+    { return wanted.empty() || (f < static_cast<int>(wanted.size()) && wanted[static_cast<size_t>(f)] != 0); };
+    for (int f = 0; f < frames; ++f)
+    {
+      if (!isWanted(f))
+        continue;
+      // Reading on is cheaper than another piece with its own context.
+      if (!pieces.empty() && f - pieces.back().to < 2 * kContext &&
+          f - pieces.back().from < kPiece)
+        pieces.back().to = f + 1;
+      else
+        pieces.push_back({f, f + 1});
     }
 
-    // Long audio: process in chunks
-    std::vector<float> allF0;
-    int pos = 0;
-    int totalSamples = static_cast<int>(audio16k.size());
-
-    while (pos < totalSamples)
+    std::vector<float> f0(static_cast<size_t>(frames), 0.0f);
+    std::atomic<size_t> next{0};
+    std::atomic<bool> failed{false};
+    std::mutex errorMutex;
+    const auto work = [&]
     {
-      int chunkEnd = std::min(pos + MAX_CHUNK_SAMPLES, totalSamples);
-      int chunkSize = chunkEnd - pos;
-
-      auto chunkF0 =
-          extractF0Chunk(audio16k.data() + pos, chunkSize, threshold);
-      if (chunkF0.empty())
-        return {};
-
-      if (pos == 0)
+      try
       {
-        // First chunk: use all frames
-        allF0 = std::move(chunkF0);
-      }
-      else
-      {
-        // Subsequent chunks: skip overlap frames
-        int overlapFrames = OVERLAP_SAMPLES / HOP_SIZE;
-        if (static_cast<int>(chunkF0.size()) > overlapFrames)
+        for (size_t i; !failed.load() && (i = next.fetch_add(1)) < pieces.size();)
         {
-          allF0.insert(allF0.end(), chunkF0.begin() + overlapFrames,
-                       chunkF0.end());
+          const auto piece = pieces[i];
+          const int first = std::max(0, piece.from - kContext);
+          const int end = std::min(frames, piece.to + kContext);
+          const int start = first * HOP_SIZE;
+          const int length = std::min(total, (end - 1) * HOP_SIZE) - start;
+          std::vector<float> sound(static_cast<size_t>(std::max(length, WINDOW_LENGTH)), 0.0f);
+          std::copy(audio16k.begin() + start, audio16k.begin() + start + length, sound.begin());
+          juce::String error;
+          const auto part = extractF0Chunk(sound.data(), static_cast<int>(sound.size()), threshold, error);
+          if (part.empty())
+          {
+            failed = true;
+            const std::lock_guard<std::mutex> lock(errorMutex);
+            lastError = error;
+            return;
+          }
+          for (int f = piece.from; f < piece.to; ++f)
+            if (isWanted(f) && f - first < static_cast<int>(part.size()))
+              f0[static_cast<size_t>(f)] = part[static_cast<size_t>(f - first)];
         }
       }
-
-      pos += MAX_CHUNK_SAMPLES - OVERLAP_SAMPLES;
+      catch (const std::exception &e) // Ort::Exception too
+      {
+        failed = true;
+        const std::lock_guard<std::mutex> lock(errorMutex);
+        lastError = juce::String(e.what());
+      }
+    };
+    std::vector<std::thread> others;
+    for (size_t i = 1; i < std::min(pieces.size(), static_cast<size_t>(std::max(1, piecesAtOnce))); ++i)
+      others.emplace_back(work);
+    work();
+    for (auto &t : others)
+      t.join();
+    if (failed)
+    {
+      LOG("RMVPE inference failed: " + lastError);
+      return {};
     }
-
-    return allF0;
-  }
-  catch (const Ort::Exception &e)
-  {
-    lastError = juce::String(e.what());
-    LOG("RMVPE inference failed: " + lastError);
-    return {};
+    return f0;
   }
   catch (const std::exception &e)
   {
@@ -510,22 +526,27 @@ std::vector<float> RMVPEPitchDetector::extractF0(const float *audio,
 
 std::vector<float> RMVPEPitchDetector::extractF0Chunk(const float *audio16k,
                                                       int numSamples,
-                                                      float threshold)
+                                                      float threshold,
+                                                      juce::String &error)
 {
 #ifdef HAVE_ONNXRUNTIME
   if (!onnxSession || numSamples <= 0)
   {
-    lastError = "RMVPE received an invalid session or empty audio buffer";
+    error = "RMVPE received an invalid session or empty audio buffer";
     return {};
   }
 
-  thresholdScratch[0] = threshold;
+  // Several pieces run at once: nothing here is shared.
+  std::array<int64_t, 2> waveformShape{1, numSamples};
+  std::array<int64_t, 3> melShape{1, N_MELS, 0};
+  std::array<int64_t, 1> thresholdShape{1};
+  std::array<float, 1> thresholdValue{threshold};
+  std::vector<float> melInput, latent;
+  std::vector<Ort::Value> inputs;
 
   static const auto memoryInfo = Ort::MemoryInfo::CreateCpu(
       OrtAllocatorType::OrtArenaAllocator, OrtMemType::OrtMemTypeDefault);
   static const Ort::RunOptions runOptions{nullptr};
-
-  inputTensorScratch.clear();
 
   std::vector<std::vector<float>> mel;
   if (usesMelInput)
@@ -533,54 +554,53 @@ std::vector<float> RMVPEPitchDetector::extractF0Chunk(const float *audio16k,
     mel = extractMel(std::vector<float>(audio16k, audio16k + numSamples));
     if (mel.empty())
     {
-      lastError = "RMVPE mel extraction produced no frames";
+      error = "RMVPE mel extraction produced no frames";
       return {};
     }
 
     const int numFrames = static_cast<int>(mel.size());
-    melInputScratch.resize(static_cast<size_t>(numFrames) * N_MELS);
+    melInput.resize(static_cast<size_t>(numFrames) * N_MELS);
     if (melInputChannelsFirst)
     {
-      melShapeScratch = {1, N_MELS, numFrames};
+      melShape = {1, N_MELS, numFrames};
       for (int m = 0; m < N_MELS; ++m)
       {
         for (int t = 0; t < numFrames; ++t)
-          melInputScratch[static_cast<size_t>(m) * numFrames + t] = mel[t][m];
+          melInput[static_cast<size_t>(m) * numFrames + t] = mel[t][m];
       }
     }
     else
     {
-      melShapeScratch = {1, numFrames, N_MELS};
+      melShape = {1, numFrames, N_MELS};
       for (int t = 0; t < numFrames; ++t)
       {
         for (int m = 0; m < N_MELS; ++m)
-          melInputScratch[static_cast<size_t>(t) * N_MELS + m] = mel[t][m];
+          melInput[static_cast<size_t>(t) * N_MELS + m] = mel[t][m];
       }
     }
 
-    inputTensorScratch.emplace_back(Ort::Value::CreateTensor<float>(
-        memoryInfo, melInputScratch.data(), melInputScratch.size(),
-        melShapeScratch.data(), melShapeScratch.size()));
+    inputs.emplace_back(Ort::Value::CreateTensor<float>(
+        memoryInfo, melInput.data(), melInput.size(),
+        melShape.data(), melShape.size()));
   }
   else
   {
-    waveformShapeScratch[1] = static_cast<int64_t>(numSamples);
-    inputTensorScratch.emplace_back(Ort::Value::CreateTensor<float>(
+    inputs.emplace_back(Ort::Value::CreateTensor<float>(
         memoryInfo, const_cast<float *>(audio16k), static_cast<size_t>(numSamples),
-        waveformShapeScratch.data(), waveformShapeScratch.size()));
+        waveformShape.data(), waveformShape.size()));
   }
 
-  if (inputNames.size() > inputTensorScratch.size())
+  if (inputNames.size() > inputs.size())
   {
-    inputTensorScratch.emplace_back(Ort::Value::CreateTensor<float>(
-        memoryInfo, thresholdScratch.data(), thresholdScratch.size(),
-        thresholdShapeScratch.data(), thresholdShapeScratch.size()));
+    inputs.emplace_back(Ort::Value::CreateTensor<float>(
+        memoryInfo, thresholdValue.data(), thresholdValue.size(),
+        thresholdShape.data(), thresholdShape.size()));
   }
 
   auto t0 = std::chrono::high_resolution_clock::now();
   auto outputTensors = onnxSession->Run(
-      runOptions, inputNames.data(), inputTensorScratch.data(),
-      inputTensorScratch.size(), outputNames.data(), outputNames.size());
+      runOptions, inputNames.data(), inputs.data(),
+      inputs.size(), outputNames.data(), outputNames.size());
   auto t1 = std::chrono::high_resolution_clock::now();
   LOG("RMVPE chunk inference: " + juce::String(std::chrono::duration<double, std::milli>(t1 - t0).count(), 1) + " ms" + " (" + juce::String(numSamples) + " samples)");
 
@@ -606,14 +626,14 @@ std::vector<float> RMVPEPitchDetector::extractF0Chunk(const float *audio16k,
     if (f0Shape[1] == N_CLASS)
     {
       int numFrames = static_cast<int>(f0Shape[2]);
-      latentScratch.resize(static_cast<size_t>(numFrames) * N_CLASS);
+      latent.resize(static_cast<size_t>(numFrames) * N_CLASS);
       for (int t = 0; t < numFrames; ++t)
       {
         for (int c = 0; c < N_CLASS; ++c)
-          latentScratch[static_cast<size_t>(t) * N_CLASS + c] =
+          latent[static_cast<size_t>(t) * N_CLASS + c] =
               f0Data[static_cast<size_t>(c) * numFrames + t];
       }
-      return decodeF0(latentScratch.data(), numFrames, threshold);
+      return decodeF0(latent.data(), numFrames, threshold);
     }
   }
 
@@ -623,99 +643,10 @@ std::vector<float> RMVPEPitchDetector::extractF0Chunk(const float *audio16k,
     return decodeF0(f0Data, numFrames, threshold);
   }
 
-  lastError = "RMVPE returned an unexpected output tensor";
+  error = "RMVPE returned an unexpected output tensor";
   return {};
 #else
-  lastError = "ONNX Runtime is not available";
-  return {};
-#endif
-}
-
-std::vector<float> RMVPEPitchDetector::extractF0WithProgress(
-    const float *audio, int numSamples, int sampleRate, float threshold,
-    std::function<void(double)> progressCallback)
-{
-#ifdef HAVE_ONNXRUNTIME
-  lastError.clear();
-  if (!loaded)
-  {
-    lastError = "RMVPE model is not loaded";
-    return {};
-  }
-
-  try
-  {
-    if (progressCallback)
-      progressCallback(0.1);
-
-    // Step 1: Resample to 16kHz
-    auto audio16k = resampleTo16k(audio, numSamples, sampleRate);
-
-    if (progressCallback)
-      progressCallback(0.25);
-
-    // Process in chunks to avoid huge one-shot inference on long audio.
-    constexpr int MAX_CHUNK_SAMPLES = 16000 * 30;
-    constexpr int OVERLAP_SAMPLES = 16000; // 1 second overlap
-
-    std::vector<float> allF0;
-    int pos = 0;
-    const int totalSamples = static_cast<int>(audio16k.size());
-
-    while (pos < totalSamples)
-    {
-      const int chunkEnd = std::min(pos + MAX_CHUNK_SAMPLES, totalSamples);
-      const int chunkSize = chunkEnd - pos;
-
-      auto chunkF0 = extractF0Chunk(audio16k.data() + pos, chunkSize, threshold);
-      if (chunkF0.empty())
-        return {};
-
-      if (pos == 0)
-      {
-        allF0 = std::move(chunkF0);
-      }
-      else
-      {
-        const int overlapFrames = OVERLAP_SAMPLES / HOP_SIZE;
-        if (static_cast<int>(chunkF0.size()) > overlapFrames)
-        {
-          allF0.insert(allF0.end(), chunkF0.begin() + overlapFrames,
-                       chunkF0.end());
-        }
-      }
-
-      pos += MAX_CHUNK_SAMPLES - OVERLAP_SAMPLES;
-      if (progressCallback)
-      {
-        const double processedRatio =
-            totalSamples > 0
-                ? static_cast<double>(std::min(pos, totalSamples)) /
-                      static_cast<double>(totalSamples)
-                : 1.0;
-        progressCallback(0.25 + 0.70 * processedRatio);
-      }
-    }
-
-    if (progressCallback)
-      progressCallback(1.0);
-
-    return allF0;
-  }
-  catch (const Ort::Exception &e)
-  {
-    lastError = juce::String(e.what());
-    LOG("RMVPE inference failed: " + lastError);
-    return {};
-  }
-  catch (const std::exception &e)
-  {
-    lastError = juce::String(e.what());
-    LOG("RMVPE inference failed: " + lastError);
-    return {};
-  }
-#else
-  lastError = "ONNX Runtime is not available";
+  error = "ONNX Runtime is not available";
   return {};
 #endif
 }

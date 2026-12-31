@@ -49,6 +49,9 @@ public:
                    GPUProvider provider = GPUProvider::CPU,
                    int deviceId = 0);
 
+    /** Gives the memory back (about 0.5 GB); loadModel brings it in again. */
+    void unload();
+
     /**
      * Check if model is loaded.
      */
@@ -65,17 +68,13 @@ public:
      * @param numSamples Number of samples
      * @param sampleRate Original sample rate
      * @param threshold Confidence threshold (default 0.03)
+     * @param wanted For each 10 ms frame, whether it is needed; the others stay
+     *        0 and stretches without any are not read at all. Empty: all.
      * @return F0 values in Hz (0 for unvoiced frames)
      */
     std::vector<float> extractF0(const float *audio, int numSamples,
-                                 int sampleRate, float threshold = DEFAULT_THRESHOLD);
-
-    /**
-     * Extract F0 with progress callback.
-     */
-    std::vector<float> extractF0WithProgress(const float *audio, int numSamples,
-                                             int sampleRate, float threshold,
-                                             std::function<void(double)> progressCallback);
+                                 int sampleRate, float threshold = DEFAULT_THRESHOLD,
+                                 const std::vector<char> &wanted = {});
 
     /**
      * Get the number of F0 frames that will be produced for given audio length.
@@ -95,6 +94,7 @@ public:
 private:
     bool loaded = false;
     juce::String lastError;
+    int piecesAtOnce = 1;
     bool usesMelInput = false;
     bool melInputChannelsFirst = true;
 
@@ -109,7 +109,7 @@ private:
     std::vector<std::vector<float>> extractMel(const std::vector<float> &audio);
 
     // Process a single chunk of 16kHz audio
-    std::vector<float> extractF0Chunk(const float *audio16k, int numSamples, float threshold);
+    std::vector<float> extractF0Chunk(const float *audio16k, int numSamples, float threshold, juce::String &error);
 
     // Decode hidden states to F0 (matching Python decode function)
     std::vector<float> decodeF0(const float *hidden, int numFrames, float threshold);
@@ -123,14 +123,5 @@ private:
     std::vector<const char *> outputNames;
     std::vector<std::string> inputNameStrings;
     std::vector<std::string> outputNameStrings;
-
-    // Reused per-inference buffers to reduce hot-path allocations.
-    std::array<int64_t, 2> waveformShapeScratch{1, 0};
-    std::array<int64_t, 3> melShapeScratch{1, N_MELS, 0};
-    std::array<int64_t, 1> thresholdShapeScratch{1};
-    std::array<float, 1> thresholdScratch{DEFAULT_THRESHOLD};
-    std::vector<float> melInputScratch;
-    std::vector<float> latentScratch;
-    std::vector<Ort::Value> inputTensorScratch;
 #endif
 };
