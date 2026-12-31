@@ -11,14 +11,15 @@
  * kept through the neural vocoder.
  *
  * The pitch detector reads the pitch every 16 ms and smooths it, and the
- * vocoder sings what it is given, so a voice came back 12 to 18 % steadier
- * than it was sung. Here the pitch is read from the sound itself, period
- * against period, in the recording and in the render, and what the render
- * lacks is put back: first in the curve the vocoder is asked to sing, then,
- * for the rest, by playing the render a little faster or slower.
+ * vocoder sings what it is given, so a voice came back 8 to 14 % steadier than
+ * it was sung. Here the pitch is read from the recording itself, period
+ * against period, and what the detector's curve lacks is put into the curve the
+ * vocoder is asked to sing. The Classic engine moves the recorded periods, so
+ * it has kept this all along.
  *
- * Only movement within about 0.12 s is touched. The note itself, its drift and
- * its vibrato stay exactly where the edited curve puts them.
+ * Only movement within about 0.12 s is added. The note, its drift and its
+ * vibrato stay where the edited curve puts them, and where an edit has
+ * flattened the curve this is flattened with it.
  */
 namespace smallpitch {
 
@@ -111,126 +112,66 @@ inline void keepSmall(std::vector<double> &cents, const std::vector<std::uint8_t
   cents.swap(out);
 }
 
-/// Per point (@p step samples apart in the render): the recording's small
-/// movement against the detector's curve, in cents.
-inline void fromRecording(const DspSynthesisRequest &r, const std::vector<float> &low, int step, int points,
-                          std::vector<double> &cents, std::vector<std::uint8_t> &clear)
+/// How much of the recorded curve's own movement an edited curve still has, 0
+/// to 1: 1 for a moved note, 0 for a flattened one. Read over 0.3 s.
+inline double shareKept(const std::vector<double> &recorded, const std::vector<double> &edited,
+                        const std::vector<std::uint8_t> &clear, int at, int reach)
 {
-  cents.assign(static_cast<size_t>(points), 0.0);
-  clear.assign(static_cast<size_t>(points), 0);
-  const int frames = static_cast<int>(r.sourceF0.size());
-  for (int p = 0; p < points; ++p)
+  int a = at, b = at;
+  const int n = static_cast<int>(clear.size());
+  while (a > 0 && at - a < reach && clear[static_cast<size_t>(a - 1)])
+    --a;
+  while (b + 1 < n && b - at < reach && clear[static_cast<size_t>(b + 1)])
+    ++b;
+  const double count = b - a + 1;
+  double mr = 0.0, me = 0.0, rr = count, re = count; // one cent: a curve with no movement of its own counts as kept
+  for (int i = a; i <= b; ++i)
   {
-    const double at = dspSynthesis::sampleSourceFrame(r.sourceFrame, static_cast<double>(p) * step / r.hopSize, r.numOutputFrames);
+    mr += recorded[static_cast<size_t>(i)] / count;
+    me += edited[static_cast<size_t>(i)] / count;
+  }
+  for (int i = a; i <= b; ++i)
+  {
+    const double r = recorded[static_cast<size_t>(i)] - mr;
+    rr += r * r;
+    re += r * (edited[static_cast<size_t>(i)] - me);
+  }
+  return std::clamp(re / rr, 0.0, 1.0);
+}
+
+/// Puts the recording's small movement into @p f0, the curve for the vocoder
+/// (Hz per output frame of @p r).
+inline void intoCurve(std::vector<float> &f0, const DspSynthesisRequest &r)
+{
+  const int n = std::min(static_cast<int>(f0.size()), r.numOutputFrames);
+  const int frames = std::min(static_cast<int>(r.sourceF0.size()), static_cast<int>(r.sourceVoiced.size()));
+  if (n <= 0 || r.source.empty() || r.sourceFrame.empty() || r.hopSize <= 0 || r.sampleRate <= 0)
+    return;
+  const auto low = lowPart(r.source, r.sampleRate);
+  std::vector<double> cents(static_cast<size_t>(n), 0.0), recorded(cents), edited(cents);
+  std::vector<std::uint8_t> clear(static_cast<size_t>(n), 0);
+  for (int i = 0; i < n; ++i)
+  {
+    const double at = dspSynthesis::sampleSourceFrame(r.sourceFrame, i, r.numOutputFrames);
     const int f = static_cast<int>(std::floor(at));
-    if (f < 0 || f + 1 >= frames || f + 1 >= static_cast<int>(r.sourceVoiced.size()) ||
-        !r.sourceVoiced[static_cast<size_t>(f)] || !r.sourceVoiced[static_cast<size_t>(f + 1)])
+    if (f < 0 || f + 1 >= frames || !r.sourceVoiced[static_cast<size_t>(f)] ||
+        !r.sourceVoiced[static_cast<size_t>(f + 1)] || !(f0[static_cast<size_t>(i)] > 0.0f))
       continue;
     const double t = at - f;
     const double hz = r.sourceF0[static_cast<size_t>(f)] * (1.0 - t) + r.sourceF0[static_cast<size_t>(f + 1)] * t;
-    clear[static_cast<size_t>(p)] = centsFrom(low, r.sampleRate, at * r.hopSize - r.sourceStartSample, hz, cents[static_cast<size_t>(p)]);
+    if (!centsFrom(low, r.sampleRate, at * r.hopSize - r.sourceStartSample, hz, cents[static_cast<size_t>(i)]))
+      continue;
+    clear[static_cast<size_t>(i)] = 1;
+    recorded[static_cast<size_t>(i)] = 1200.0 * std::log2(hz);
+    edited[static_cast<size_t>(i)] = 1200.0 * std::log2(static_cast<double>(f0[static_cast<size_t>(i)]));
   }
-}
-
-/// The curve for the vocoder with the recording's small movement in it.
-inline void intoCurve(std::vector<float> &f0, const DspSynthesisRequest &r)
-{
-  if (r.source.empty() || r.sourceFrame.empty() || r.hopSize <= 0 || r.sampleRate <= 0)
-    return;
-  std::vector<double> cents;
-  std::vector<std::uint8_t> clear;
-  const int n = std::min(static_cast<int>(f0.size()), r.numOutputFrames);
-  fromRecording(r, lowPart(r.source, r.sampleRate), r.hopSize, n, cents, clear);
-  keepSmall(cents, clear, static_cast<int>(0.058 * r.sampleRate / r.hopSize));
+  const double perSecond = static_cast<double>(r.sampleRate) / r.hopSize;
+  keepSmall(cents, clear, std::max(1, static_cast<int>(0.058 * perSecond)));
+  const int reach = std::max(1, static_cast<int>(0.15 * perSecond));
   for (int i = 0; i < n; ++i)
-    if (f0[static_cast<size_t>(i)] > 0.0f)
-      f0[static_cast<size_t>(i)] *= static_cast<float>(std::exp2(cents[static_cast<size_t>(i)] / 1200.0));
-}
-
-/// What the render still lacks, by moving its samples: at most a few
-/// hundredths of a period, and not at all where a voiced stretch begins and ends.
-inline void intoSound(std::vector<float> &out, const DspSynthesisRequest &r, int samples)
-{
-  const int step = std::max(1, r.sampleRate / 172); // 5.8 ms
-  const int points = samples / step;
-  if (points < 24 || r.source.empty() || r.sourceF0.empty() || r.hopSize <= 0)
-    return;
-  const int reach = static_cast<int>(0.058 * r.sampleRate / step);
-  std::vector<double> want, have(static_cast<size_t>(points), 0.0);
-  std::vector<std::uint8_t> clear, heard(static_cast<size_t>(points), 0);
-  fromRecording(r, lowPart(r.source, r.sampleRate), step, points, want, clear);
-  const auto low = lowPart(out, r.sampleRate);
-  const int frames = static_cast<int>(r.sourceF0.size());
-  for (int p = 0; p < points; ++p)
-  {
-    if (!clear[static_cast<size_t>(p)])
-      continue;
-    const double frame = static_cast<double>(p) * step / r.hopSize;
-    const double at = dspSynthesis::sampleSourceFrame(r.sourceFrame, frame, r.numOutputFrames);
-    const int f = std::clamp(static_cast<int>(std::floor(at)), 0, frames - 2);
-    const double t = std::clamp(at - f, 0.0, 1.0);
-    const double hz = (r.sourceF0[static_cast<size_t>(f)] * (1.0 - t) + r.sourceF0[static_cast<size_t>(f + 1)] * t) *
-                      dspSynthesis::samplePitchRatio(r.pitchRatio, frame, r.numOutputFrames);
-    heard[static_cast<size_t>(p)] = centsFrom(low, r.sampleRate, static_cast<double>(p) * step, hz, have[static_cast<size_t>(p)]);
-  }
-  // the difference of the two, small movement only
-  std::vector<double> lack(static_cast<size_t>(points), 0.0);
-  for (int p = 0; p < points; ++p)
-    if (heard[static_cast<size_t>(p)])
-      lack[static_cast<size_t>(p)] = want[static_cast<size_t>(p)] - have[static_cast<size_t>(p)];
-  keepSmall(lack, heard, reach);
-
-  // read positions: they start and end every clear stretch where they were
-  std::vector<double> moved(static_cast<size_t>(points) + 1, 0.0);
-  bool any = false;
-  for (int a = 0; a < points;)
-  {
-    if (!heard[static_cast<size_t>(a)]) { ++a; continue; }
-    int b = a;
-    while (b < points && heard[static_cast<size_t>(b)])
-      ++b;
-    double sum = 0.0;
-    for (int p = a; p < b; ++p)
-      moved[static_cast<size_t>(p + 1)] = sum += step * (std::exp2(lack[static_cast<size_t>(p)] / 1200.0) - 1.0);
-    for (int p = a; p < b; ++p)
-      moved[static_cast<size_t>(p + 1)] -= sum * (p + 1 - a) / (b - a);
-    any = true;
-    a = b;
-  }
-  if (!any)
-    return;
-  const std::vector<float> x(out);
-  const int size = static_cast<int>(x.size());
-  for (int i = 0; i < points * step; ++i)
-  {
-    // point p's speed holds from half a step before it to half a step after
-    const double place = static_cast<double>(i) / step + 0.5;
-    const int p = std::min(points - 1, static_cast<int>(place));
-    const double t = std::min(1.0, place - p);
-    const double shift = moved[static_cast<size_t>(p)] * (1.0 - t) + moved[static_cast<size_t>(p + 1)] * t;
-    if (std::abs(shift) < 1.0e-4)
-      continue;
-    const int whole = static_cast<int>(std::floor(shift));
-    const double frac = shift - whole;
-    if (frac < 1.0e-6)
-    {
-      const int k = i + whole;
-      out[static_cast<size_t>(i)] = k >= 0 && k < size ? x[static_cast<size_t>(k)] : 0.0f;
-      continue;
-    }
-    const double s = std::sin(3.14159265358979 * frac);
-    double sum = 0.0, weight = 0.0;
-    for (int k = -7; k <= 8; ++k)
-    {
-      const double u = frac - k, w = 1.0 - u * u / 64.0;
-      const double tap = ((k & 1) ? -s : s) / u * std::max(0.0, w) * std::max(0.0, w);
-      const int j = i + whole + k;
-      weight += tap;
-      if (j >= 0 && j < size)
-        sum += tap * x[static_cast<size_t>(j)];
-    }
-    out[static_cast<size_t>(i)] = static_cast<float>(sum / weight);
-  }
+    if (cents[static_cast<size_t>(i)] != 0.0)
+      f0[static_cast<size_t>(i)] *= static_cast<float>(
+          std::exp2(cents[static_cast<size_t>(i)] * shareKept(recorded, edited, clear, i, reach) / 1200.0));
 }
 
 } // namespace smallpitch

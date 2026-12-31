@@ -2610,7 +2610,8 @@ void IncrementalSynthesizer::synthesizeRegion(ProgressCallback onProgress,
       if (frame >= 0 && frame < static_cast<int>(voicedMask.size()) &&
           voicedMask[static_cast<size_t>(frame)])
         voicedRange[static_cast<size_t>(frame - startFrame)] = 1;
-    if (const char *e = std::getenv("PN_NAT"); e == nullptr || (std::atoi(e) & 1)) smallpitch::intoCurve(adjustedF0Range, dspRequest);
+    // A steady voice sounds made: the movement the detector smoothed away goes back in.
+    smallpitch::intoCurve(adjustedF0Range, dspRequest);
     auto onInferred = [request = std::move(dspRequest),
                        deliver = std::function<void(std::vector<float>)>(
                            std::move(onRendered))](std::vector<float> audio) {
