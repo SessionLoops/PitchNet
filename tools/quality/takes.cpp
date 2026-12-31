@@ -301,6 +301,8 @@ struct Editor
         return ok && p != nullptr && !p->getNotes().empty() ? std::make_unique<Project>(*p) : nullptr;
     }
 
+    std::vector<double> editMs, callMs;   // each edit until it is in the waveform; of that, the call itself (the window stands still)
+
     // One edit after another, each rendered before the next, as when notes are dragged.
     Buffer moveNotes(const Project& analysed, const std::vector<double>& moves, SynthesisEngineType engine)
     {
@@ -317,9 +319,11 @@ struct Editor
             const int first = note.getStartFrame(), last = note.getEndFrame();
             PitchCurveProcessor::rebuildBaseFromNotes(p);
             p.markNoteEditDirtyRange(first, last);
-            std::atomic<bool> rerun{false}; bool done = false, ok = false;
-            controller.resynthesizeIncrementalAsync(p, nullptr, [&](bool good) { ok = good; done = true; }, rerun, true);
-            waitFor([&] { return done; }, 300);
+            std::atomic<bool> rerun{false}; bool done = false, ok = false; double t1 = 0;
+            const double t0 = juce::Time::getMillisecondCounterHiRes();
+            controller.resynthesizeIncrementalAsync(p, nullptr, [&](bool good) { ok = good; done = true; t1 = juce::Time::getMillisecondCounterHiRes(); }, rerun, true);
+            const double t2 = juce::Time::getMillisecondCounterHiRes(); waitFor([&] { return done; }, 300);
+            editMs.push_back(t1 - t0); callMs.push_back(t2 - t0);
             if (!ok || controller.getSynthesisEngineType() != engine) return {};
         }
         const auto& w = p.getAudioData().waveform;
@@ -451,6 +455,7 @@ int phraseMode(Editor& editor, const std::vector<std::pair<juce::String, Buffer>
             const auto out = editor.moveNotes(*analysed, moves, engine == "psola" ? SynthesisEngineType::Psola : SynthesisEngineType::Vocoder);
             if (out.empty()) { std::printf("%-26s %-6s no render\n", name.toRawUTF8(), engine.toRawUTF8()); continue; }
             if (keep != juce::File()) write(keep.getChildFile(name.replaceCharacter('/', '_') + "_" + engine + "_phrase.wav"), out);
+            if (editor_times) { auto a = editor.editMs, b = editor.callMs; std::sort(a.begin(), a.end()); std::sort(b.begin(), b.end()); if (!a.empty()) std::printf("  %s: %d edits, ms until heard: median %.0f, 90 %% %.0f, worst %.0f; window held: median %.1f, worst %.1f\n", engine.toRawUTF8(), (int)a.size(), a[a.size() / 2], a[a.size() * 9 / 10], a.back(), b[b.size() / 2], b.back()); editor.editMs.clear(); editor.callMs.clear(); }
             Phrase p; scorePhrase(p, *analysed, moves, x, out, engine.toRawUTF8(), true); print(name, engine, p);
             auto& t = all[engine]; auto add = [](auto& to, auto& from) { to.insert(to.end(), from.begin(), from.end()); };
             add(t.moved, p.moved); add(t.kept, p.kept); add(t.interval, p.interval); add(t.reach, p.reach); t.miss += p.miss; t.unread += p.unread; t.joins += p.joins; t.clicks += p.clicks; t.holes += p.holes; t.whole += p.whole; t.own += p.own; t.dip = std::min(t.dip, p.dip); t.bump = std::max(t.bump, p.bump);
