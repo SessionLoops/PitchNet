@@ -34,6 +34,7 @@ int main()
             ++ran;
             if (i == 5)
                 throw std::runtime_error("no");
+            std::this_thread::sleep_for(std::chrono::microseconds(200));
         });
     }
     catch (const std::runtime_error&)
