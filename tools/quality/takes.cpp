@@ -460,12 +460,12 @@ int phraseMode(Editor& editor, const std::vector<std::pair<juce::String, Buffer>
 int main(int argc, char** argv)
 {
     juce::ScopedJuceInitialiser_GUI gui;
-    juce::StringArray files, engines{"psola", "neural"}, shifts{"-12", "-5", "5", "12"}; double seconds = 12; bool roundTrip = false, synthetic = false, phrase = false, few = false, classify = false, notes = false, rmvpe = false, room = false, noise = false; juce::File keep;
+    juce::StringArray files, engines{"psola", "neural"}, shifts{"-12", "-5", "5", "12"}; double seconds = 12; bool roundTrip = false, synthetic = false, phrase = false, few = false, classify = false, notes = false, rmvpe = false, room = false, noise = false, curve = false; juce::File keep;
     for (int i = 1; i < argc; ++i)
     {
         const juce::String a(argv[i]); const auto next = [&] { return juce::String(i + 1 < argc ? argv[++i] : ""); };
         if (a == "--engines") engines = juce::StringArray::fromTokens(next(), ",", ""); else if (a == "--shifts") shifts = juce::StringArray::fromTokens(next(), ",", "");
-        else if (a == "--seconds") seconds = next().getDoubleValue(); else if (a == "--roundtrip") roundTrip = true; else if (a == "--synthetic") synthetic = true; else if (a == "--phrase") phrase = true; else if (a == "--classify") classify = true; else if (a == "--notes") { notes = true; seconds = 1.0e6; } else if (a == "--rmvpe") rmvpe = true; else if (a == "--room") room = true; else if (a == "--noise") noise = true; else if (a == "--few") phrase = few = true;
+        else if (a == "--seconds") seconds = next().getDoubleValue(); else if (a == "--roundtrip") roundTrip = true; else if (a == "--synthetic") synthetic = true; else if (a == "--phrase") phrase = true; else if (a == "--classify") classify = true; else if (a == "--notes") { notes = true; seconds = 1.0e6; } else if (a == "--f0") { notes = curve = true; seconds = 1.0e6; } else if (a == "--rmvpe") rmvpe = true; else if (a == "--room") room = true; else if (a == "--noise") noise = true; else if (a == "--few") phrase = few = true;
         else if (a == "--keep") { keep = juce::File(next()); keep.createDirectory(); } else files.add(a);
     }
     juce::String error;
@@ -494,6 +494,13 @@ int main(int argc, char** argv)
                 for (float& v : t.x) v += g * (2.0f * rnd.nextFloat() - 1.0f);
             }
             const auto p = editor.analyse(t.x); std::printf("%s|take\n", t.name.toRawUTF8());
+            if (p && curve)                                      // the pitch curve: name|s|Hz (0: unvoiced)
+            {
+                const auto& d = p->getAudioData();
+                for (size_t f = 0; f < d.f0.size(); ++f)
+                    std::printf("%s|%.4f|%.3f\n", t.name.toRawUTF8(), (double)f * kHop / kRate, f < d.voicedMask.size() && d.voicedMask[f] ? d.f0[f] : 0.0f);
+                continue;
+            }
             if (p) for (auto& note : p->getNotes()) if (!note.isRest())
                 std::printf("%s|%.4f|%.4f|%.3f\n", t.name.toRawUTF8(), note.getStartFrame() * kHop / (double)kRate, note.getEndFrame() * kHop / (double)kRate, note.getMidiNote());
         }
