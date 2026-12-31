@@ -15,6 +15,20 @@ constexpr int kLeftFrames = 11;
 constexpr int kWindowFrames = 1875;
 // Digital silence makes the model emit random voiced frames; gate it.
 constexpr float kSilencePeak = 1e-3f;
+// Low notes (fillLowNotes): highest pitch taken from the octave-up pass, and
+// the shortest run of its frames (32 ms each) that counts as a note.
+constexpr float kLowNoteTop = 58.0f;
+constexpr int kLowNoteFrames = 4;
+
+bool isSilent(const std::vector<float> &signal, int frame)
+{
+  constexpr int hop = SwiftF0PitchDetector::HOP_SIZE;
+  const int len = static_cast<int>(signal.size());
+  float peak = 0.0f;
+  for (int s = frame * hop; s < std::min(len, (frame + 1) * hop); ++s)
+    peak = std::max(peak, std::abs(signal[static_cast<size_t>(s)]));
+  return peak < kSilencePeak;
+}
 } // namespace
 
 SwiftF0PitchDetector::SwiftF0PitchDetector() = default;
@@ -64,17 +78,17 @@ bool SwiftF0PitchDetector::loadModel(const juce::File &modelPath)
 #endif
 }
 
-std::vector<float> SwiftF0PitchDetector::resampleTo16k(const float *audio,
-                                                       int numSamples,
-                                                       int srcRate) const
+std::vector<float> SwiftF0PitchDetector::resample(const float *audio,
+                                                  int numSamples, int srcRate,
+                                                  int destRate) const
 {
-  if (srcRate == SWIFT_SAMPLE_RATE)
+  if (srcRate == destRate)
     return std::vector<float>(audio, audio + numSamples);
 
   float *channels[1] = {const_cast<float *>(audio)};
   const juce::AudioBuffer<float> input(channels, 1, numSamples);
   auto output = AudioResampler::resample(input, static_cast<double>(srcRate),
-                                         static_cast<double>(SWIFT_SAMPLE_RATE));
+                                         static_cast<double>(destRate));
   const float *out = output.getReadPointer(0);
   return std::vector<float>(out, out + output.getNumSamples());
 }
@@ -124,13 +138,101 @@ bool SwiftF0PitchDetector::runWindow(const float *samples, int numSamples,
   readFloats(outputs[1], confidence);
   return pitch.size() == confidence.size();
 }
+
+bool SwiftF0PitchDetector::runWindows(const std::vector<float> &signal,
+                                      float fmin, float fmax,
+                                      std::vector<float> &f0,
+                                      std::vector<float> &conf)
+{
+  const int len = static_cast<int>(signal.size());
+  const int n = std::max(1, len / HOP_SIZE);
+  f0.assign(static_cast<size_t>(n), 0.0f);
+  conf.assign(static_cast<size_t>(n), 0.0f);
+  std::vector<float> pitch, confidence;
+
+  for (int start = 0; start < n; start += kWindowFrames)
+  {
+    const int end = std::min(start + kWindowFrames, n);
+    const int left = std::max(0, start - kLeftFrames);
+    const int from = left * HOP_SIZE;
+    const int to = end < n ? std::min(len, (end + kLookaheadFrames) * HOP_SIZE)
+                           : len;
+    if (!runWindow(signal.data() + from, to - from, fmin, fmax, pitch,
+                   confidence))
+      return false;
+    const int produced = static_cast<int>(confidence.size());
+    for (int f = start; f < end; ++f)
+    {
+      const int local = f - left;
+      if (local < 0 || local >= produced)
+        continue;
+      f0[static_cast<size_t>(f)] = pitch[static_cast<size_t>(local)];
+      conf[static_cast<size_t>(f)] = confidence[static_cast<size_t>(local)];
+    }
+  }
+  return true;
+}
+
+void SwiftF0PitchDetector::fillLowNotes(const float *audio, int numSamples,
+                                        int sampleRate, float threshold,
+                                        std::vector<float> &f0,
+                                        std::vector<float> &conf)
+{
+  // 8 kHz audio handed over as 16 kHz plays twice as fast: an octave up, and
+  // one frame for every two of ours.
+  const auto fast = resample(audio, numSamples, sampleRate, SWIFT_SAMPLE_RATE / 2);
+  if (static_cast<int>(fast.size()) < kLowNoteFrames * HOP_SIZE)
+    return;
+  std::vector<float> up, upConf;
+  if (!runWindows(fast, F0_MIN, F0_MAX, up, upConf))
+    return;
+
+  const int m = static_cast<int>(up.size());
+  for (int k = 0; k < m; ++k)
+    if (isSilent(fast, k))
+      upConf[static_cast<size_t>(k)] = 0.0f;
+  auto isLow = [&](int k)
+  {
+    const auto i = static_cast<size_t>(k);
+    return upConf[i] >= threshold && std::isfinite(up[i]) && up[i] > 0.0f &&
+           up[i] < 2.0f * kLowNoteTop;
+  };
+  for (int a = 0; a < m;)
+  {
+    if (!isLow(a))
+    {
+      ++a;
+      continue;
+    }
+    int b = a;
+    while (b < m && isLow(b))
+      ++b;
+    if (b - a >= kLowNoteFrames)
+      for (int f = 2 * a; f < std::min(2 * b, static_cast<int>(f0.size())); ++f)
+      {
+        if (f0[static_cast<size_t>(f)] > 0.0f)
+          continue;
+        const float at = std::clamp(0.5f * (static_cast<float>(f) - 0.5f),
+                                    static_cast<float>(a),
+                                    static_cast<float>(b - 1));
+        const int k = std::min(static_cast<int>(at), b - 1);
+        const int next = std::min(k + 1, b - 1);
+        const float t = at - static_cast<float>(k);
+        f0[static_cast<size_t>(f)] =
+            0.5f * (up[static_cast<size_t>(k)] * (1.0f - t) +
+                    up[static_cast<size_t>(next)] * t);
+        conf[static_cast<size_t>(f)] = upConf[static_cast<size_t>(k)];
+      }
+    a = b;
+  }
+}
 #endif
 
 std::vector<float> SwiftF0PitchDetector::extractF0(const float *audio,
                                                    int numSamples,
                                                    int sampleRate,
                                                    float threshold, float fmin,
-                                                   float fmax)
+                                                   float fmax, bool lowNotes)
 {
   lastConfidence.clear();
 #ifdef HAVE_ONNXRUNTIME
@@ -150,7 +252,7 @@ std::vector<float> SwiftF0PitchDetector::extractF0(const float *audio,
 
   try
   {
-    const auto signal = resampleTo16k(audio, numSamples, sampleRate);
+    const auto signal = resample(audio, numSamples, sampleRate, SWIFT_SAMPLE_RATE);
     const int len = static_cast<int>(signal.size());
     if (len == 0)
     {
@@ -158,44 +260,18 @@ std::vector<float> SwiftF0PitchDetector::extractF0(const float *audio,
       return {};
     }
 
-    const int n = std::max(1, len / HOP_SIZE);
-    std::vector<float> f0(static_cast<size_t>(n), 0.0f);
-    std::vector<float> conf(static_cast<size_t>(n), 0.0f);
-    std::vector<float> pitch, confidence;
-
-    for (int start = 0; start < n; start += kWindowFrames)
+    std::vector<float> f0, conf;
+    if (!runWindows(signal, fmin, fmax, f0, conf))
     {
-      const int end = std::min(start + kWindowFrames, n);
-      const int left = std::max(0, start - kLeftFrames);
-      const int from = left * HOP_SIZE;
-      const int to = end < n ? std::min(len, (end + kLookaheadFrames) * HOP_SIZE)
-                             : len;
-      if (!runWindow(signal.data() + from, to - from, fmin, fmax, pitch,
-                     confidence))
-      {
-        lastError = "SwiftF0: unexpected model output";
-        return {};
-      }
-      const int produced = static_cast<int>(confidence.size());
-      for (int f = start; f < end; ++f)
-      {
-        const int local = f - left;
-        if (local < 0 || local >= produced)
-          continue;
-        f0[static_cast<size_t>(f)] = pitch[static_cast<size_t>(local)];
-        conf[static_cast<size_t>(f)] = confidence[static_cast<size_t>(local)];
-      }
+      lastError = "SwiftF0: unexpected model output";
+      return {};
     }
+    const int n = static_cast<int>(f0.size());
 
     // Silence gate + voicing decision.
     for (int f = 0; f < n; ++f)
     {
-      const int s0 = f * HOP_SIZE;
-      const int s1 = std::min(len, s0 + HOP_SIZE);
-      float peak = 0.0f;
-      for (int s = s0; s < s1; ++s)
-        peak = std::max(peak, std::abs(signal[static_cast<size_t>(s)]));
-      if (peak < kSilencePeak)
+      if (isSilent(signal, f))
         conf[static_cast<size_t>(f)] = 0.0f;
 
       const float p = f0[static_cast<size_t>(f)];
@@ -204,6 +280,9 @@ std::vector<float> SwiftF0PitchDetector::extractF0(const float *audio,
       if (!voiced)
         f0[static_cast<size_t>(f)] = 0.0f;
     }
+
+    if (lowNotes)
+      fillLowNotes(audio, numSamples, sampleRate, threshold, f0, conf);
 
     lastConfidence = std::move(conf);
     return f0;
@@ -215,7 +294,8 @@ std::vector<float> SwiftF0PitchDetector::extractF0(const float *audio,
     return {};
   }
 #else
-  juce::ignoreUnused(audio, numSamples, sampleRate, threshold, fmin, fmax);
+  juce::ignoreUnused(audio, numSamples, sampleRate, threshold, fmin, fmax,
+                     lowNotes);
   lastError = "ONNX Runtime is not available";
   return {};
 #endif
