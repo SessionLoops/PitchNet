@@ -59,6 +59,7 @@ std::shared_ptr<const ShareRefiner> ShareNet::load(const std::filesystem::path& 
         auto model = std::make_shared<Model>();
         Ort::SessionOptions options;
         options.SetGraphOptimizationLevel(GraphOptimizationLevel::ORT_ENABLE_ALL);
+        options.DisableCpuMemArena();
         options.SetIntraOpNumThreads(1);      // the sound model already solves its blocks on all cores
         model->session = std::make_unique<Ort::Session>(model->env, path.c_str(), options);
         return std::make_shared<const ShareRefiner>([model](const SharePatch& patch, std::vector<float>& share) {

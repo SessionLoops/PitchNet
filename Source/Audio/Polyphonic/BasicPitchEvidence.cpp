@@ -2,6 +2,7 @@
 // 2 s windows, 30 overlapping frames, half of the overlap dropped on each side when unwrapping.
 
 #include "BasicPitchEvidence.h"
+#include "../../Utils/Pieces.h"
 
 #include <algorithm>
 #include <cmath>
@@ -20,6 +21,7 @@ struct BasicPitchEvidence::Impl
 #ifdef HAVE_ONNXRUNTIME
     std::unique_ptr<Ort::Env> env;
     std::unique_ptr<Ort::Session> session;
+    int atOnce = 1;                    // windows
     bool noteNet = false;              // NoteNet (audio -> note, onset) rather than Basic Pitch
 #endif
 };
@@ -45,11 +47,13 @@ bool BasicPitchEvidence::load(const std::filesystem::path& modelPath)
         impl->env = std::make_unique<Ort::Env>(ORT_LOGGING_LEVEL_WARNING, "PitchNet-BasicPitch");
         Ort::SessionOptions options;
         options.SetGraphOptimizationLevel(GraphOptimizationLevel::ORT_ENABLE_ALL);
-        // Half the cores (at least two, at most eight): it runs alongside the
-        // analysis, which takes the other half meanwhile.
-        // NoteNet is most of an analysis's wait: every fast core but one.
+        // Windows run side by side with a thread each (compute), which beats
+        // one batch on several threads. NoteNet is most of an analysis's wait:
+        // every fast core but one; the small one half of them.
         const bool large = std::filesystem::file_size(modelPath) > 1000000;
-        OnnxThreading::configure(options, large ? OnnxThreading::fastCores(OnnxThreading::defaultIntraOpThreads()) : OnnxThreading::defaultIntraOpThreads());
+        impl->atOnce = large ? OnnxThreading::fastCores(OnnxThreading::defaultIntraOpThreads()) : OnnxThreading::defaultIntraOpThreads();
+        options.DisableCpuMemArena();
+        OnnxThreading::configure(options, 1);
         impl->session = std::make_unique<Ort::Session>(*impl->env, modelPath.c_str(), options);
         Ort::AllocatorWithDefaultOptions allocator;
         impl->noteNet = std::string(impl->session->GetInputNameAllocated(0, allocator).get()) == "audio";
@@ -190,47 +194,45 @@ NoteEvidence BasicPitchEvidence::compute(const float* mono, int numSamples, doub
         for (int i = 0; i < nOrig; i += winHop)
             starts.push_back(i);
         const int keep = kWindowFrames - kOverlapFrames;        // frames kept per window
-        std::vector<float> note, onset;
-        note.reserve(static_cast<size_t>(starts.size()) * keep * 88);
+        const size_t kept = static_cast<size_t>(keep) * 88;
+        std::vector<float> note(starts.size() * kept), onset(impl->noteNet ? note.size() : 0);
 
         const auto memory = Ort::MemoryInfo::CreateCpu(OrtArenaAllocator, OrtMemTypeDefault);
         const char* inputNames[] = {impl->noteNet ? "audio" : "serving_default_input_2:0"};
         const char* outputNames[] = {impl->noteNet ? "note" : "StatefulPartitionedCall:1", "onset"};   // Basic Pitch's onsets are not used
         const size_t numOutputs = impl->noteNet ? 2 : 1;
-        constexpr int batch = 8;
-        std::vector<float> input;
-        for (size_t w0 = 0; w0 < starts.size(); w0 += batch)
-        {
-            if (cancel && cancel->load())
-                return {};
-            const int nb = static_cast<int>(std::min<size_t>(batch, starts.size() - w0));
-            input.assign(static_cast<size_t>(nb) * kWindowSamples, 0.0f);
-            for (int b = 0; b < nb; ++b)
-            {
-                const int s = starts[w0 + static_cast<size_t>(b)];
-                const int n = std::min(kWindowSamples, static_cast<int>(audio.size()) - s);
-                std::copy(audio.begin() + s, audio.begin() + s + n, input.begin() + static_cast<std::ptrdiff_t>(b) * kWindowSamples);
-            }
-            const int64_t shape[] = {nb, kWindowSamples, 1};
+        std::atomic<bool> wrongShape{false};
+        runPieces(starts.size(), impl->atOnce, [&](size_t w) {
+            if (wrongShape.load() || (cancel && cancel->load()))
+                return;
+            std::vector<float> input(static_cast<size_t>(kWindowSamples), 0.0f);
+            const int n = std::min(kWindowSamples, static_cast<int>(audio.size()) - starts[w]);
+            std::copy(audio.begin() + starts[w], audio.begin() + starts[w] + n, input.begin());
+            const int64_t shape[] = {1, kWindowSamples, 1};
             auto tensor = Ort::Value::CreateTensor<float>(memory, input.data(), input.size(), shape, 3);
             auto outputs = impl->session->Run(Ort::RunOptions{nullptr}, inputNames, &tensor, 1, outputNames, numOutputs);
-            const size_t expected = static_cast<size_t>(nb) * kWindowFrames * 88;
+            const size_t expected = static_cast<size_t>(kWindowFrames) * 88;
             if (outputs.size() != numOutputs || outputs[0].GetTensorTypeAndShapeInfo().GetElementCount() != expected
                 || (impl->noteNet && outputs[1].GetTensorTypeAndShapeInfo().GetElementCount() != expected))
             {
-                error = "unexpected output shape";
-                return {};
+                wrongShape = true;
+                return;
             }
-            const float* yn = outputs[0].GetTensorData<float>();
-            const float* yo = impl->noteNet ? outputs[1].GetTensorData<float>() : nullptr;
-            for (int b = 0; b < nb; ++b)
-                for (int f = kOverlapFrames / 2; f < kWindowFrames - kOverlapFrames / 2; ++f)
-                {
-                    const size_t off = (static_cast<size_t>(b) * kWindowFrames + static_cast<size_t>(f)) * 88;
-                    note.insert(note.end(), yn + off, yn + off + 88);
-                    if (yo != nullptr)
-                        onset.insert(onset.end(), yo + off, yo + off + 88);
-                }
+            constexpr size_t from = static_cast<size_t>(kOverlapFrames / 2) * 88;
+            const float* yn = outputs[0].GetTensorData<float>() + from;
+            std::copy(yn, yn + kept, note.begin() + static_cast<std::ptrdiff_t>(w * kept));
+            if (impl->noteNet)
+            {
+                const float* yo = outputs[1].GetTensorData<float>() + from;
+                std::copy(yo, yo + kept, onset.begin() + static_cast<std::ptrdiff_t>(w * kept));
+            }
+        });
+        if (cancel && cancel->load())
+            return {};
+        if (wrongShape)
+        {
+            error = "unexpected output shape";
+            return {};
         }
         ev.frameTimes = frameTimesForSamples(nOrig);
         note.resize(ev.frameTimes.size() * 88);

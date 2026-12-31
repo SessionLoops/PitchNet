@@ -298,7 +298,7 @@ struct Editor
         juce::MessageManager::getInstance()->runDispatchLoopUntil(100);
         file.deleteFile();
         auto* p = controller.getProject();
-        return ok && p != nullptr && !p->getNotes().empty() ? std::make_unique<Project>(*p) : nullptr;
+        return ok && p != nullptr && (!p->getNotes().empty() || p->isPolyphonic()) ? std::make_unique<Project>(*p) : nullptr;
     }
 
     std::vector<double> editMs, callMs;   // each edit until it is in the waveform; of that, the call itself (the window stands still)
@@ -512,6 +512,7 @@ int main(int argc, char** argv)
                     std::printf("%s|%.4f|%.3f\n", t.name.toRawUTF8(), (double)f * kHop / kRate, f < d.voicedMask.size() && d.voicedMask[f] ? d.f0[f] : 0.0f);
                 continue;
             }
+            if (p && p->isPolyphonic()) { if (const auto take = p->getPolyphonicTake(); take && take->hasAnalysis()) for (auto& note : take->analysis->notes) std::printf("%s|%d|%d|%.3f\n", t.name.toRawUTF8(), note.startFrame, note.endFrame, note.active ? (double)note.medianMidi() : -1.0); continue; }
             if (p) for (auto& note : p->getNotes()) if (!note.isRest())
                 std::printf("%s|%.4f|%.4f|%.3f\n", t.name.toRawUTF8(), note.getStartFrame() * kHop / (double)kRate, note.getEndFrame() * kHop / (double)kRate, note.getMidiNote());
         }
