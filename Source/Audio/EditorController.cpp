@@ -13,6 +13,7 @@
 #include "../Utils/PitchCurveProcessor.h"
 #include "../Utils/PlatformPaths.h"
 #include "../Utils/OnnxRuntime.h"
+#include "../Utils/CleanAudio.h"
 #include "Analysis/PitchGaps.h"
 #include "Analysis/InputTypeClassifier.h"
 #include "Analysis/YamnetVoiceTagger.h"
@@ -674,6 +675,8 @@ void EditorController::loadAudioFileAsync(
         mono[i] = (left[i] + right[i]) * 0.5f;
       pendingTake->source = std::move(stereoBuffer);
     }
+    cleanAudio(buffer);
+    cleanAudio(pendingTake->source);
 
     if (cancelLoadingFlag.load()) {
       isLoadingAudio = false;
@@ -684,26 +687,8 @@ void EditorController::loadAudioFileAsync(
 
     if (srcSampleRate != SAMPLE_RATE) {
       updateProgress(0.14, TR("progress.resampling"));
-      const double ratio = static_cast<double>(srcSampleRate) / SAMPLE_RATE;
-      const int newNumSamples = static_cast<int>(numSamples / ratio);
-
-      juce::AudioBuffer<float> resampledBuffer(1, newNumSamples);
-      const float *src = buffer.getReadPointer(0);
-      float *dst = resampledBuffer.getWritePointer(0);
-
-      for (int i = 0; i < newNumSamples; ++i) {
-        const double srcPos = i * ratio;
-        const int srcIndex = static_cast<int>(srcPos);
-        const double frac = srcPos - srcIndex;
-
-        if (srcIndex + 1 < numSamples)
-          dst[i] = static_cast<float>(src[srcIndex] * (1.0 - frac) +
-                                      src[srcIndex + 1] * frac);
-        else
-          dst[i] = src[srcIndex];
-      }
-
-      buffer = std::move(resampledBuffer);
+      buffer = AudioResampler::resample(buffer, static_cast<double>(srcSampleRate),
+                                        static_cast<double>(SAMPLE_RATE));
     }
 
     updateProgress(0.15, TR("progress.preparing_project"));
@@ -805,6 +790,8 @@ void EditorController::setHostAudioAsync(
       return;
     }
 
+    if (const int bad = cleanAudio(buffer); bad > 0)
+      LOG("Clip has " + juce::String(bad) + " samples that are not usable");
     juce::AudioBuffer<float> resampledBuffer;
     const double inputSampleRate = sampleRate;
     if (inputSampleRate > 0.0 &&
@@ -834,6 +821,7 @@ void EditorController::setHostAudioAsync(
       pendingTake->source.setSize(channels, takeChannels->getNumSamples());
       for (int ch = 0; ch < channels; ++ch)
         pendingTake->source.copyFrom(ch, 0, *takeChannels, ch, 0, takeChannels->getNumSamples());
+      cleanAudio(pendingTake->source);
       pendingTake->sourceRate = inputSampleRate;
       projectCopy->setPolyphonicTake(std::move(pendingTake));
     }
@@ -1306,6 +1294,7 @@ bool EditorController::analyzePolyphonicTake(
   }
   if (source.getNumChannels() > 2)
     source.setSize(2, source.getNumSamples(), true);
+  cleanAudio(source);
   if (std::abs(sourceRate - static_cast<double>(SAMPLE_RATE)) > 1e-6)
   {
     onProgress(0.18, TR("progress.resampling"));

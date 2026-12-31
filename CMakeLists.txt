@@ -502,10 +502,12 @@ target_link_libraries(pitchnet_ui PUBLIC
     juce::juce_recommended_config_flags
     juce::juce_recommended_lto_flags)
 
-# Enable fast-math for release builds on non-MSVC compilers
+# Enable fast-math for release builds on non-MSVC compilers, but not its
+# assumption that no NaN or infinity ever turns up: with it every std::isfinite
+# is compiled away.
 if(NOT MSVC)
-    target_compile_options(pitchnet_core PRIVATE $<$<CONFIG:Release>:-ffast-math>)
-    target_compile_options(pitchnet_ui PRIVATE $<$<CONFIG:Release>:-ffast-math>)
+    target_compile_options(pitchnet_core PRIVATE $<$<CONFIG:Release>:-ffast-math;-fno-finite-math-only>)
+    target_compile_options(pitchnet_ui PRIVATE $<$<CONFIG:Release>:-ffast-math;-fno-finite-math-only>)
 endif()
 
 # Link JUCE modules
