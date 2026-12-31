@@ -1671,6 +1671,18 @@ MainComponent::MainComponent(bool enableAudioDevice)
   // Add command manager key mappings as a KeyListener
   // This enables automatic keyboard shortcut dispatch
   addKeyListener(commandManager->getKeyMappings());
+#if !JUCE_MAC
+  if (!isPluginMode())
+  {
+    // Register after key mappings so JUCE invokes this listener first on Alt+<key>
+    // (newest-first) and disarms the solo-Alt menu trigger before commands consume the key.
+    altMenuKeyListener.onTrigger = [this] {
+      if (commandManager != nullptr)
+        commandManager->invokeDirectly(CommandIDs::openFileMenu, false);
+    };
+    addKeyListener(&altMenuKeyListener);
+  }
+#endif
   // The root container itself should not catch Tab (otherwise NVDA speaks an empty PitchNet item).
   setWantsKeyboardFocus(false);
 
@@ -1980,6 +1992,9 @@ MainComponent::~MainComponent()
     menuBar.setModel(nullptr);
     menuBar.setLookAndFeel(nullptr);
   }
+#endif
+#if !JUCE_MAC
+  removeKeyListener(&altMenuKeyListener);
 #endif
   removeKeyListener(commandManager->getKeyMappings());
   stopTimer();
