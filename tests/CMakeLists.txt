@@ -31,6 +31,7 @@ set(PITCHNET_TEST_SOURCES
     NavigationShortcutsTests.cpp
     NoteGainCurveTests.cpp
     LowNoteTests.cpp
+    PiecesTests.cpp
     RmvpeTests.cpp
     NonAraLifecycleTests.cpp
     NoteUndoTests.cpp
