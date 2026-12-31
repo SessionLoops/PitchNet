@@ -310,14 +310,14 @@ static void testEdgesChromaticOutOfTuneAndCursorSplit()
   CHECK(handler->getTitle().isNotEmpty());
 
   // Ctrl+Home / Ctrl+End jump to first/last note
-  CHECK(controller->handleKeyPress(juce::KeyPress(juce::KeyPress::endKey)));
+  CHECK(controller->handleKeyPress(juce::KeyPress(juce::KeyPress::endKey, juce::ModifierKeys::ctrlModifier, 0)));
   CHECK(project.getNotes()[2].isSelected());
   const int previewsAtEnd = previewCount;
   // Repeating Right arrow on the last note stays silent (does not re-audition)
   CHECK(controller->handleKeyPress(juce::KeyPress(juce::KeyPress::rightKey)));
   CHECK(previewCount == previewsAtEnd);
 
-  CHECK(controller->handleKeyPress(juce::KeyPress(juce::KeyPress::homeKey)));
+  CHECK(controller->handleKeyPress(juce::KeyPress(juce::KeyPress::homeKey, juce::ModifierKeys::ctrlModifier, 0)));
   CHECK(project.getNotes()[0].isSelected());
 
   // Jump to next out-of-tune note -> should select note #1 (D4 +30 cents)
