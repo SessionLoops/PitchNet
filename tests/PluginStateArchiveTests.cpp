@@ -6,6 +6,7 @@
 // to break silently: a project still loads, it just comes back without the
 // mel the synthesizer needs, or with a length prefix that no longer matches.
 #include "../Source/Models/ProjectSerializer.h"
+#include "../Source/Plugin/PackedAudio.h"
 #include "../Source/Utils/Constants.h"
 #include "../Source/Utils/MelSpectrogram.h"
 #include "TestAssert.h"
@@ -212,9 +213,36 @@ void hostBackedArchiveStaysSourceless() {
   CHECK(restored.getNotes().size() == 1);
 }
 
+// Rendered audio packed for the ARA archive comes back the same to 24 bits,
+// over full scale included, and is much smaller.
+void testPackedAudio() {
+  for (const float level : {0.3f, 2.5f}) {
+    juce::AudioBuffer<float> audio(1, 200000);
+    for (int i = 0; i < audio.getNumSamples(); ++i)
+      audio.setSample(0, i,
+                      i < 60000 ? 0.0f
+                                : level * std::sin(0.031f * static_cast<float>(i)));
+    juce::MemoryBlock data;
+    float gain = 0.0f;
+    CHECK(pitchnet::packedAudio::pack(audio, 44100.0, data, gain));
+    CHECK(data.getSize() < static_cast<size_t>(200000 * 4) / 2);
+    juce::AudioBuffer<float> back;
+    CHECK(pitchnet::packedAudio::unpack(data, 200000, gain, back));
+    CHECK(back.getNumChannels() == 1 && back.getNumSamples() == 200000);
+    float worst = 0.0f;
+    for (int i = 0; i < 200000; ++i)
+      worst = juce::jmax(worst, std::abs(back.getSample(0, i) - audio.getSample(0, i)));
+    CHECK(worst < 1.0e-6f * juce::jmax(1.0f, level));
+  }
+  juce::MemoryBlock data;
+  float gain = 0.0f;
+  CHECK(!pitchnet::packedAudio::pack({}, 44100.0, data, gain));
+}
+
 } // namespace
 
 int main() {
+  testPackedAudio();
   {
     auto shared = std::make_shared<MacroParameters>();
     Project verse, chorus;

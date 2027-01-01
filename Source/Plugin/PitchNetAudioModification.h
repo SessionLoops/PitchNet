@@ -5,7 +5,11 @@
 
 #if JucePlugin_Enable_ARA
 
+#include "PackedAudio.h"
+
 #include <atomic>
+#include <cmath>
+#include <cstring>
 #include <memory>
 
 // PROCESSED audio and project archive owned by the ARA audio modification, so
@@ -204,6 +208,61 @@ public:
     return true;
   }
 
+  // The same, packed (PackedAudio.h). Kept until the audio changes, so the next
+  // save costs next to nothing. False: not packed, write it plain.
+  bool writePackedAudioToStream(juce::OutputStream &output) const {
+    juce::AudioBuffer<float> audio;
+    double rate = 0;
+    juce::int64 start = 0;
+    if (!copyProcessedAudio(audio, rate, start))
+      return false;
+    const int numSamples = audio.getNumSamples();
+    juce::uint64 hash = 14695981039346656037ull;
+    for (int ch = 0; ch < audio.getNumChannels(); ++ch) {
+      const auto *p =
+          reinterpret_cast<const char *>(audio.getReadPointer(ch));
+      for (int i = 0; i < numSamples; ++i) {
+        juce::uint32 bits;
+        std::memcpy(&bits, p + (size_t)i * 4, 4);
+        hash = (hash ^ bits) * 1099511628211ull;
+      }
+    }
+    const juce::ScopedLock lock(packLock);
+    if (packed.getSize() == 0 || packedHash != hash) {
+      if (!pitchnet::packedAudio::pack(std::move(audio), rate, packed,
+                                       packedGain))
+        return false;
+      packedHash = hash;
+    }
+    return output.writeDouble(rate) && output.writeInt64(start) &&
+           output.writeInt(numSamples) && output.writeFloat(packedGain) &&
+           output.writeInt64((juce::int64)packed.getSize()) &&
+           output.write(packed.getData(), packed.getSize());
+  }
+
+  // `target` null: past it, for a modification that isn't there.
+  static bool readPackedAudioFromStream(juce::InputStream &input,
+                                        PitchNetAudioModification *target) {
+    const auto rate = input.readDouble();
+    const auto start = input.readInt64();
+    const auto numSamples = input.readInt();
+    const auto gain = input.readFloat();
+    const auto size = input.readInt64();
+    if (!std::isfinite(rate) || rate <= 0.0 || !std::isfinite(gain) ||
+        numSamples <= 0 || size <= 0 || size > std::numeric_limits<int>::max())
+      return false;
+    juce::MemoryBlock data(static_cast<size_t>(size));
+    if (input.read(data.getData(), static_cast<int>(size)) != size)
+      return false;
+    if (target == nullptr)
+      return true;
+    juce::AudioBuffer<float> audio;
+    if (!pitchnet::packedAudio::unpack(data, numSamples, gain, audio))
+      return false;
+    target->setProcessedAudio(audio, rate, start);
+    return true;
+  }
+
   bool readProcessedAudioFromStream(juce::InputStream &input) {
     const auto sampleRateIn = input.readDouble();
     const auto startSampleIn = input.readInt64();
@@ -252,6 +311,10 @@ private:
   mutable juce::SpinLock processedAudioLock;
   std::unique_ptr<ProcessedRegionData> processedAudio;
   mutable juce::MemoryBlock projectArchive;
+  mutable juce::CriticalSection packLock;
+  mutable juce::MemoryBlock packed;
+  mutable juce::uint64 packedHash = 0;
+  mutable float packedGain = 1.0f;
 };
 
 #endif // JucePlugin_Enable_ARA

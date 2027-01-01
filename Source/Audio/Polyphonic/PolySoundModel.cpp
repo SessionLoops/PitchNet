@@ -308,6 +308,19 @@ void buildMasks(const Context& ctx, const std::vector<Candidate>& notes, Analysi
                 progress(static_cast<float>(finished) / static_cast<float>(blocks.size()));
         });
 
+    // room for exactly what comes: growing by doubling left a third of it empty (hundreds of MB for a long take)
+    for (size_t ni = 0; ni < out.masks.size(); ++ni)
+    {
+        size_t partials = 0, weights = 0;
+        for (const auto& block : solved)
+            if (ni < block.size() && ! block[ni].partials.empty())
+            {
+                partials += block[ni].partials.size();
+                weights += block[ni].weights.size();
+            }
+        out.masks[ni].partials.reserve(partials);
+        out.masks[ni].weights.reserve(weights);
+    }
     for (auto& block : solved)
         for (size_t ni = 0; ni < block.size() && ni < out.masks.size(); ++ni)
         {

@@ -68,7 +68,8 @@ constexpr juce::int64 kPitchNetAraModificationArchiveMagic =
 // read for stream alignment only and then discarded - their note frames and
 // waveforms are timeline-anchored, so reusing them here would place edits and
 // rendered audio at the wrong offset. Affected modifications simply re-analyse.
-constexpr int kPitchNetAraModificationArchiveVersion = 4;
+// v5: the rendered audio may be packed (marked 2 where v4 has 1).
+constexpr int kPitchNetAraModificationArchiveVersion = 5;
 constexpr int kPitchNetAraFirstModificationTimeArchiveVersion = 4;
 
 juce::AudioBuffer<float> resampleAuditionBuffer(
@@ -2655,7 +2656,11 @@ bool PitchNetDocumentController::doRestoreObjectsFromStream(
             json.getSize() > 0)
           pitchModification->setProjectArchive(json.getData(), json.getSize());
 
-        if (hasAudio != 0) {
+        if (hasAudio == 2) {
+          if (!PitchNetAudioModification::readPackedAudioFromStream(
+                  input, payloadIsUsable ? pitchModification : nullptr))
+            return false;
+        } else if (hasAudio != 0) {
           if (payloadIsUsable && pitchModification != nullptr) {
             if (!pitchModification->readProcessedAudioFromStream(input))
               return false;
@@ -2817,6 +2822,16 @@ bool PitchNetDocumentController::doStoreObjectsToStream(
           // whole archive.
           const bool hasAudio = pitchModification != nullptr &&
                                 pitchModification->hasProcessedAudio();
+          if (hasAudio) {
+            juce::MemoryOutputStream packedAudio;
+            if (pitchModification->writePackedAudioToStream(packedAudio)) {
+              if (!output.writeInt(2) ||
+                  !output.write(packedAudio.getData(),
+                                packedAudio.getDataSize()))
+                return false;
+              continue;
+            }
+          }
           if (!output.writeInt(hasAudio ? 1 : 0))
             return false;
           if (hasAudio && !pitchModification->writeProcessedAudioToStream(output))
