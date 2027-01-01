@@ -9,7 +9,6 @@
 #include "../../Audio/IO/MidiExporter.h"
 #include "../../Models/PolyphonicMidi.h"
 #include "../../Models/ProjectSerializer.h"
-#include "../../Utils/SHA256Utils.h"
 
 juce::String MainComponent::getCommandBusyReason()
 {
@@ -155,21 +154,22 @@ juce::String MainComponent::openFromCommand(const juce::File &file)
 
 juce::String MainComponent::saveAsFromCommand(const juce::File &file)
 {
-  auto *project = getProject();
-  project->uiWidth = getWidth();
-  project->uiHeight = getHeight();
-  if (const auto audio = project->getFilePath(); audio.existsAsFile())
-    project->setAudioSha256(SHA256Utils::fileSHA256(audio));
-  if (!ProjectSerializer::saveToFile(*project, file))
-    return "PitchNet could not save there.";
-  project->setProjectFilePath(file);
-  savedProjectSnapshot = projectSaveSnapshot();
+  lastFileOperationError.clear();
+  juce::Component::SafePointer<MainComponent> safeThis(this);
+  performSaveProject(
+      file,
+      [safeThis](bool ok)
+      {
+        if (safeThis != nullptr && !ok)
+          safeThis->lastFileOperationError = "PitchNet could not save there.";
+      },
+      /*interactiveUi=*/false);
   return {};
 }
 
 juce::String MainComponent::exportAudioFromCommand(const juce::File &file, const AudioExport &settings)
 {
-  const auto *project = getProject();
+  lastFileOperationError.clear();
   const auto type = file.getFileExtension().toLowerCase();
   ExportHelper::ExportSettings format;
   format.format = type == ".flac"   ? ExportHelper::ExportFormat::flac
@@ -180,13 +180,22 @@ juce::String MainComponent::exportAudioFromCommand(const juce::File &file, const
   format.bitsPerSample = settings.bitsPerSample;
   format.channels = settings.channels;
   // What plays, so a stereo polyphonic take keeps its stereo.
-  const auto why = ExportHelper::writeAudioFile(project->getPlaybackBuffer(),
-                                                project->getAudioData().sampleRate, format, file);
-  return why.isEmpty() ? why : "PitchNet could not export there: " + why.replaceCharacter('\n', ' ');
+  juce::Component::SafePointer<MainComponent> safeThis(this);
+  performExportAudio(
+      file, format, /*usePlaybackBuffer=*/true,
+      [safeThis](const juce::String &why)
+      {
+        if (safeThis != nullptr && why.isNotEmpty())
+          safeThis->lastFileOperationError =
+              "PitchNet could not export there: " + why.replaceCharacter('\n', ' ');
+      },
+      /*interactiveUi=*/false);
+  return {};
 }
 
 juce::String MainComponent::exportMidiFromCommand(const juce::File &file)
 {
+  lastFileOperationError.clear();
   const auto *project = getProject();
   MidiExporter::ExportOptions options; // as the Export MIDI command
   options.tempo = static_cast<float>(project->getTimelineTempoBpm());

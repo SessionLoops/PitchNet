@@ -545,6 +545,7 @@ private:
   Project *getCommandProject() override { return getProject(); }
   PitchUndoManager *getCommandHistory() override { return undoManager; }
   bool didLastRenderSucceed() const override { return lastRenderSucceeded; }
+  juce::String getLastFileOperationError() const override { return lastFileOperationError; }
   void applyCommandAction(std::unique_ptr<UndoableAction> action) override;
   std::function<void()> getLevelsChangedCallback() override;
   bool splitNoteFromCommand(Note &note, int frame) override;
@@ -749,6 +750,7 @@ private:
   std::atomic<bool> fileOperationActive{false};
   std::atomic<double> fileOperationProgress{0.0};
   juce::String fileOperationTitle;
+  juce::String lastFileOperationError;
   std::thread fileOperationThread;
   std::function<void()> pendingFileOperation;
   std::function<void()> pendingCloseCallback;
