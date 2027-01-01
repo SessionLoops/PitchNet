@@ -65,7 +65,9 @@ bool writePrivateFile(const juce::File& file, const juce::String& text)
 #endif
 }
 
-bool sendLine(juce::StreamingSocket& socket, const juce::String& line)
+// False when the connection ends, keepWaiting says no or the other side is stuck.
+bool sendLine(juce::StreamingSocket& socket, const juce::String& line,
+              const std::function<bool()>& keepWaiting)
 {
     const auto text = line + "\n";
     const char* data = text.toRawUTF8();
@@ -79,8 +81,11 @@ bool sendLine(juce::StreamingSocket& socket, const juce::String& line)
     const int on = 1;
     ::setsockopt(socket.getRawSocketHandle(), SOL_SOCKET, SO_NOSIGPIPE, &on, sizeof(on));
 #endif
+    int stalledMs = 0;
     while (left > 0)
     {
+        if (!keepWaiting())
+            return false;
         const int part = static_cast<int>(std::min<size_t>(left, 1 << 20));
 #if JUCE_WINDOWS
         const auto sent = ::send(static_cast<SOCKET>(socket.getRawSocketHandle()), data, part, flags);
@@ -98,12 +103,14 @@ bool sendLine(juce::StreamingSocket& socket, const juce::String& line)
 #endif
         if (full)
         {
-            if (socket.waitUntilReady(false, kSendStallMs) > 0)
-                continue;
-            return false;
+            const int ready = socket.waitUntilReady(false, kPollMs);
+            if (ready < 0 || (ready == 0 && (stalledMs += kPollMs) >= kSendStallMs))
+                return false;
+            continue;
         }
         if (sent <= 0)
             return false;
+        stalledMs = 0;
         data += sent;
         left -= static_cast<size_t>(sent);
     }
@@ -242,7 +249,7 @@ void Server::serve(juce::StreamingSocket& socket)
         if (!line)
             return;
         const auto reply = handle(*line, authorized);
-        if (!authorized || !sendLine(socket, toLine(reply)))
+        if (!authorized || !sendLine(socket, toLine(reply), [this] { return !stopping.load(); }))
             return;
     }
 }
@@ -287,7 +294,7 @@ std::optional<Reply> Session::call(const juce::String& command, const juce::var&
     request->setProperty("token", token);
     request->setProperty("command", command);
     request->setProperty("arguments", arguments);
-    if (!sendLine(socket, juce::JSON::toString(juce::var(request.get()), true)))
+    if (!sendLine(socket, juce::JSON::toString(juce::var(request.get()), true), [] { return true; }))
         return std::nullopt;
 
     std::string buffer;
