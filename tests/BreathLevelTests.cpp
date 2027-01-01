@@ -1,4 +1,4 @@
-// The breath between a voice's harmonics keeps its level when the voice is moved up, in Classic; and sound that is not moved stays as it is.
+// The breath between a voice's harmonics keeps its level when the voice is moved, in Classic; and sound that is not moved stays as it is.
 #include "../Source/Audio/Synthesis/PsolaSynthesizer.h"
 
 #include <cmath>
@@ -51,7 +51,7 @@ int main()
     int failures = 0;
     for (const double hz : { 120.0, 210.0 })
     {
-        for (const double st : { 3.0, 7.0 })
+        for (const double st : { -7.0, -3.0, 3.0, 7.0 })
         {
             const auto ratio = static_cast<float>(std::exp2(st / 12.0));
             const auto r = voice(hz, ratio);

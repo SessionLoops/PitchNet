@@ -486,15 +486,16 @@ bool cleanBetweenHarmonicsPass(std::vector<float> &output,
   return any;
 }
 
-/// Gives the breath back that moving a voice up takes. Classic's pulses
-/// overlap more, and the vocoder sings a little too clean, so what lies between
-/// the harmonics comes out 1 to 5 dB under the recording's. Each space between
-/// two harmonics is raised to the level the recording has at that frequency, by
-/// up to kMostDb; the harmonics are not touched. Only on voiced, raised sound.
+/// Holds the breath between the harmonics to the recording's level. Moving a
+/// voice up loses some: Classic's pulses overlap more, and the vocoder sings a
+/// little too clean. Moving it down adds some, mostly below 1 kHz, where what
+/// is left of the old pitch falls between the new harmonics. So the spaces are
+/// raised on moves up, by up to kMostDb, and lowered on moves down, by up to
+/// kMostCutDb. The harmonics, and sound that is not moved, are not touched.
 void restoreBreathPass(std::vector<float> &output, const PsolaSynthesizer::Request &request,
                        int numOutSamples, int order, bool lowVoices) {
   constexpr double kFromHz = 300.0, kTopHz = 14000.0, kLongWindowBelowHz = 150.0;
-  constexpr double kMostDb = 5.0, kAimDb = -0.5, kGuardBins = 2.0;
+  constexpr double kMostDb = 5.0, kMostCutDb = 7.0, kAimDb = -0.5, kGuardBins = 2.0;
   const int size = 1 << order, step = size / 8, half = size / 2;
   juce::dsp::FFT fft(order);
   std::vector<float> window(static_cast<size_t>(size));
@@ -545,12 +546,12 @@ void restoreBreathPass(std::vector<float> &output, const PsolaSynthesizer::Reque
     const int source = static_cast<int>(std::lround(at * request.hopSize)) - request.sourceStartSample;
     const double f0 = f0AtFrame(request.sourceF0, at), f1 = f0 * ratio, st = 12.0 * std::log2(std::max(1.0e-3, ratio));
     if (source < 0 || source >= sourceSize || !voicedAtFrame(request.sourceVoiced, at) ||
-        !(f0 > 40.0 && f0 < 2000.0) || st < 0.25) {
+        !(f0 > 40.0 && f0 < 2000.0) || std::abs(st) < 0.25 || f1 < 30.0) {
       std::fill(slowHave, slowHave + kBands, 0.0);
       std::fill(slowWant, slowWant + kBands, 0.0);
       continue;
     }
-    if ((f0 < kLongWindowBelowHz) != lowVoices || 0.2 * f0 / binHz < 1.0)
+    if ((std::min(f0, f1) < kLongWindowBelowHz) != lowVoices || 0.2 * std::min(f0, f1) / binHz < 1.0)
       continue;
     load(shifted, output, f * step, numOutSamples);
     load(original, request.source, source, sourceSize);
@@ -559,13 +560,13 @@ void restoreBreathPass(std::vector<float> &output, const PsolaSynthesizer::Reque
     floorOf(shifted, f1, have);
     floorOf(original, f0, want);
     double raise[kBands];
-    const double amount = std::min(1.0, st); // nothing at no shift
+    const double amount = std::min(1.0, std::abs(st)); // nothing at no shift
     for (int b = 0; b < kBands; ++b) {
       const bool first = slowWant[b] <= 0.0;
       slowHave[b] = first ? have[b] : keep * slowHave[b] + (1.0 - keep) * have[b];
       slowWant[b] = first ? want[b] : keep * slowWant[b] + (1.0 - keep) * want[b];
       raise[b] = slowHave[b] > 0.0 && slowWant[b] > 0.0
-                     ? amount * std::clamp(10.0 * std::log10(slowWant[b] / slowHave[b]) + kAimDb, 0.0, kMostDb)
+                     ? amount * std::clamp(10.0 * std::log10(slowWant[b] / slowHave[b]) + (st > 0.0 ? kAimDb : -kAimDb), st > 0.0 ? 0.0 : -kMostCutDb, st > 0.0 ? kMostDb : 0.0)
                      : 0.0;
     }
     any = true;
