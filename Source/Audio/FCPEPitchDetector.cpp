@@ -1,5 +1,6 @@
 #include "FCPEPitchDetector.h"
 #include "../Utils/AppLogger.h"
+#include "../Utils/OnnxRuntime.h"
 #include "../Utils/OnnxThreading.h"
 #include <algorithm>
 #include <chrono>
@@ -214,6 +215,8 @@ bool FCPEPitchDetector::loadModel(const juce::File &modelPath,
     }
 
     // Initialize ONNX Runtime
+    if (!OnnxRuntime::initialise(&lastError))
+      return false;
     onnxEnv = std::make_unique<Ort::Env>(ORT_LOGGING_LEVEL_WARNING,
                                          "FCPEPitchDetector");
 
