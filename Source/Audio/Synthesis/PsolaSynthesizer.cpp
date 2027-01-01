@@ -766,8 +766,10 @@ namespace {
 /// Gives hard note starts back. The vocoder works from 23 ms spectra: after a
 /// stop it starts 10 to 20 ms late and soft, and the burst of the consonant is
 /// lost. Where the recording jumps out of a quiet stretch and the render does
-/// not follow, the recording itself is played until the render has caught up.
-/// That is a few periods at the old pitch, too short to be heard as one.
+/// not follow, Classic's render of the same moment is played until the vocoder
+/// has caught up: the recording's own consonant and attack, at the new pitch.
+/// (The recording itself was used once; its few periods at the old pitch left
+/// the start of the note without a clear one.)
 void keepHardStarts(std::vector<float> &output,
                     const PsolaSynthesizer::Request &request, int numOutSamples) {
   constexpr double kJumpDb = 15.0, kMissingDb = 6.0, kCaughtUpDb = 2.0, kFloorDb = -50.0;
@@ -776,7 +778,6 @@ void keepHardStarts(std::vector<float> &output,
   constexpr int kBefore = 10, kLongest = 12;                     // 25 ms, 30 ms
   if (blocks < kBefore + kLongest)
     return;
-  const int sourceSize = static_cast<int>(request.source.size());
   auto sourceAt = [&](int sample) {
     const double at = dspSynthesis::sampleSourceFrame(
         request.sourceFrame, static_cast<double>(sample) / request.hopSize, request.numOutputFrames);
@@ -789,6 +790,7 @@ void keepHardStarts(std::vector<float> &output,
         sum += static_cast<double>(x[static_cast<size_t>(i)]) * x[static_cast<size_t>(i)];
     return 10.0 * std::log10(sum / step);
   };
+  std::vector<float> classic; // rendered at the first start that needs it
   std::vector<double> want(static_cast<size_t>(blocks)), have(want.size());
   for (int k = 0; k < blocks; ++k) {
     want[static_cast<size_t>(k)] = levelDb(request.source, sourceAt(k * step));
@@ -811,7 +813,11 @@ void keepHardStarts(std::vector<float> &output,
     int start = k;
     while (start > k - 3 && want[static_cast<size_t>(start)] > now - kJumpDb)
       --start;
-    const int first = start * step, offset = sourceAt(first) - first;
+    const int first = start * step;
+    if (classic.empty())
+      classic = PsolaSynthesizer::render(request);
+    if (static_cast<int>(classic.size()) < numOutSamples)
+      return;
     // hand over where the two agree best, within 3 ms, over 5 ms
     const int fade = 2 * step;
     int last = end * step;
@@ -819,8 +825,7 @@ void keepHardStarts(std::vector<float> &output,
     for (int at = end * step; at < (end + 1) * step + step / 2 && at + fade < numOutSamples; at += 2) {
       double dot = 0.0, aa = 1.0e-12, bb = 1.0e-12;
       for (int i = at; i < at + fade; ++i) {
-        const int s = i + offset;
-        const double a = s >= 0 && s < sourceSize ? request.source[static_cast<size_t>(s)] : 0.0;
+        const double a = classic[static_cast<size_t>(i)];
         const double b = output[static_cast<size_t>(i)];
         dot += a * b;
         aa += a * a;
@@ -834,8 +839,7 @@ void keepHardStarts(std::vector<float> &output,
     }
     const double angle = std::clamp(best, 0.0, 1.0); // alike: linear fade; unrelated: equal power
     for (int i = first; i < last + fade; ++i) {
-      const int s = i + offset;
-      const double a = s >= 0 && s < sourceSize ? request.source[static_cast<size_t>(s)] : 0.0;
+      const double a = classic[static_cast<size_t>(i)];
       const double b = output[static_cast<size_t>(i)];
       double in = 0.0; // the render's share
       if (i < first + step)
