@@ -3971,6 +3971,9 @@ bool PianoRollComponent::keyPressed(const juce::KeyPress &key)
   if (isCommandKeyMapped && isCommandKeyMapped(key))
     return false;
 
+  if (isKeyInputBlocked && isKeyInputBlocked())
+    return true;
+
   if (accessibilityController &&
       AccessibilityUI::ScreenReaderAnnouncer::isScreenReaderActive() &&
       accessibilityController->handleKeyPress(key))

@@ -2,6 +2,7 @@
 
 #include "../JuceHeader.h"
 #include "Project.h"
+#include <functional>
 
 /**
  * Handles Project serialization to/from JSON format.
@@ -13,6 +14,8 @@
  */
 class ProjectSerializer {
 public:
+    using ProgressCallback = std::function<void(double)>;
+
     // 6: a "polyphonic" section (a polyphonic take's notes and edits).
     static constexpr int FORMAT_VERSION = 6;
 
@@ -31,24 +34,28 @@ public:
     /**
      * Save project to JSON file.
      */
-    static bool saveToFile(const Project& project, const juce::File& file);
+    static bool saveToFile(const Project& project, const juce::File& file,
+                           const ProgressCallback& onProgress = {});
 
     /**
      * Load project from JSON file.
      */
-    static bool loadFromFile(Project& project, const juce::File& file);
+    static bool loadFromFile(Project& project, const juce::File& file,
+                             const ProgressCallback& onProgress = {});
 
     /**
      * Convert project to JSON object.
      */
     static juce::var toJson(const Project& project,
                             bool includeAnalysisCache = false,
-                            bool includePitchData = true);
+                            bool includePitchData = true,
+                            const ProgressCallback& onProgress = {});
 
     /**
      * Load project from JSON object.
      */
-    static bool fromJson(Project& project, const juce::var& json);
+    static bool fromJson(Project& project, const juce::var& json,
+                         const ProgressCallback& onProgress = {});
 
     /**
      * Serialize project metadata as compact JSON plus heavy analysis/render
@@ -102,14 +109,20 @@ private:
     // Pitch data serialization
     static juce::var pitchDataToJson(const AudioData& audioData);
     static bool pitchDataFromJson(AudioData& audioData, const juce::var& json);
-    static juce::var audioBufferToJson(const juce::AudioBuffer<float>& buffer);
-    static bool audioBufferFromJson(juce::AudioBuffer<float>& buffer, const juce::var& json);
-    static juce::var melSpectrogramToJson(const std::vector<std::vector<float>>& mel);
-    static bool melSpectrogramFromJson(std::vector<std::vector<float>>& mel, const juce::var& json);
+    static juce::var audioBufferToJson(const juce::AudioBuffer<float>& buffer,
+                                       const ProgressCallback& onProgress = {});
+    static bool audioBufferFromJson(juce::AudioBuffer<float>& buffer, const juce::var& json,
+                                    const ProgressCallback& onProgress = {});
+    static juce::var melSpectrogramToJson(const std::vector<std::vector<float>>& mel,
+                                          const ProgressCallback& onProgress = {});
+    static bool melSpectrogramFromJson(std::vector<std::vector<float>>& mel, const juce::var& json,
+                                       const ProgressCallback& onProgress = {});
 
     // Array helpers (compact string format)
-    static juce::String floatArrayToString(const std::vector<float>& arr, int precision = 4);
-    static std::vector<float> stringToFloatArray(const juce::String& str);
+    static juce::String floatArrayToString(const std::vector<float>& arr, int precision = 4,
+                                           const ProgressCallback& onProgress = {});
+    static std::vector<float> stringToFloatArray(const juce::String& str,
+                                                 const ProgressCallback& onProgress = {});
     static juce::String boolArrayToString(const std::vector<bool>& arr);
     static std::vector<bool> stringToBoolArray(const juce::String& str);
 

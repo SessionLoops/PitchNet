@@ -76,9 +76,18 @@ juce::AudioBuffer<float> resampleAudio(const juce::AudioBuffer<float> &input,
 }
 
 juce::String writeAudioFile(const juce::AudioBuffer<float> &audio, int sourceRate,
-                            const ExportSettings &settings, const juce::File &file) {
-  const auto exportBuffer = resampleAudio(
-      convertChannels(audio, settings.channels), sourceRate, settings.sampleRate);
+                            const ExportSettings &settings, const juce::File &file,
+                            const std::function<void(double)> &onProgress) {
+  auto report = [&onProgress](double p) {
+    if (onProgress)
+      onProgress(juce::jlimit(0.0, 1.0, p));
+  };
+
+  report(0.02);
+  auto exportBuffer = convertChannels(audio, settings.channels);
+  report(0.10);
+  exportBuffer = resampleAudio(exportBuffer, sourceRate, settings.sampleRate);
+  report(0.25);
 
   if (file.existsAsFile() && !file.deleteFile())
     return TR("dialog.failed_delete") + "\n" + file.getFullPathName();
@@ -106,9 +115,26 @@ juce::String writeAudioFile(const juce::AudioBuffer<float> &audio, int sourceRat
   if (!writer)
     return TR("dialog.failed_create_writer") + "\n" + file.getFullPathName();
 
-  const bool written = writer->writeFromAudioSampleBuffer(
-      exportBuffer, 0, exportBuffer.getNumSamples());
-  writer->flush();
+  constexpr int kWriteChunkSamples = 32768;
+  const int totalSamples = exportBuffer.getNumSamples();
+  bool written = true;
+  if (totalSamples > 0) {
+    int offset = 0;
+    while (offset < totalSamples) {
+      const int chunk = juce::jmin(kWriteChunkSamples, totalSamples - offset);
+      if (!writer->writeFromAudioSampleBuffer(exportBuffer, offset, chunk)) {
+        written = false;
+        break;
+      }
+      offset += chunk;
+      report(0.25 + 0.73 * static_cast<double>(offset) /
+                        static_cast<double>(totalSamples));
+    }
+  }
+  if (written) {
+    writer->flush();
+    report(1.0);
+  }
   writer.reset();
   if (!written)
     return TR("dialog.failed_write") + "\n" + file.getFullPathName();

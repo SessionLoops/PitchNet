@@ -35,9 +35,9 @@
 #include <vector>
 
 
-class AnalysisBackdrop : public juce::Component {
+class ProgressBackdrop : public juce::Component {
 public:
-  AnalysisBackdrop() {
+  ProgressBackdrop() {
     setInterceptsMouseClicks(true, true);
   }
 
@@ -46,8 +46,15 @@ public:
   }
 };
 
-class AnalysisProgressPopup : public juce::Component {
+class ProgressPopup : public juce::Component {
 public:
+  void setTitle(const juce::String &newTitle) {
+    if (title != newTitle) {
+      title = newTitle;
+      repaint();
+    }
+  }
+
   void setProgress(double newProgress) {
     progress = juce::jlimit(0.0, 1.0, newProgress);
     repaint();
@@ -58,9 +65,11 @@ public:
     g.setColour(juce::Colour(0xFF333333u));
     g.fillRoundedRectangle(bounds, 7.0f);
 
+    const auto displayTitle =
+        title.isNotEmpty() ? title : TR("progress.analyzing_title");
     g.setColour(juce::Colour(0xFFEFEFEFu));
     g.setFont(AppFont::getFont(16.0f));
-    g.drawText(TR("progress.analyzing_title"),
+    g.drawText(displayTitle,
                getLocalBounds().withHeight(44).translated(0, 4),
                juce::Justification::centred, false);
 
@@ -83,6 +92,7 @@ public:
   }
 
 private:
+  juce::String title;
   double progress = 0.0;
 };
 
@@ -124,6 +134,11 @@ public:
   // Opens a project or audio file chosen outside the UI (command line, file
   // manager). Ignored in plugin mode and for files that no longer exist.
   void openFileFromPath(const juce::File &file);
+  bool isFileOperationActive() const {
+    return fileOperationActive.load() || pendingFileOperation != nullptr;
+  }
+  bool hasUnsavedEdits() override;
+  juce::String getCommandBusyReason() override;
 
   // Moves initial keyboard focus to the pitch editor when the standalone
   // window finishes opening.
@@ -490,7 +505,22 @@ private:
   void segmentIntoNotes();
   void segmentIntoNotes(Project &targetProject);
 
+  void showProgressOverlay(const juce::String &title, double progress);
+  void hideProgressOverlay();
+  bool isHardFileOperationBlocked() const;
+  bool isRenderBusy() const;
+  void queueOrRunFileOperation(std::function<void()> operation);
+  void startFileOperation(const juce::String &title,
+                          std::function<void()> work);
+  void setFileOperationProgress(double progress);
+  void finishFileOperation();
+  bool resumePendingClose(bool shouldClose);
+
   void saveProject(bool saveAs = false, std::function<void(bool)> onComplete = {});
+  void performSaveProject(const juce::File &file, std::function<void(bool)> onComplete);
+  void finishOpenProjectFile(const juce::File &file,
+                             std::shared_ptr<Project> loadedProject);
+  static juce::String projectSaveSnapshot(const Project &project);
   juce::String projectSaveSnapshot() const;
   juce::String savedProjectSnapshot;
   bool closePromptActive = false;
@@ -503,7 +533,6 @@ private:
   // (Main/MainComponent_Commands.cpp).
   Project *getCommandProject() override { return getProject(); }
   PitchUndoManager *getCommandHistory() override { return undoManager; }
-  juce::String getCommandBusyReason() override;
   bool didLastRenderSucceed() const override { return lastRenderSucceeded; }
   void applyCommandAction(std::unique_ptr<UndoableAction> action) override;
   std::function<void()> getLevelsChangedCallback() override;
@@ -520,7 +549,6 @@ private:
   bool usesClassicEngine() const override;
   void useClassicEngine(bool classic) override;
   void reanalyzeFromCommand(const AnalysisModeState &next) override { reanalyzeTake(next); }
-  bool hasUnsavedEdits() override;
   juce::String openFromCommand(const juce::File &file) override;
   juce::String saveAsFromCommand(const juce::File &file) override;
   juce::String exportAudioFromCommand(const juce::File &file, const AudioExport &settings) override;
@@ -654,8 +682,8 @@ private:
   TrackListPanel trackListPanel; // content of the left side panel
   std::function<void()> onTrackColourModeChanged;
   float uiBrightnessFactor = 1.0f; // 1.0 = unchanged, see applyUiBrightness()
-  AnalysisBackdrop analysisBackdrop;
-  AnalysisProgressPopup analysisProgressPopup;
+  ProgressBackdrop progressBackdrop;
+  ProgressPopup progressPopup;
 
   // Shared across editors so tooltips can extend beyond their native windows.
   std::shared_ptr<juce::TooltipWindow> tooltipWindow;
@@ -705,6 +733,14 @@ private:
   juce::CriticalSection loadingMessageLock;
   juce::String loadingMessage;
   juce::String lastLoadingMessage;
+
+  // Async file I/O operation state (project save/open, audio export)
+  std::atomic<bool> fileOperationActive{false};
+  std::atomic<double> fileOperationProgress{0.0};
+  juce::String fileOperationTitle;
+  std::thread fileOperationThread;
+  std::function<void()> pendingFileOperation;
+  std::function<void()> pendingCloseCallback;
 
   // Async render state (plugin mode) is managed by EditorController
   // Incremental synthesis coalescing
