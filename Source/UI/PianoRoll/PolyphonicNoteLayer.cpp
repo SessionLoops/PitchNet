@@ -1520,9 +1520,9 @@ PolyphonicNoteLayer::getOrderedNotesForNavigation() const
   std::stable_sort(notes.begin(), notes.end(),
                    [](const AccessiblePolyNoteInfo &a, const AccessiblePolyNoteInfo &b)
                    {
-                     if (std::abs(a.startSeconds - b.startSeconds) > 1.0e-4)
+                     if (a.startSeconds != b.startSeconds)
                        return a.startSeconds < b.startSeconds;
-                     if (std::abs(a.midi - b.midi) > 1.0e-4f)
+                     if (a.midi != b.midi)
                        return a.midi < b.midi;
                      return a.key < b.key;
                    });

@@ -25,6 +25,7 @@ struct MainViewRegionPreview {
 
   juce::String key;
   juce::String name;
+  juce::String trackKey;
   double startSeconds = 0.0;
   double endSeconds = 0.0;
   bool active = false;
