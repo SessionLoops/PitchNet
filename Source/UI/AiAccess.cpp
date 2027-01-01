@@ -325,10 +325,9 @@ bool AiAccessPanel::keyPressed(const juce::KeyPress& key)
         return true;
     }
 
-    // With a screen reader active, activate focused buttons on Space locally so it toggles
-    // switches/buttons instead of leaking to the global Play/Pause transport shortcut.
-    if (AccessibilityUI::ScreenReaderAnnouncer::isScreenReaderActive() &&
-        key.isKeyCode(juce::KeyPress::spaceKey) && !key.getModifiers().isAnyModifierKeyDown())
+    // Activate focused buttons on Space locally so it toggles switches/buttons
+    // instead of leaking to the global Play/Pause transport shortcut.
+    if (key.isKeyCode(juce::KeyPress::spaceKey) && !key.getModifiers().isAnyModifierKeyDown())
     {
         if (auto* button = dynamic_cast<juce::Button*>(juce::Component::getCurrentlyFocusedComponent());
             button != nullptr && isParentOf(button) && button->isEnabled())
