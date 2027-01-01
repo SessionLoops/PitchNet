@@ -2238,7 +2238,7 @@ void MainComponent::timerCallback()
     if (isRenderBusy())
     {
       toolbar.hideProgress();
-      showProgressOverlay(TR("progress.rendering"), 0.0);
+      showProgressOverlay(waitingForBackgroundTitle(), 0.0);
       return;
     }
 
@@ -2545,7 +2545,8 @@ void MainComponent::requestClose(std::function<void()> onClose)
 }
 
 void MainComponent::performSaveProject(const juce::File &file,
-                                       std::function<void(bool)> onComplete)
+                                       std::function<void(bool)> onComplete,
+                                       bool interactiveUi)
 {
   auto *project = getProject();
   if (!project || isHardFileOperationBlocked())
@@ -2558,10 +2559,11 @@ void MainComponent::performSaveProject(const juce::File &file,
   if (isRenderBusy())
   {
     juce::Component::SafePointer<MainComponent> safeThis(this);
-    queueOrRunFileOperation([safeThis, file, onComplete = std::move(onComplete)]() mutable
-                            {
+    queueFileOperation([safeThis, file, onComplete = std::move(onComplete),
+                        interactiveUi]() mutable
+                       {
       if (safeThis != nullptr)
-        safeThis->performSaveProject(file, std::move(onComplete)); });
+        safeThis->performSaveProject(file, std::move(onComplete), interactiveUi); });
     return;
   }
 
@@ -2578,7 +2580,7 @@ void MainComponent::performSaveProject(const juce::File &file,
   startFileOperation(
       TR("progress.saving"),
       [self, safeThis, projectSnapshot = std::move(projectSnapshot), file,
-       onComplete = std::move(onComplete)]() mutable
+       onComplete = std::move(onComplete), interactiveUi]() mutable
       {
         juce::String audioSha;
         auto audioFile = projectSnapshot->getFilePath();
@@ -2599,7 +2601,7 @@ void MainComponent::performSaveProject(const juce::File &file,
 
         juce::MessageManager::callAsync(
             [safeThis, file, audioSha, writtenSnapshot, ok,
-             onComplete = std::move(onComplete)]()
+             onComplete = std::move(onComplete), interactiveUi]()
             {
               if (safeThis == nullptr)
                 return;
@@ -2615,12 +2617,13 @@ void MainComponent::performSaveProject(const juce::File &file,
                   liveProject->setProjectFilePath(file);
                 }
                 safeThis->savedProjectSnapshot = writtenSnapshot;
-                if (!isEditorOverlayVisible(safeThis->settingsOverlay.get(),
+                if (interactiveUi &&
+                    !isEditorOverlayVisible(safeThis->settingsOverlay.get(),
                                             safeThis->shortcutsOverlay.get(),
                                             safeThis->progressPopup))
                   AccessibilityUI::restoreAccessibilityFocusAfterPopup(safeThis->pianoRoll);
               }
-              else
+              else if (interactiveUi)
               {
                 StyledMessageBox::show(safeThis.getComponent(),
                                        TR("dialog.save_failed"),
@@ -3201,6 +3204,93 @@ void MainComponent::fitAnalyzedPitchRangeToView(Project &project)
   }
 }
 
+void MainComponent::performExportAudio(
+    const juce::File &targetFile, const ExportHelper::ExportSettings &settings,
+    bool usePlaybackBuffer, std::function<void(const juce::String &)> onComplete,
+    bool interactiveUi)
+{
+  auto *activeProject = getProject();
+  if (!activeProject || isHardFileOperationBlocked())
+  {
+    if (onComplete)
+      onComplete("PitchNet is busy.");
+    return;
+  }
+
+  if (isRenderBusy())
+  {
+    juce::Component::SafePointer<MainComponent> safeThis(this);
+    queueFileOperation([safeThis, targetFile, settings, usePlaybackBuffer,
+                        onComplete = std::move(onComplete), interactiveUi]() mutable
+                       {
+      if (safeThis != nullptr)
+        safeThis->performExportAudio(targetFile, settings, usePlaybackBuffer,
+                                     std::move(onComplete), interactiveUi); });
+    return;
+  }
+
+  auto file = targetFile;
+  const auto extension = ExportHelper::getFormatExtension(settings.format);
+  if (file.getFileExtension().isEmpty())
+    file = file.withFileExtension(extension);
+
+  auto &audioData = activeProject->getAudioData();
+  juce::AudioBuffer<float> sourceBuffer;
+  sourceBuffer.makeCopyOf(usePlaybackBuffer ? activeProject->getPlaybackBuffer()
+                                            : audioData.waveform);
+  const int sourceRate = audioData.sampleRate;
+
+  juce::Component::SafePointer<MainComponent> safeThis(this);
+  auto *self = this;
+  startFileOperation(
+      TR("progress.exporting_audio"),
+      [self, safeThis, settings, file = std::move(file),
+       sourceBuffer = std::move(sourceBuffer), sourceRate,
+       onComplete = std::move(onComplete), interactiveUi]() mutable
+      {
+        const auto error = ExportHelper::writeAudioFile(
+            sourceBuffer, sourceRate, settings, file,
+            [self](double p)
+            {
+              self->setFileOperationProgress(p);
+            });
+        const bool success = error.isEmpty();
+
+        juce::MessageManager::callAsync(
+            [safeThis, success, error, onComplete = std::move(onComplete),
+             interactiveUi]()
+            {
+              if (safeThis == nullptr)
+                return;
+              safeThis->finishFileOperation();
+              if (interactiveUi)
+              {
+                if (!success)
+                {
+                  StyledMessageBox::show(
+                      safeThis.getComponent(), TR("dialog.export_failed"), error,
+                      StyledMessageBox::WarningIcon);
+                }
+                else if (!isEditorOverlayVisible(safeThis->settingsOverlay.get(),
+                                                 safeThis->shortcutsOverlay.get(),
+                                                 safeThis->progressPopup))
+                {
+                  AccessibilityUI::restoreAccessibilityFocusAfterPopup(
+                      safeThis->pianoRoll, TR("progress.export_complete"));
+                }
+                else
+                {
+                  AccessibilityUI::ScreenReaderAnnouncer::announce(
+                      *safeThis.getComponent(), TR("progress.export_complete"));
+                }
+              }
+              if (onComplete)
+                onComplete(error);
+              safeThis->resumePendingClose(success);
+            });
+      });
+}
+
 void MainComponent::exportFile()
 {
   if (!juce::MessageManager::getInstance()->isThisTheMessageThread())
@@ -3235,64 +3325,9 @@ void MainComponent::exportFile()
 
         auto performExport = [safeThis, exportSettings](const juce::File &targetFile)
         {
-          if (safeThis == nullptr || safeThis->isHardFileOperationBlocked())
+          if (safeThis == nullptr)
             return;
-
-          safeThis->queueOrRunFileOperation(
-              [safeThis, exportSettings, targetFile]()
-              {
-                if (safeThis == nullptr)
-                  return;
-
-                auto *activeProject = safeThis->getProject();
-                if (!activeProject)
-                  return;
-
-                auto file = targetFile;
-                const auto extension = ExportHelper::getFormatExtension(exportSettings->format);
-                if (file.getFileExtension().isEmpty())
-                  file = file.withFileExtension(extension);
-
-                auto &audioData = activeProject->getAudioData();
-                juce::AudioBuffer<float> sourceBuffer;
-                sourceBuffer.makeCopyOf(audioData.waveform);
-                const int sourceRate = audioData.sampleRate;
-
-                auto *self = safeThis.getComponent();
-                safeThis->startFileOperation(
-                    TR("progress.exporting_audio"),
-                    [self, safeThis, settings = *exportSettings, file = std::move(file),
-                     sourceBuffer = std::move(sourceBuffer), sourceRate]() mutable
-                    {
-                      const auto error = ExportHelper::writeAudioFile(
-                          sourceBuffer, sourceRate, settings, file,
-                          [self](double p)
-                          {
-                            self->setFileOperationProgress(p);
-                          });
-                      const bool success = error.isEmpty();
-
-                      juce::MessageManager::callAsync([safeThis, success, error]() {
-                        if (safeThis == nullptr)
-                          return;
-                        safeThis->finishFileOperation();
-                        if (!success) {
-                          StyledMessageBox::show(
-                              safeThis.getComponent(), TR("dialog.export_failed"), error,
-                              StyledMessageBox::WarningIcon);
-                        } else if (!isEditorOverlayVisible(safeThis->settingsOverlay.get(),
-                                                           safeThis->shortcutsOverlay.get(),
-                                                           safeThis->progressPopup)) {
-                          AccessibilityUI::restoreAccessibilityFocusAfterPopup(
-                              safeThis->pianoRoll, TR("progress.export_complete"));
-                        } else {
-                          AccessibilityUI::ScreenReaderAnnouncer::announce(
-                              *safeThis.getComponent(), TR("progress.export_complete"));
-                        }
-                        safeThis->resumePendingClose(success);
-                      });
-                    });
-              });
+          safeThis->performExportAudio(targetFile, *exportSettings);
         };
 
         if (safeThis->fileChooser != nullptr)
@@ -5078,23 +5113,24 @@ bool MainComponent::isRenderBusy() const
   return false;
 }
 
-void MainComponent::queueOrRunFileOperation(std::function<void()> operation)
+juce::String MainComponent::waitingForBackgroundTitle() const
+{
+  if (editorController && editorController->isLoading())
+    return TR("progress.preparing_project");
+  return TR("progress.rendering");
+}
+
+void MainComponent::queueFileOperation(std::function<void()> operation)
 {
   if (isHardFileOperationBlocked())
     return;
 
-  if (isRenderBusy())
-  {
-    pianoRoll.flushPendingAccessibilityCommit();
-    pendingFileOperation = std::move(operation);
-    toolbar.hideProgress();
-    showProgressOverlay(TR("progress.rendering"), 0.0);
-    if (commandManager)
-      commandManager->commandStatusChanged();
-    return;
-  }
-
-  operation();
+  pianoRoll.flushPendingAccessibilityCommit();
+  pendingFileOperation = std::move(operation);
+  toolbar.hideProgress();
+  showProgressOverlay(waitingForBackgroundTitle(), 0.0);
+  if (commandManager)
+    commandManager->commandStatusChanged();
 }
 
 void MainComponent::startFileOperation(const juce::String &title,

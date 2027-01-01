@@ -20,7 +20,7 @@ void MainComponent::openProjectFile(const juce::File &file) {
     return;
   if (isRenderBusy()) {
     juce::Component::SafePointer<MainComponent> safeThis(this);
-    queueOrRunFileOperation([safeThis, file]() {
+    queueFileOperation([safeThis, file]() {
       if (safeThis != nullptr)
         safeThis->openProjectFile(file);
     });
@@ -408,7 +408,7 @@ void MainComponent::loadAudioFile(const juce::File &file,
     return;
   if (isRenderBusy()) {
     juce::Component::SafePointer<MainComponent> safeThis(this);
-    queueOrRunFileOperation([safeThis, file, ref = std::move(reference)]() mutable {
+    queueFileOperation([safeThis, file, ref = std::move(reference)]() mutable {
       if (safeThis != nullptr)
         safeThis->loadAudioFile(file, std::move(ref));
     });
