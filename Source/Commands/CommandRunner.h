@@ -33,6 +33,8 @@ public:
     virtual juce::String getCommandBusyReason() = 0;
     // Whether the last render the editor started finished.
     virtual bool didLastRenderSucceed() const = 0;
+    // Error from the last asynchronous save/export command, or empty on success.
+    virtual juce::String getLastFileOperationError() const { return {}; }
 
     // Makes the edit (its redo()), records it as one undo step, refreshes the
     // screen and starts the render.

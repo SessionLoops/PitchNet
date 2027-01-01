@@ -5,6 +5,7 @@
 // - a save requested while a render is running is queued rather than dropped
 #include "../Source/Audio/EditorController.h"
 #include "../Source/Audio/Polyphonic/PolyEngine.h"
+#include "../Source/Mcp/AppConnection.h"
 #include "../Source/Models/ProjectSerializer.h"
 #include "../Source/UI/Commands.h"
 #include "../Source/UI/MainComponent.h"
@@ -13,6 +14,7 @@
 #include "../Source/Utils/Localization.h"
 #include "../Source/Utils/PitchCurveProcessor.h"
 #include "../Source/Utils/UI/TimecodeFont.h"
+#include "AiCalls.h"
 #include "TestAssert.h"
 
 #include <atomic>
@@ -54,19 +56,6 @@ std::unique_ptr<Project> makeProject(int numFrames = 240)
     audio.originalWaveform.makeCopyOf(audio.waveform);
     PitchCurveProcessor::rebuildCurvesFromSource(*project, audio.denseF0);
     return project;
-}
-
-template <typename Type>
-Type* findChild(juce::Component& parent)
-{
-    for (auto* child : parent.getChildren())
-    {
-        if (auto* found = dynamic_cast<Type*>(child))
-            return found;
-        if (auto* found = findChild<Type>(*child))
-            return found;
-    }
-    return nullptr;
 }
 
 void waitUntil(const std::function<bool()>& condition, int timeoutSeconds = 30)
@@ -174,6 +163,9 @@ void testSaveQueuedDuringActiveRender(const juce::File& folder)
     // Save immediately while the render is in flight: must queue, not drop.
     CHECK(main.perform(juce::ApplicationCommandTarget::InvocationInfo(CommandIDs::saveProject)));
     CHECK(main.isFileOperationActive());
+    auto* popup = findChild<ProgressPopup>(main);
+    CHECK(popup != nullptr && popup->isVisible());
+    CHECK(popup->getTitle() == TR("progress.rendering"));
 
     waitUntil([&] { return renderCompleted && !main.isFileOperationActive(); });
     CHECK(file.existsAsFile());
@@ -251,6 +243,9 @@ void testSaveQueuedDuringPolyphonicRestore(const juce::File& folder)
     CHECK(main.perform(juce::ApplicationCommandTarget::InvocationInfo(CommandIDs::saveProject)));
     CHECK(main.isFileOperationActive());
     CHECK(main.getCommandBusyReason().containsIgnoreCase("saving"));
+    auto* popup = findChild<ProgressPopup>(main);
+    CHECK(popup != nullptr && popup->isVisible());
+    CHECK(popup->getTitle() == TR("progress.preparing_project"));
 
     waitUntil([&] { return restoreDone && !main.isFileOperationActive(); });
     CHECK(file.existsAsFile());
@@ -306,6 +301,83 @@ void testQuitDuringQueuedAudioLoadDoesNotLeak(const juce::File& folder)
     waitUntil([&] { return !main.isFileOperationActive(); });
     CHECK(closeCount == 1);
 }
+
+void testAiSaveAndExportRunAsynchronously(const juce::File& folder)
+{
+    const auto initialFile = folder.getChildFile("ai_initial.pitchnet");
+    const auto savedFile = folder.getChildFile("ai_saved.pitchnet");
+    const auto oggFile = folder.getChildFile("ai_exported.ogg");
+    const auto midiFile = folder.getChildFile("ai_exported.mid");
+    {
+        auto project = makeProject(500);
+        CHECK(ProjectSerializer::saveToFile(*project, initialFile));
+    }
+
+    AppConnection::setFolder(folder.getChildFile("ai"));
+    auto window = std::make_unique<MainComponent>(true);
+    auto& main = *window;
+    main.setSize(1200, 720);
+    const bool wasOn = AppConnection::findSessions().size() == 1;
+    if (!wasOn)
+        toggleAiAccess(main);
+
+    main.openFileFromPath(initialFile);
+    waitUntil([&] {
+        auto* p = main.getProject();
+        return p != nullptr && p->getProjectFilePath() == initialFile &&
+               !main.isFileOperationActive();
+    });
+
+    const auto quoted = [](const juce::File& f) {
+        return juce::JSON::toString(juce::var(f.getFullPathName()));
+    };
+
+    // AI save_project must run off the message thread (file op visible while pending).
+    {
+        Call saveCall("save_project", "{\"path\":" + quoted(savedFile) + "}");
+        bool observedAsync = false;
+        while (!saveCall.isDone())
+        {
+            if (main.isFileOperationActive())
+                observedAsync = true;
+            juce::MessageManager::getInstance()->runDispatchLoopUntil(5);
+        }
+        const auto result = saveCall.get();
+        CHECK(!result.isError);
+        CHECK(observedAsync);
+        CHECK(juce::JSON::parse(result.text)["saved"].toString() == savedFile.getFullPathName());
+        CHECK(savedFile.existsAsFile());
+        CHECK(main.getProject()->getProjectFilePath() == savedFile);
+        CHECK(!main.hasUnsavedEdits());
+    }
+
+    // AI export_file for audio must also run asynchronously off the message thread.
+    {
+        Call exportCall("export_file", "{\"path\":" + quoted(oggFile) + "}");
+        bool observedAsync = false;
+        while (!exportCall.isDone())
+        {
+            if (main.isFileOperationActive())
+                observedAsync = true;
+            juce::MessageManager::getInstance()->runDispatchLoopUntil(5);
+        }
+        const auto result = exportCall.get();
+        CHECK(!result.isError);
+        CHECK(observedAsync);
+        CHECK(juce::JSON::parse(result.text)["exported"].toString() == oggFile.getFullPathName());
+        CHECK(oggFile.existsAsFile() && oggFile.getSize() > 0);
+    }
+
+    // Synchronous MIDI export still replies cleanly.
+    {
+        const auto result = ok("export_file", "{\"path\":" + quoted(midiFile) + "}");
+        CHECK(result["exported"].toString() == midiFile.getFullPathName());
+        CHECK(midiFile.existsAsFile() && midiFile.getSize() > 0);
+    }
+
+    if (!wasOn)
+        toggleAiAccess(main);
+}
 } // namespace
 
 int main()
@@ -322,6 +394,7 @@ int main()
     testSaveQueuedDuringActiveRender(folder);
     testSaveQueuedDuringPolyphonicRestore(folder);
     testQuitDuringQueuedAudioLoadDoesNotLeak(folder);
+    testAiSaveAndExportRunAsynchronously(folder);
 
     CHECK(folder.deleteRecursively());
     TimecodeFont::shutdown();

@@ -55,6 +55,10 @@ public:
     }
   }
 
+  juce::String getTitle() const {
+    return title.isNotEmpty() ? title : TR("progress.analyzing_title");
+  }
+
   void setProgress(double newProgress) {
     progress = juce::jlimit(0.0, 1.0, newProgress);
     repaint();
@@ -509,7 +513,8 @@ private:
   void hideProgressOverlay();
   bool isHardFileOperationBlocked() const;
   bool isRenderBusy() const;
-  void queueOrRunFileOperation(std::function<void()> operation);
+  juce::String waitingForBackgroundTitle() const;
+  void queueFileOperation(std::function<void()> operation);
   void startFileOperation(const juce::String &title,
                           std::function<void()> work);
   void setFileOperationProgress(double progress);
@@ -517,7 +522,13 @@ private:
   bool resumePendingClose(bool shouldClose);
 
   void saveProject(bool saveAs = false, std::function<void(bool)> onComplete = {});
-  void performSaveProject(const juce::File &file, std::function<void(bool)> onComplete);
+  void performSaveProject(const juce::File &file, std::function<void(bool)> onComplete,
+                          bool interactiveUi = true);
+  void performExportAudio(const juce::File &targetFile,
+                          const ExportHelper::ExportSettings &settings,
+                          bool usePlaybackBuffer = false,
+                          std::function<void(const juce::String &)> onComplete = {},
+                          bool interactiveUi = true);
   void finishOpenProjectFile(const juce::File &file,
                              std::shared_ptr<Project> loadedProject);
   static juce::String projectSaveSnapshot(const Project &project);
@@ -534,6 +545,7 @@ private:
   Project *getCommandProject() override { return getProject(); }
   PitchUndoManager *getCommandHistory() override { return undoManager; }
   bool didLastRenderSucceed() const override { return lastRenderSucceeded; }
+  juce::String getLastFileOperationError() const override { return lastFileOperationError; }
   void applyCommandAction(std::unique_ptr<UndoableAction> action) override;
   std::function<void()> getLevelsChangedCallback() override;
   bool splitNoteFromCommand(Note &note, int frame) override;
@@ -738,6 +750,7 @@ private:
   std::atomic<bool> fileOperationActive{false};
   std::atomic<double> fileOperationProgress{0.0};
   juce::String fileOperationTitle;
+  juce::String lastFileOperationError;
   std::thread fileOperationThread;
   std::function<void()> pendingFileOperation;
   std::function<void()> pendingCloseCallback;

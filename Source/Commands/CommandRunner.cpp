@@ -33,8 +33,8 @@ const CommandRunner::Command* CommandRunner::findCommand(const juce::String& nam
         {"list_clips", {listClips, false, nullptr}},
         {"open_clip", {openClip, false, "analysis"}},
         {"open_file", {openFile, false, "analysis"}},
-        {"save_project", {saveProject, false, nullptr}},
-        {"export_file", {exportFile, false, nullptr}},
+        {"save_project", {saveProject, false, "file"}},
+        {"export_file", {exportFile, false, "file"}},
         {"playback", {playback, false, nullptr}},
         {"select_notes", {selectNotes, false, nullptr}},
         {"history", {changeHistory, false, "render"}},
@@ -87,6 +87,13 @@ bool CommandRunner::advance(Job& job)
         job.result = job.command->execute(host, job.arguments);
         if (!job.result.ok || job.command->finishes == nullptr)
             return true;
+        if (juce::String(job.command->finishes) == "file" &&
+            host.getCommandBusyReason().isEmpty())
+        {
+            if (const auto error = host.getLastFileOperationError(); error.isNotEmpty())
+                job.result = Result::failure(error);
+            return true;
+        }
         job.executed = true;
         job.started = now;
         return false; // the render, if any, has started by the next look
@@ -94,6 +101,14 @@ bool CommandRunner::advance(Job& job)
 
     if (busy.isNotEmpty() && waited < renderTimeoutMs)
         return false;
+    if (juce::String(job.command->finishes) == "file")
+    {
+        if (busy.isNotEmpty())
+            job.result = Result::failure("PitchNet is still busy: " + busy + ".");
+        else if (const auto error = host.getLastFileOperationError(); error.isNotEmpty())
+            job.result = Result::failure(error);
+        return true;
+    }
     bool done = host.didLastRenderSucceed();
     if (juce::String(job.command->finishes) == "analysis")
     {
