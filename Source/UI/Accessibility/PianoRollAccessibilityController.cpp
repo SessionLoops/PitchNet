@@ -848,21 +848,25 @@ bool PianoRollAccessibilityController::executeCommand(juce::CommandID commandID)
             focusedBreathKey_ = -1;
             if (!breathNavigationMode_ && activeProperty_ == PropertyMode::Amplitude)
                 activeProperty_ = PropertyMode::Pitch;
-            announce(breathNavigationMode_ ? TR("a11y.breath_mode_on")
-                                           : TR("a11y.breath_mode_off"));
+            announce(breathNavigationMode_
+                         ? TR("a11y.breath_mode_on")
+                         : TR("a11y.breath_mode_off"));
             return true;
 
         case CommandIDs::a11yToggleChordMode:
             flushPendingCommit();
-            if (owner_.isChordLaneVisible())
+            if (!owner_.isChordLaneVisible())
             {
-                chordNavigationMode_ = !chordNavigationMode_;
+                chordNavigationMode_ = false;
                 focusedChordIndex_ = -1;
-                announce(chordNavigationMode_ ? TR("a11y.chord_mode_on")
-                                              : TR("a11y.chord_mode_off"));
+                announce(TR("a11y.chord_lane_hidden"));
                 return true;
             }
-            return false;
+            chordNavigationMode_ = !chordNavigationMode_;
+            focusedChordIndex_ = -1;
+            announce(chordNavigationMode_ ? TR("a11y.chord_mode_on")
+                                          : TR("a11y.chord_mode_off"));
+            return true;
 
         case CommandIDs::a11yPropPitch:           setPropertyMode(PropertyMode::Pitch); return true;
         case CommandIDs::a11yPropFinePitch:       setPropertyMode(PropertyMode::FinePitch); return true;
