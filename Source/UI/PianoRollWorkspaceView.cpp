@@ -1,4 +1,5 @@
 #include "PianoRollWorkspaceView.h"
+#include "Accessibility/ScreenReaderAnnouncer.h"
 #include "../Utils/UI/Theme.h"
 #include "../Utils/Constants.h"
 #include "../Utils/Localization.h"
@@ -173,9 +174,32 @@ PianoRollWorkspaceView::PianoRollWorkspaceView(PianoRollComponent &piano)
   addChildComponent(aiPanel);
   aiButton.setTitle(TR("ai.button_tooltip"));
   aiButton.setTooltip(TR("ai.button_tooltip"));
-  aiButton.onClick = [this] { aiPanel.setVisible(!aiPanel.isVisible()); };
+  aiButton.onClick = [this]
+  {
+    const bool moveFocus = aiButton.hasKeyboardFocus(false) || aiPanel.hasKeyboardFocus(true) ||
+                           AccessibilityUI::ScreenReaderAnnouncer::isScreenReaderActive();
+    const bool show = !aiPanel.isVisible();
+    aiPanel.setVisible(show);
+    if (show)
+    {
+      aiPanel.toFront(false);
+      if (moveFocus)
+        aiPanel.focusFirstControl();
+    }
+    else if (moveFocus && aiButton.isShowing())
+    {
+      aiButton.grabKeyboardFocus();
+    }
+  };
   aiButton.onWidthChanged = [this] { layoutAiAccess(); };
-  aiPanel.onClose = [this] { aiPanel.setVisible(false); };
+  aiPanel.onClose = [this]
+  {
+    const bool returnFocus = aiPanel.hasKeyboardFocus(true) ||
+                             AccessibilityUI::ScreenReaderAnnouncer::isScreenReaderActive();
+    closeAiAccessPanel();
+    if (returnFocus && aiButton.isShowing())
+      aiButton.grabKeyboardFocus();
+  };
   aiPanel.onHeightChanged = [this] { layoutAiAccess(); };
 
   overviewCard.setVisible(false);
@@ -291,6 +315,11 @@ void PianoRollWorkspaceView::enableAiAccess(std::function<void(bool)> onAllowCha
 {
   aiPanel.onAllowChanged = std::move(onAllowChanged);
   aiButton.setVisible(true);
+}
+
+void PianoRollWorkspaceView::closeAiAccessPanel()
+{
+  aiPanel.setVisible(false);
 }
 
 void PianoRollWorkspaceView::setAiAccessAllowed(bool allowed)
@@ -721,4 +750,5 @@ void PianoRollWorkspaceView::refreshLocalisedText()
   blobHeightSlider.setTooltip(TR("tooltip.blob_height"));
   aiButton.setTitle(TR("ai.button_tooltip"));
   aiButton.setTooltip(TR("ai.button_tooltip"));
+  aiButton.refreshLocalisedText();
 }

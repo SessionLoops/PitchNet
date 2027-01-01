@@ -45,6 +45,10 @@ public:
   // AI access, at the bottom left; hidden until enabled (standalone only).
   void enableAiAccess(std::function<void(bool allow)> onAllowChanged);
   void setAiAccessAllowed(bool allowed);
+  bool isAiAccessVisible() const { return aiButton.isShowing(); }
+  bool isAiAccessPanelOpen() const { return aiPanel.isVisible(); }
+  void closeAiAccessPanel();
+  juce::Component &getAiAccessButton() { return aiButton; }
   void showAiMessage(const juce::String &text) { aiButton.showMessage(text); }
 
 private:

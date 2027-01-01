@@ -577,5 +577,7 @@
   "a11y.ref.interval_m7": "7.ª menor",
   "a11y.ref.interval_M7": "7.ª mayor",
   "a11y.ref.interval_octave": "octava",
-  "a11y.ref.ms_short": "{sign}{ms} ms"
+  "a11y.ref.ms_short": "{sign}{ms} ms",
+  "a11y.on": "Activado",
+  "a11y.off": "Desactivado"
 }

@@ -1,5 +1,7 @@
 #include "AiAccess.h"
 
+#include "Accessibility/AccessibleControlHelpers.h"
+#include "Accessibility/ScreenReaderAnnouncer.h"
 #include "../Mcp/McpBridge.h"
 #include "Components/AppFont.h"
 #include "Components/DarkLookAndFeel.h"
@@ -58,12 +60,19 @@ AiAccessButton::AiAccessButton() : juce::Button("AI")
 {
     setMouseCursor(juce::MouseCursor::PointingHandCursor);
     setMouseClickGrabsKeyboardFocus(false); // the piano roll keeps its keys
+    refreshLocalisedText();
 }
 
 void AiAccessButton::setAllowed(bool shouldBeAllowed)
 {
     allowed = shouldBeAllowed;
+    refreshLocalisedText();
     repaint();
+}
+
+void AiAccessButton::refreshLocalisedText()
+{
+    setDescription(allowed ? TR("a11y.on") : TR("a11y.off"));
 }
 
 juce::String AiAccessButton::getShownText() const
@@ -79,6 +88,19 @@ int AiAccessButton::getPreferredWidth() const
            + 12;
 }
 
+bool AiAccessButton::keyPressed(const juce::KeyPress& key)
+{
+    // With a screen reader active, consume unmodified Space so it toggles the button
+    // instead of leaking to Play/Pause.
+    if (AccessibilityUI::ScreenReaderAnnouncer::isScreenReaderActive() &&
+        key.isKeyCode(juce::KeyPress::spaceKey) && !key.getModifiers().isAnyModifierKeyDown())
+    {
+        triggerClick();
+        return true;
+    }
+    return juce::Button::keyPressed(key);
+}
+
 void AiAccessButton::showMessage(const juce::String& text)
 {
     message = text;
@@ -86,6 +108,9 @@ void AiAccessButton::showMessage(const juce::String& text)
     repaint();
     if (onWidthChanged)
         onWidthChanged();
+    if (text.isNotEmpty() && isShowing() && juce::Process::isForegroundProcess()
+        && AccessibilityUI::ScreenReaderAnnouncer::isScreenReaderActive())
+        AccessibilityUI::ScreenReaderAnnouncer::announce(*this, text, false);
 }
 
 void AiAccessButton::timerCallback()
@@ -153,6 +178,10 @@ public:
         g.fillEllipse(getToggleState() ? track.getRight() - knob - 2.0f : 2.0f, 2.0f, knob, knob);
         drawFocus(g, *this, track.getHeight() * 0.5f);
     }
+    std::unique_ptr<juce::AccessibilityHandler> createAccessibilityHandler() override
+    {
+        return AccessibilityUI::createCleanToggleHandler(*this, juce::AccessibilityRole::toggleButton);
+    }
 };
 
 class AiAccessPanel::AppButton : public juce::Button
@@ -176,12 +205,20 @@ public:
         g.drawFittedText(getButtonText(), getLocalBounds().reduced(4, 0), juce::Justification::centred, 1);
         drawFocus(g, *this, 5.0f);
     }
+    std::unique_ptr<juce::AccessibilityHandler> createAccessibilityHandler() override
+    {
+        return AccessibilityUI::createCleanToggleHandler(*this, juce::AccessibilityRole::radioButton);
+    }
 };
 
 //==============================================================================
 AiAccessPanel::AiAccessPanel()
     : closeButton(std::make_unique<CloseButton>()), allowSwitch(std::make_unique<Switch>())
 {
+    setFocusContainerType(juce::Component::FocusContainerType::keyboardFocusContainer);
+    allowSwitch->setExplicitFocusOrder(1);
+    copyButton.setExplicitFocusOrder(5);
+    closeButton->setExplicitFocusOrder(6);
     closeButton->onClick = [this] { if (onClose) onClose(); };
     allowSwitch->onClick = [this] { if (onAllowChanged) onAllowChanged(!allowed); };
     addAndMakeVisible(*closeButton);
@@ -189,6 +226,8 @@ AiAccessPanel::AiAccessPanel()
     for (size_t i = 0; i < appButtons.size(); ++i)
     {
         appButtons[i] = std::make_unique<AppButton>();
+        appButtons[i]->setExplicitFocusOrder(2 + static_cast<int>(i));
+        appButtons[i]->setRadioGroupId(1, juce::dontSendNotification);
         appButtons[i]->onClick = [this, i] { selectApp(static_cast<App>(i)); };
         addChildComponent(*appButtons[i]);
     }
@@ -202,6 +241,8 @@ AiAccessPanel::AiAccessPanel()
         juce::SystemClipboard::copyTextToClipboard(getSetup(
             app, juce::File::getSpecialLocation(juce::File::currentExecutableFile)));
         copyButton.setButtonText(TR("ai.copied"));
+        if (AccessibilityUI::ScreenReaderAnnouncer::isScreenReaderActive())
+            AccessibilityUI::ScreenReaderAnnouncer::announce(copyButton, TR("ai.copied"));
     };
     addChildComponent(copyButton);
     rebuild();
@@ -234,21 +275,76 @@ juce::String AiAccessPanel::getSetup(App app, const juce::File& executable)
 
 void AiAccessPanel::setAllowed(bool shouldBeAllowed)
 {
+    const bool changed = (allowed != shouldBeAllowed);
     allowed = shouldBeAllowed;
     rebuild();
+
+    if (changed && allowSwitch != nullptr)
+    {
+        if (auto* handler = allowSwitch->getAccessibilityHandler())
+            handler->notifyAccessibilityEvent(juce::AccessibilityEvent::valueChanged);
+    }
+}
+
+void AiAccessPanel::visibilityChanged()
+{
+    if (isVisible())
+        copyButton.setButtonText(TR("ai.copy"));
+}
+
+void AiAccessPanel::focusFirstControl()
+{
+    if (allowSwitch != nullptr && allowSwitch->isShowing())
+        allowSwitch->grabKeyboardFocus();
+    else if (isShowing())
+        grabKeyboardFocus();
 }
 
 void AiAccessPanel::selectApp(App newApp)
 {
+    const auto previous = app;
     app = newApp;
     rebuild();
+
+    if (previous != app)
+    {
+        if (auto* prevBtn = appButtons[static_cast<size_t>(previous)].get())
+            if (auto* handler = prevBtn->getAccessibilityHandler())
+                handler->notifyAccessibilityEvent(juce::AccessibilityEvent::valueChanged);
+        if (auto* nextBtn = appButtons[static_cast<size_t>(app)].get())
+            if (auto* handler = nextBtn->getAccessibilityHandler())
+                handler->notifyAccessibilityEvent(juce::AccessibilityEvent::valueChanged);
+    }
 }
 
 bool AiAccessPanel::keyPressed(const juce::KeyPress& key)
 {
-    if (key != juce::KeyPress::escapeKey || !onClose)
+    if (key == juce::KeyPress::escapeKey && onClose)
+    {
+        onClose();
+        return true;
+    }
+
+    // Activate focused buttons on Space locally so it toggles switches/buttons
+    // instead of leaking to the global Play/Pause transport shortcut.
+    if (key.isKeyCode(juce::KeyPress::spaceKey) && !key.getModifiers().isAnyModifierKeyDown())
+    {
+        if (auto* button = dynamic_cast<juce::Button*>(juce::Component::getCurrentlyFocusedComponent());
+            button != nullptr && isParentOf(button) && button->isEnabled())
+            button->triggerClick();
+        return true;
+    }
+
+    const auto modifiers = key.getModifiers();
+    const bool isWindowClose = (modifiers.isAltDown() && key.isKeyCode(juce::KeyPress::F4Key))
+                               || (modifiers.isCommandDown() && (key.isKeyCode('q') || key.isKeyCode('Q')
+                                                                 || key.isKeyCode('w') || key.isKeyCode('W')));
+    if (key.isKeyCode(juce::KeyPress::tabKey) || key.isKeyCode(juce::KeyPress::F6Key)
+        || key.isKeyCode(juce::KeyPress::returnKey) || isWindowClose)
         return false;
-    onClose();
+
+    // Absorb unused keys and editor shortcuts (letters, Delete, Ctrl+Z/X, etc.)
+    // so they do not edit notes behind the open AI Access panel.
     return true;
 }
 
@@ -271,6 +367,7 @@ void AiAccessPanel::rebuild()
     };
 
     const juce::Rectangle<int> column(kPadding, 0, width - 2 * kPadding, 0);
+    setTitle(TR("ai.title"));
     int y = 16;
     y += add(TR("ai.title"), 17.0f, kText, true, column.withY(y).withTrimmedRight(30));
     closeButton->setBounds(width - kPadding - 20, 11, 28, 28);
@@ -284,6 +381,7 @@ void AiAccessPanel::rebuild()
                            switchWidth, switchHeight);
     allowSwitch->setToggleState(allowed, juce::dontSendNotification);
     allowSwitch->setTitle(TR("ai.allow"));
+    allowSwitch->setDescription(allowed ? juce::String() : TR("ai.explain"));
     y += labelHeight + 14;
 
     appStrip = setupBox = {};
@@ -309,13 +407,15 @@ void AiAccessPanel::rebuild()
 
         const auto step = column.withTrimmedLeft(30);
         const bool other = app == App::other;
+        const auto openStepText = TR(other ? "ai.step_open_other" : app == App::claude ? "ai.step_open_claude"
+                                                                                       : "ai.step_open_codex");
+        const auto pasteOrSendText = TR(other ? "ai.step_paste" : "ai.step_send");
         stepNumbers.push_back({column.getX(), y});
-        y += juce::jmax(20, add(TR(other ? "ai.step_open_other" : app == App::claude ? "ai.step_open_claude"
-                                                                                     : "ai.step_open_codex"),
+        y += juce::jmax(20, add(openStepText,
                                 kTextSize, kText, false, step.withY(y + 1)) + 1) + 12;
 
         stepNumbers.push_back({column.getX(), y});
-        y += juce::jmax(20, add(TR(other ? "ai.step_paste" : "ai.step_send"), kTextSize, kText, false,
+        y += juce::jmax(20, add(pasteOrSendText, kTextSize, kText, false,
                                 step.withY(y + 1)) + 1) + 8;
         constexpr int copyWidth = 78, copyHeight = 26;
         const auto preview = step.withTrimmedLeft(12).withTrimmedRight(copyWidth + 16);
@@ -329,6 +429,9 @@ void AiAccessPanel::rebuild()
         copyButton.setBounds(setupBox.getRight() - copyWidth - 7, setupBox.getCentreY() - copyHeight / 2,
                              copyWidth, copyHeight);
         copyButton.setButtonText(TR("ai.copy"));
+        // Expose the painted setup steps to screen readers via the Copy button.
+        copyButton.setDescription(openStepText + " " + pasteOrSendText + " "
+                                  + TR("ai.step_ask") + " " + TR("ai.example"));
         y = setupBox.getBottom() + 12;
 
         stepNumbers.push_back({column.getX(), y});
