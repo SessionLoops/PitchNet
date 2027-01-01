@@ -486,15 +486,16 @@ bool cleanBetweenHarmonicsPass(std::vector<float> &output,
   return any;
 }
 
-/// Gives the breath back that moving a voice up takes. Classic's pulses
-/// overlap more, and the vocoder sings a little too clean, so what lies between
-/// the harmonics comes out 1 to 5 dB under the recording's. Each space between
-/// two harmonics is raised to the level the recording has at that frequency, by
-/// up to kMostDb; the harmonics are not touched. Only on voiced, raised sound.
+/// Holds the breath between the harmonics to the recording's level. Moving a
+/// voice up loses some: Classic's pulses overlap more, and the vocoder sings a
+/// little too clean. Moving it down adds some, mostly below 1 kHz, where what
+/// is left of the old pitch falls between the new harmonics. So the spaces are
+/// raised on moves up, by up to kMostDb, and lowered on moves down, by up to
+/// kMostCutDb. The harmonics, and sound that is not moved, are not touched.
 void restoreBreathPass(std::vector<float> &output, const PsolaSynthesizer::Request &request,
                        int numOutSamples, int order, bool lowVoices) {
   constexpr double kFromHz = 300.0, kTopHz = 14000.0, kLongWindowBelowHz = 150.0;
-  constexpr double kMostDb = 5.0, kAimDb = -0.5, kGuardBins = 2.0;
+  constexpr double kMostDb = 5.0, kMostCutDb = 7.0, kAimDb = -0.5, kGuardBins = 2.0;
   const int size = 1 << order, step = size / 8, half = size / 2;
   juce::dsp::FFT fft(order);
   std::vector<float> window(static_cast<size_t>(size));
@@ -545,12 +546,12 @@ void restoreBreathPass(std::vector<float> &output, const PsolaSynthesizer::Reque
     const int source = static_cast<int>(std::lround(at * request.hopSize)) - request.sourceStartSample;
     const double f0 = f0AtFrame(request.sourceF0, at), f1 = f0 * ratio, st = 12.0 * std::log2(std::max(1.0e-3, ratio));
     if (source < 0 || source >= sourceSize || !voicedAtFrame(request.sourceVoiced, at) ||
-        !(f0 > 40.0 && f0 < 2000.0) || st < 0.25) {
+        !(f0 > 40.0 && f0 < 2000.0) || std::abs(st) < 0.25 || f1 < 30.0) {
       std::fill(slowHave, slowHave + kBands, 0.0);
       std::fill(slowWant, slowWant + kBands, 0.0);
       continue;
     }
-    if ((f0 < kLongWindowBelowHz) != lowVoices || 0.2 * f0 / binHz < 1.0)
+    if ((std::min(f0, f1) < kLongWindowBelowHz) != lowVoices || 0.2 * std::min(f0, f1) / binHz < 1.0)
       continue;
     load(shifted, output, f * step, numOutSamples);
     load(original, request.source, source, sourceSize);
@@ -559,13 +560,13 @@ void restoreBreathPass(std::vector<float> &output, const PsolaSynthesizer::Reque
     floorOf(shifted, f1, have);
     floorOf(original, f0, want);
     double raise[kBands];
-    const double amount = std::min(1.0, st); // nothing at no shift
+    const double amount = std::min(1.0, std::abs(st)); // nothing at no shift
     for (int b = 0; b < kBands; ++b) {
       const bool first = slowWant[b] <= 0.0;
       slowHave[b] = first ? have[b] : keep * slowHave[b] + (1.0 - keep) * have[b];
       slowWant[b] = first ? want[b] : keep * slowWant[b] + (1.0 - keep) * want[b];
       raise[b] = slowHave[b] > 0.0 && slowWant[b] > 0.0
-                     ? amount * std::clamp(10.0 * std::log10(slowWant[b] / slowHave[b]) + kAimDb, 0.0, kMostDb)
+                     ? amount * std::clamp(10.0 * std::log10(slowWant[b] / slowHave[b]) + (st > 0.0 ? kAimDb : -kAimDb), st > 0.0 ? 0.0 : -kMostCutDb, st > 0.0 ? kMostDb : 0.0)
                      : 0.0;
     }
     any = true;
@@ -765,8 +766,10 @@ namespace {
 /// Gives hard note starts back. The vocoder works from 23 ms spectra: after a
 /// stop it starts 10 to 20 ms late and soft, and the burst of the consonant is
 /// lost. Where the recording jumps out of a quiet stretch and the render does
-/// not follow, the recording itself is played until the render has caught up.
-/// That is a few periods at the old pitch, too short to be heard as one.
+/// not follow, Classic's render of the same moment is played until the vocoder
+/// has caught up: the recording's own consonant and attack, at the new pitch.
+/// (The recording itself was used once; its few periods at the old pitch left
+/// the start of the note without a clear one.)
 void keepHardStarts(std::vector<float> &output,
                     const PsolaSynthesizer::Request &request, int numOutSamples) {
   constexpr double kJumpDb = 15.0, kMissingDb = 6.0, kCaughtUpDb = 2.0, kFloorDb = -50.0;
@@ -775,7 +778,6 @@ void keepHardStarts(std::vector<float> &output,
   constexpr int kBefore = 10, kLongest = 12;                     // 25 ms, 30 ms
   if (blocks < kBefore + kLongest)
     return;
-  const int sourceSize = static_cast<int>(request.source.size());
   auto sourceAt = [&](int sample) {
     const double at = dspSynthesis::sampleSourceFrame(
         request.sourceFrame, static_cast<double>(sample) / request.hopSize, request.numOutputFrames);
@@ -788,6 +790,7 @@ void keepHardStarts(std::vector<float> &output,
         sum += static_cast<double>(x[static_cast<size_t>(i)]) * x[static_cast<size_t>(i)];
     return 10.0 * std::log10(sum / step);
   };
+  std::vector<float> classic; // rendered at the first start that needs it
   std::vector<double> want(static_cast<size_t>(blocks)), have(want.size());
   for (int k = 0; k < blocks; ++k) {
     want[static_cast<size_t>(k)] = levelDb(request.source, sourceAt(k * step));
@@ -810,7 +813,11 @@ void keepHardStarts(std::vector<float> &output,
     int start = k;
     while (start > k - 3 && want[static_cast<size_t>(start)] > now - kJumpDb)
       --start;
-    const int first = start * step, offset = sourceAt(first) - first;
+    const int first = start * step;
+    if (classic.empty())
+      classic = PsolaSynthesizer::render(request);
+    if (static_cast<int>(classic.size()) < numOutSamples)
+      return;
     // hand over where the two agree best, within 3 ms, over 5 ms
     const int fade = 2 * step;
     int last = end * step;
@@ -818,8 +825,7 @@ void keepHardStarts(std::vector<float> &output,
     for (int at = end * step; at < (end + 1) * step + step / 2 && at + fade < numOutSamples; at += 2) {
       double dot = 0.0, aa = 1.0e-12, bb = 1.0e-12;
       for (int i = at; i < at + fade; ++i) {
-        const int s = i + offset;
-        const double a = s >= 0 && s < sourceSize ? request.source[static_cast<size_t>(s)] : 0.0;
+        const double a = classic[static_cast<size_t>(i)];
         const double b = output[static_cast<size_t>(i)];
         dot += a * b;
         aa += a * a;
@@ -833,8 +839,7 @@ void keepHardStarts(std::vector<float> &output,
     }
     const double angle = std::clamp(best, 0.0, 1.0); // alike: linear fade; unrelated: equal power
     for (int i = first; i < last + fade; ++i) {
-      const int s = i + offset;
-      const double a = s >= 0 && s < sourceSize ? request.source[static_cast<size_t>(s)] : 0.0;
+      const double a = classic[static_cast<size_t>(i)];
       const double b = output[static_cast<size_t>(i)];
       double in = 0.0; // the render's share
       if (i < first + step)
