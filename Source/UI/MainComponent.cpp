@@ -6606,7 +6606,7 @@ void MainComponent::getCommandInfo(juce::CommandID commandID,
       case CommandIDs::a11yToggleChordMode:
         result.setInfo(TR("a11y.cmd.toggle_chord_mode"), TR("a11y.cmd.toggle_chord_mode"), a11yCat, 0);
         result.addDefaultKeypress('c', juce::ModifierKeys::noModifiers);
-        result.setActive(a11yActive && pianoRoll.isChordLaneVisible());
+        result.setActive(a11yActive);
         break;
       case CommandIDs::a11yPropPitch:
         result.setInfo(TR("a11y.cmd.select_property").replace("{property}", TR("param.pitch")),

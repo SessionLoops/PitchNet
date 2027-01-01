@@ -7,6 +7,7 @@
 
 #include <cmath>
 #include <iostream>
+#include <set>
 
 using AccessibilityUI::MusicalSpeechFormatter;
 using AccessibilityUI::PianoRollAccessibilityController;
@@ -61,6 +62,78 @@ static void testLocalizationKeys()
   CHECK(TR("a11y.restored_pitch") != "a11y.restored_pitch");
 
   Localization::getInstance().setLanguage("en");
+
+  // Ensure every a11y.* key and its {placeholder} tokens stay in sync across all 8 locales.
+  auto loadLocaleA11yKeys = [](const juce::String &langCode) {
+    juce::String jsonText;
+    juce::File langFile;
+#ifdef PITCHNET_PROJECT_RESOURCES_DIR
+    langFile = juce::File(PITCHNET_PROJECT_RESOURCES_DIR)
+                   .getChildFile("lang")
+                   .getChildFile(langCode + ".json");
+#endif
+    if (!langFile.existsAsFile())
+      langFile = PlatformPaths::getProjectResourcesDirectory()
+                     .getChildFile("lang")
+                     .getChildFile(langCode + ".json");
+    if (langFile.existsAsFile())
+    {
+      jsonText = langFile.loadFileAsString();
+    }
+#if PITCHNET_HAS_BINARYDATA
+    else
+    {
+      int dataSize = 0;
+      const auto resName = langCode.removeCharacters("-") + "_json";
+      if (const char *data = BinaryData::getNamedResource(resName.toRawUTF8(), dataSize);
+          data != nullptr && dataSize > 0)
+        jsonText = juce::String::fromUTF8(data, dataSize);
+    }
+#endif
+    const auto parsed = juce::JSON::parse(jsonText);
+    const auto *obj = parsed.getDynamicObject();
+    CHECK(obj != nullptr);
+    std::map<juce::String, juce::String> a11yMap;
+    for (const auto &prop : obj->getProperties())
+    {
+      const auto key = prop.name.toString();
+      if (key.startsWith("a11y."))
+        a11yMap[key] = prop.value.toString();
+    }
+    return a11yMap;
+  };
+
+  auto extractPlaceholders = [](const juce::String &text) {
+    std::set<juce::String> tokens;
+    int pos = 0;
+    while (true)
+    {
+      const int open = text.indexOfChar(pos, '{');
+      if (open < 0)
+        break;
+      const int close = text.indexOfChar(open + 1, '}');
+      if (close < 0)
+        break;
+      tokens.insert(text.substring(open, close + 1));
+      pos = close + 1;
+    }
+    return tokens;
+  };
+
+  const auto enKeys = loadLocaleA11yKeys("en");
+  CHECK(!enKeys.empty());
+  for (const char *code : {"es", "ja", "ko", "pt", "ru", "zh", "zh-TW"})
+  {
+    const auto locKeys = loadLocaleA11yKeys(code);
+    CHECK(locKeys.size() == enKeys.size());
+    for (const auto &[key, enVal] : enKeys)
+    {
+      const auto it = locKeys.find(key);
+      CHECK(it != locKeys.end());
+      CHECK(it->second.isNotEmpty());
+      CHECK(extractPlaceholders(it->second) == extractPlaceholders(enVal));
+    }
+  }
 }
 
 static void testControllerNavigationCoalescingAndUndo()
