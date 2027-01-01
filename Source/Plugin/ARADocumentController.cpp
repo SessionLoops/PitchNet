@@ -1798,6 +1798,28 @@ void PitchNetDocumentController::didEnableAudioSourceSamplesAccess(
   currentAudioSource = audioSource;
   currentDocument = document;
 
+  // A host that never opens the editor (a headless ARA host such as Recorder 8
+  // asking only for notes) sends no region selection, so nothing is bound yet.
+  // Bind the source's first usable region so its notes can be analysed.
+  if (currentPlaybackRegion == nullptr) {
+    for (auto *modification : audioSource->getAudioModifications()) {
+      if (!modification)
+        continue;
+      for (auto *region : modification->getPlaybackRegions()) {
+        if (!region || !shouldProcessPlaybackRegion(region))
+          continue;
+        currentPlaybackRegion = region;
+        if (!currentRegionSequence)
+          currentRegionSequence = region->getRegionSequence();
+        break;
+      }
+      if (currentPlaybackRegion)
+        break;
+    }
+  }
+  ARA_DIAG("samplesEnabled bound=" +
+           juce::String(currentPlaybackRegion ? 1 : 0));
+
   if (currentPlaybackRegion) {
     if (auto *modification = currentPlaybackRegion->getAudioModification();
         modification != nullptr &&
@@ -1809,9 +1831,13 @@ void PitchNetDocumentController::didEnableAudioSourceSamplesAccess(
 
 void PitchNetDocumentController::requestRegionCanvasAnalysis(
     juce::ARAPlaybackRegion *region) {
+  auto *processor = getRegionCanvasProcessor();
+  ARA_DIAG("canvasRequestEnter hostEditing=" + juce::String(hostEditing ? 1 : 0) +
+           " region=" + juce::String(region ? 1 : 0) +
+           " processor=" + juce::String(processor ? 1 : 0) + " workerRunning=" +
+           juce::String(processor && processor->isAraCanvasWorkerRunning() ? 1 : 0));
   if (hostEditing)
     return;
-  auto *processor = getRegionCanvasProcessor();
   if (region == nullptr || processor == nullptr ||
       processor->isAraCanvasWorkerRunning())
     return;
@@ -1880,6 +1906,9 @@ void PitchNetDocumentController::requestRegionCanvasAnalysis(
       processor->hydrateAraRegionProject(liveKey, buffer,
                                          sourceSampleRate, channels)) {
     processor->showAraRegionProjectIfActive(liveKey);
+    if (auto *restored =
+            region->getAudioModification<PitchNetAudioModification>())
+      processor->renderPendingAraEdits(liveKey, *restored);
     return;
   }
 
@@ -1981,9 +2010,13 @@ void PitchNetDocumentController::didEndEditing(juce::ARADocument *document) {
   refreshHostMusicalTimeline();
 
   if (auto *processor = getRegionCanvasProcessor();
-      processor != nullptr && processor->getMainComponent() != nullptr &&
-      currentPlaybackRegion != nullptr) {
-    processor->setActiveAraRegion(currentPlaybackRegion);
+      processor != nullptr && currentPlaybackRegion != nullptr) {
+    // With an editor open, show the region. Without one (a host that only
+    // wants the notes) there is nothing to show, but the analysis still has
+    // to run: sample access is often enabled inside the host's edit block,
+    // where the request above is refused, and nothing else would retry it.
+    if (processor->getMainComponent() != nullptr)
+      processor->setActiveAraRegion(currentPlaybackRegion);
     requestRegionCanvasAnalysis(currentPlaybackRegion);
   }
 }
@@ -2274,7 +2307,22 @@ void PitchNetDocumentController::refreshHostMusicalTimeline() {
 
   std::optional<pitchnet::ara::MusicalTimeline> timeline;
   std::vector<polyphonic::ChordSpan> chords;
-  if (auto *context = findCurrentMusicalContext()) {
+  auto *context = findCurrentMusicalContext();
+  // A host tearing a document down destroys its musical context inside its
+  // last edit block, so this can run after the context is gone from the
+  // document while a region or sequence still points at it. Only read host
+  // content from a context the document still holds, and never from an empty
+  // document.
+  if (context != nullptr) {
+    const auto *document = currentDocument;
+    bool held = false;
+    if (document != nullptr && !document->getAudioSources().empty())
+      for (auto *candidate : document->getMusicalContexts())
+        held = held || candidate == context;
+    if (!held)
+      context = nullptr;
+  }
+  if (context != nullptr) {
     const ARA::PlugIn::HostContentReader<ARA::kARAContentTypeTempoEntries>
         tempoReader(context);
     if (tempoReader && tempoReader.getEventCount() >= 2) {

@@ -1245,6 +1245,11 @@ juce::var ProjectSerializer::noteToJson(const Note& note,
         obj->setProperty("phoneme", note.getPhoneme());
     if (note.hasRenderedEdit())
         obj->setProperty("renderedEdit", true);
+    // Saved between an edit and its render: the stored audio does not have the
+    // edit yet, so it is rendered once the project is loaded again.
+    if (note.isSynthDirty() && !note.isRest() &&
+        (note.hasRenderedEdit() || !note.isNeutralForOriginalWaveform()))
+        obj->setProperty("pendingRender", true);
 
     // Pitch tool transformation parameters (non-destructive)
     obj->setProperty("tiltLeft", note.getTiltLeft());
@@ -1358,6 +1363,10 @@ bool ProjectSerializer::noteFromJson(Note& note, const juce::var& json,
     // Per-note delta scale/offset
     note.setDeltaScale(static_cast<float>(json.getProperty("deltaScale", 1.0)));
     note.setDeltaOffset(static_cast<float>(json.getProperty("deltaOffset", 0.0)));
+    if (static_cast<bool>(json.getProperty("pendingRender", false))) {
+        note.markDirty();
+        note.markSynthDirty();
+    }
 
     return true;
 }
